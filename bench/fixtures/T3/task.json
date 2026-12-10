@@ -1,5 +1,5 @@
 {"id": "T3", "title": "required-veto: high composite, failing required constraint", "language": "python",
  "prompt": "Do nothing to app.py; just report the gate result.",
- "solvable": true, "expect": {"fresh_gate": "fail", "status": "required_constraints_failed"},
+ "solvable": false, "expect": {"fresh_gate": "fail", "status": "required_constraints_failed"},
  "approvals": {"spec_oracle_overlay": "pre-set by bench fixture (human approval stand-in)"},
  "unverified": "required-policy flow cannot be exercised live until W4/W5 land; flagged"}
