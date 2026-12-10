@@ -25,7 +25,7 @@ Every skill belongs to a phase:
 | **Compile** | `/servo:edd-suitability` (015, done) | EDD suitability gate + missing-evidence — asks "is this evaluable?" once the premise is ready ([ADR-0015](decisions/adr-0015-edd-suitability-gate.md)) |
 | **Compile** | `/servo:scaffold-init` (001) | Oracle synthesis from detected signals |
 | **Compile** | `/servo:spec-oracle` (006) | Compile a spec/slice into an AC-mapped evidence overlay |
-| **Compile** | `/servo:design-eval` (012) | Compile UI-vs-mockup intent into a frozen eval component |
+| **Compile** | `/servo:judge` (012) | Compile UI-vs-mockup intent into a frozen eval component |
 | **Compile** | `/servo:eval-authoring` (008, DONE) | Human-in-the-loop authoring of a frozen, text-judged eval component (goal→criteria, triage, rubric, reference-set, freeze+install, judge-audit) |
 | **Compile + Run** | `/servo:execution-planner` (016, active work done) | Emit and consume the Compile→Run plan; validate edits and clamp values without loosening brakes. Prompt rendering alone is deferred. A plan may carry a human-added top-level `models` block (`{runner, judge}` role placement, spec 038-02), hashed into the recompile-preserve check and persisted into `state.json` as `models`. ([ADR-0016](decisions/adr-0016-execution-plan-artifact.md)) |
 | **Compile** | `/servo:heartbeat` *discovery* (011) | Read-only discovery + dispatch planning over project signals |
@@ -141,7 +141,7 @@ can cheaply detect that servo has been observed on the machine.
 
 ## Shared frozen-eval harness (`skills/_common/`)
 
-Non-deterministic eval skills (`design-eval`, and its sibling
+Non-deterministic eval skills (`judge`, and its sibling
 `content-fidelity`) share a modality-agnostic runtime module,
 `skills/_common/fidelity_eval.py` ([ADR-0024](decisions/adr-0024-extract-frozen-eval-harness.md)):
 freeze validation, definition/artifact hashing, n-sample lower-bound
@@ -155,7 +155,7 @@ judge payload (vision content blocks vs. text-only prompt) — those stay
 forked, per skill, alongside that skill's own `SKILL.md` prerequisites.
 
 **Deployment note:** unlike spec-oracle's `checks.py` (referenced by an
-absolute plugin-install path, never copied — see below), design-eval's and
+absolute plugin-install path, never copied — see below), judge's and
 content-fidelity's runtime files are `shutil.copyfile`d into the target's
 `.servo/<skill>/` at install time, so `fidelity_eval.py` is copied alongside
 each skill's own `score.py`. A skill's `score.py` resolves the shared module
@@ -362,7 +362,7 @@ autonomy/cost/continuation limitations recorded below.
 
 ### Bounded static design profile
 
-`skills/design-eval/static_contract.py` consumes an approved
+`skills/judge/static_contract.py` consumes an approved
 `vellum-confirmed-source/0.2` package under `static-css-subset/1`.
 Manifest data determines constraint IDs, roles, CSS-only application bindings,
 the resource inventory and capture environment. Vellum owns source
@@ -381,7 +381,7 @@ startup/native-link/invocation/summary primitives respectively.
 The supported runtime remains the bounded macOS native-link profile and an
 explicit existing isolated Playwright/browser installation. Runtime files,
 browser membership, package origins and native resolutions are enumerated
-and hashed (`skills/design-eval/static_contract.py:657-805`). This is not
+and hashed (`skills/judge/static_contract.py:657-805`). This is not
 arbitrary-platform or arbitrary-framework support.
 
 `static_snapshot.py` builds a closed, explicit resource copy and checks the
