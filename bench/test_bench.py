@@ -321,3 +321,24 @@ def test_ledger_save_keeps_notes(tmp_path):
     led = plan.Ledger.load(p, 1, 1)
     led.charge("usd", 0.1)
     assert json.loads(p.read_text())["notes"] == ["keep"]
+
+
+def test_write_result_records_model_id_and_gate_reason(tmp_path, monkeypatch):
+    monkeypatch.setattr(runmod, "RESULTS", tmp_path)
+    runmod.write_result({"task": "T1", "model_pinned": "pin", "model_version_observed": None})
+    runmod.write_result({"task": "T1", "model_pinned": "pin", "model_version_observed": "seen"})
+    rows = [json.loads(x) for x in (tmp_path / "T1.jsonl").read_text().splitlines()]
+    got = [(r["model_id"], r["model_id_source"]) for r in rows]
+    assert got == [("pin", "pinned"), ("seen", "observed")]
+
+
+def test_fresh_gate_keeps_reason():
+    out = json.dumps({"status": "fail", "composite": 1.0, "reason": "required_constraints_failed"})
+    run = lambda *a, **k: (1, out + "\n", "")  # noqa: E731
+    gate = arms.fresh_gate(Path("/x"), Path("/y"), run)
+    assert gate["reason"] == "required_constraints_failed"
+
+
+def test_t3_labelled_unsolvable():
+    meta = json.loads((Path(__file__).parent / "fixtures/T3/task.json").read_text())
+    assert meta["solvable"] is False

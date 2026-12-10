@@ -1,0 +1,36 @@
+name: bench-evidence
+
+"on":
+  push:
+    branches: [v1-poc]
+  workflow_dispatch:
+
+# $0 evidence: no model calls, no secrets. Replays the recorded reduced-arm diffs through
+# the deterministic gate and runs the shipped servo-gate template on an init-ed fixture.
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    env:
+      GIT_AUTHOR_NAME: ci
+      GIT_AUTHOR_EMAIL: ci@example.invalid
+      GIT_COMMITTER_NAME: ci
+      GIT_COMMITTER_EMAIL: ci@example.invalid
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Install test runner
+        run: python3 -m pip install --upgrade pip pytest
+
+      - name: Replay recorded reduced-arm diffs; verdicts must match
+        run: python3 scripts/verify_bench_diffs.py
+
+      - name: Run templates/servo-gate.yml steps on an init-ed fixture
+        run: python3 scripts/verify_bench_diffs.py --template

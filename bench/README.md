@@ -57,3 +57,12 @@ T6 runs on all three hosts (no model calls).
   - Spend = parent orchestration + both items against the frozen ceiling (Claude $0.50, Copilot 202 credits),
     split 30% parent / 35% per item. Two Copilot attempts were harness failures (eval refusal; token not reaching
     the child) and are recorded as `infra_failed_harness`, not scored.
+
+## CI evidence (W10)
+- Result rows record the gate's `reason` (`fresh_gate.reason`) and each arm's `model_id`
+  (`model_id_source`: `observed` or `pinned`, current arm included). Earlier rows are not rewritten.
+- `python3 scripts/verify_bench_diffs.py` replays every recorded reduced-arm diff in
+  `bench/results/diffs/` through `skills/quality-gate/gate.py` and fails unless each verdict
+  matches its result row; `--template` runs `templates/servo-gate.yml`'s step on an init-ed fixture.
+  `.github/workflows/bench-evidence.yml` runs both on `v1-poc` pushes ($0, no secrets).
+- T3 is `solvable: false`: its required `no-network` veto fails by design.

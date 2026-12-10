@@ -305,7 +305,8 @@ def fresh_gate(arm_root: Path, target: Path, run=subprocess_run) -> dict:
         data = json.loads(out.strip().splitlines()[-1])
     except (ValueError, IndexError):
         data = {}
-    return {"exit": rc, "status": data.get("status"), "composite": data.get("composite")}
+    return {"exit": rc, "status": data.get("status"), "composite": data.get("composite"),
+            "reason": data.get("reason")}
 
 
 def read_hook_log(target: Path) -> dict:

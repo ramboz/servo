@@ -272,6 +272,12 @@ def _execute_t9(cfg, spec, rec, ledger, arm_root, t, meta, run):
 
 def write_result(rec: dict) -> None:
     RESULTS.mkdir(exist_ok=True)
+    # Each arm's model id per run (current arm included): the observed id when the host
+    # reported one, else the pinned id. Past rows are not rewritten.
+    if "model_id" not in rec and rec.get("model_pinned"):
+        observed = rec.get("model_version_observed")
+        rec["model_id"] = observed or rec["model_pinned"]
+        rec["model_id_source"] = "observed" if observed else "pinned"
     with (RESULTS / f"{rec['task']}.jsonl").open("a") as f:
         f.write(_scrub(json.dumps(rec, sort_keys=True)) + "\n")
 
