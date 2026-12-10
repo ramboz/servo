@@ -35,6 +35,12 @@ overshoot of about one response (1.005 credits in spec 041-01). Servo can only
 check spend *after* a Copilot session ends, not inside it. The rest of the plan
 depends on this answer.
 
+**Owner answer (2026-12-09): "test".** Delegating spend caps to the host is
+accepted as a **hypothesis only**. Nothing is deleted until the comparison's
+deletion gate passes for the rows it covers: T1/T5 for `loop.py` delegation and
+T8 for campaign delegation. Running the comparison still needs its own spend
+approval from the owner. This answer does not authorize any run.
+
 **Follow-on owner decisions.** Each one degrades a named outcome. They are
 listed so that the headline answer does not silently accept them:
 1. **Campaigns lose the aggregate spend ceiling (O5, gap 3).** Only the
