@@ -31,8 +31,8 @@ T6 runs on all three hosts (no model calls).
 - Paid-path code was exercised with fake CLIs only before the first live run; the smoke pair is the first real check.
 - Both arms get the same committed `.claude/settings.json` (acceptEdits plus a Bash allow-list); the reduced arm adds the Stop hook
   (Claude `settings.json`; Copilot `.github/hooks/servo-stop.json` `agentStop`, a best-guess format, so whether it fires is the R2 finding).
-- The reduced arm's readiness judge is a real, metered, model-pinned claude call (wrapper in `arms.py`); its cost is charged to the ledger on top of the launch.
-  A `needs_tightening` verdict means the arm refuses to launch and the run records `launched: false`.
+- Readiness is only under test in T9, where the judge is a real, metered, model-pinned claude call run outside the target. For T1-T5/T8 the reduced arm's
+  judge is a canned `ready` stub (stand-in for human tightening) because a real judge refuses every frozen terse prompt (observed in the smoke probe: needs_tightening on precision/scope/stop conditions), which would leave the reduced arm unlaunched.
 - The current arm's `--agent runner` resolves to the globally installed servo plugin, not the v0.14.0 tree (plugins are not changed here).
 - Current arm on Copilot refuses before dispatch (ADR-0043 `native_capability_unavailable`); recorded as a finding at spend 0.
 - T3 required-policy overlay is automated in `arms.install_required_overlay` (both arms); T9 judge spend is metered, not assumed.

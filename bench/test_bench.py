@@ -242,3 +242,11 @@ def test_already_ran_skips_spent_runs(tmp_path, monkeypatch):
     assert not runmod._already_ran(spec)
     (tmp_path / "T1.jsonl").write_text(json.dumps({**spec, "status": "ran"}) + "\n")
     assert runmod._already_ran(spec)
+
+
+def test_judge_stub_returns_ready_at_zero_cost(tmp_path):
+    env = arms.make_judge_env(tmp_path / "w", "m", "X", stub=True)
+    out = subprocess.run([env["X"]], env={**__import__("os").environ, **env},
+                         capture_output=True, text=True).stdout
+    assert json.loads(json.loads(out)["result"])["verdict"] == "ready"
+    assert arms.judge_spend(env, 0.5) == (0.0, 1)

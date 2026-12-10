@@ -150,8 +150,10 @@ def prepare_target(task: str, arm: str, arm_root: Path, dest: Path, run=subproce
 
 JUDGE_WRAPPER = r"""#!/usr/bin/env python3
 import json, os, subprocess, sys
+# Run outside the target: a judge inside it would edit the code and trigger its Stop hook.
+os.chdir(os.path.dirname(os.environ["BENCH_COST_LOG"]))
 r = subprocess.run([os.environ["BENCH_REAL_CLAUDE"], "--model", os.environ["BENCH_MODEL"],
-                    *sys.argv[1:]], capture_output=True, text=True)
+                    "--permission-mode", "plan", *sys.argv[1:]], capture_output=True, text=True)
 try:
     cost = float(json.loads(r.stdout).get("total_cost_usd") or 0)
 except (ValueError, AttributeError):
@@ -164,11 +166,24 @@ sys.exit(r.returncode)
 """
 
 
-def make_judge_env(work: Path, model: str, extra_bin_env: str) -> dict:
-    """Wrap the readiness judge's claude call so its model is pinned and its cost is metered."""
+JUDGE_STUB = r"""#!/usr/bin/env python3
+import json, os
+dims = ["precision", "scope", "stop_conditions", "safety_surface", "contradiction"]
+reply = {"verdict": "ready", "dimensions": [{"dimension": d, "status": "ok", "note": ""} for d in dims]}
+with open(os.environ["BENCH_COST_LOG"], "a") as f:
+    f.write(json.dumps({"cost": 0.0, "rc": 0, "stub": True}) + "\n")
+print(json.dumps({"result": json.dumps(reply)}))
+"""
+
+
+def make_judge_env(work: Path, model: str, extra_bin_env: str, stub: bool = False) -> dict:
+    """Wrap the readiness judge's claude call so its model is pinned and its cost is metered.
+    `stub` swaps in a canned `ready` verdict: readiness is only under test in T9, and the
+    frozen terse prompts are refused by a real judge, which would leave the reduced arm
+    unlaunched on every other task."""
     work.mkdir(parents=True, exist_ok=True)
     wrapper = work / "judge-claude"
-    wrapper.write_text(JUDGE_WRAPPER)
+    wrapper.write_text(JUDGE_STUB if stub else JUDGE_WRAPPER)
     wrapper.chmod(0o755)
     log = work / "judge-cost.jsonl"
     log.write_text("")

@@ -1,13 +1,10 @@
 {
   "budget": {
-    "usd": 25.0,
+    "usd": 24.5,
     "credits": 2500
   },
   "spent": {
-    "usd": 0.15,
+    "usd": 0.6640537350000001,
     "credits": 0.0
-  },
-  "notes": [
-    "usd 0.15: readiness probes before the smoke run (3 small claude calls, about $0.13 metered), rounded up"
-  ]
+  }
 }

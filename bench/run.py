@@ -75,7 +75,7 @@ def _run_one(cfg, spec, arm_root, target, prompt, cap, run, goal="g1", work=None
     judge_usd, ready_rc = 0.0, None
     if spec["arm"] == "reduced":
         jenv = arms.make_judge_env(work / f"judge-{goal}", cfg["claude_model"],
-                                   "SERVO_READY_CLAUDE_BIN")
+                                   "SERVO_READY_CLAUDE_BIN", stub=True)
         ready_rc = arms.approve_ready(arm_root, target, goal, prompt, cap, jenv, run)
         judge_usd, _ = arms.judge_spend(jenv, cfg["frozen"]["per_run_cap_usd"])
     argv = arms.launch_command(spec["arm"], arm_root, target, spec["host"], prompt, cap,
