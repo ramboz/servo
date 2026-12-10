@@ -272,3 +272,52 @@ def test_copilot_probe_requires_enterprise_sku(monkeypatch):
     assert runmod.copilot_probe(fake("copilot_enterprise_seat_quota")) == "copilot_enterprise_seat_quota"
     with pytest.raises(RuntimeError):
         runmod.copilot_probe(fake("no_access"))
+
+
+def test_supersede_marks_old_row_and_keeps_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(runmod, "RESULTS", tmp_path)
+    (tmp_path / "T1.jsonl").write_text(json.dumps({"run_id": "old", "task": "T1"}) + "\n"
+                                       + json.dumps({"run_id": "other", "task": "T1"}) + "\n")
+    runmod.supersede_row("T1", "old", "new", "n")
+    rows = [json.loads(x) for x in (tmp_path / "T1.jsonl").read_text().splitlines()]
+    assert rows[0]["superseded_by"] == "new" and "superseded_by" not in rows[1]
+
+
+def test_t8_delegation_caps_sum_to_ceiling_and_clear_copilot_floor():
+    import t8_delegate as d
+    c = d.split_caps("usd", 0.5)
+    assert abs(c["parent"]["usd"] + 2 * c["item"]["usd"] - 0.5) < 1e-6
+    k = d.split_caps("credits", 202)
+    assert k["item"]["credits"] >= 31.005
+
+
+def test_t8_item_command_runs_ready_launch_then_printed_command(tmp_path):
+    import t8_delegate as d
+    cmd = d.item_command(tmp_path, tmp_path / "t", "claude", {"usd": 0.1}, ["--model", "m"],
+                         tmp_path / "l.txt", tmp_path / "o.json")
+    assert "ready.py launch" in cmd and "--budget-usd 0.1" in cmd
+    assert '$(cat' in cmd and "--model m" in cmd and "o.json" in cmd
+
+
+def test_t8_missing_result_file_is_not_run_not_free_when_unreadable(tmp_path):
+    import t8_delegate as d
+    assert d._item_spend("claude", {"usd": 0.1}, tmp_path / "none", tmp_path / "u") == (
+        0.0, "item_not_run")
+    f = tmp_path / "o"
+    f.write_text("garbage")
+    assert d._item_spend("claude", {"usd": 0.1}, f, tmp_path / "u") == (0.1, "cap_assumed")
+
+
+def test_t8_copilot_parent_env_reaches_child_shell_without_global_config():
+    import t8_delegate as d
+    env = d.parent_env("copilot", "m", lambda: FAKE)
+    assert env == {"COPILOT_GITHUB_TOKEN": FAKE, "GH_TOKEN": FAKE}
+    assert d.parent_env("claude", "m") == {"ANTHROPIC_MODEL": "m"}
+
+
+def test_ledger_save_keeps_notes(tmp_path):
+    p = tmp_path / "l.json"
+    p.write_text(json.dumps({"budget": {}, "spent": {"usd": 0, "credits": 0}, "notes": ["keep"]}))
+    led = plan.Ledger.load(p, 1, 1)
+    led.charge("usd", 0.1)
+    assert json.loads(p.read_text())["notes"] == ["keep"]

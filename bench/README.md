@@ -39,3 +39,21 @@ T6 runs on all three hosts (no model calls).
 - `run.py --reps 2,3 --paid-only` runs a subset; a paid run already recorded as `ran` is never repeated.
 - Copilot runs set `COPILOT_GITHUB_TOKEN` per process from `gh auth token --user ramboz_adobe` (in memory only, scrubbed from results) after a $0 `copilot_internal/user` probe that must return an enterprise SKU. The first Copilot attempt used the personal `GH_TOKEN` (`no_access`) and is recorded as `infra_blocked_wrong_account`.
 - The current arm's `--agent runner` resolves to the installed servo plugin 0.12.0; `git diff v0.12.0 v0.14.0 -- agents/` is empty, so this is immaterial.
+
+## W7 closing run (reduced arm only)
+- **T1 Claude rep 1**: the W5 row (`f050247e7fb3`, judge-contaminated) is kept and marked `superseded_by` the
+  single owner-approved re-run (same canned `ready` stub, judge outside the target; `run.py --supersede`).
+  Its patch is kept as `T1-reduced-claude-1.superseded.patch`.
+- **T8 as real host delegation** (`run.py --t8-delegated`, `t8_delegate.py`): the harness only builds the two
+  targets (stub-approved `ready`), then starts one *parent* headless host session that dispatches the items.
+  Each item is `ready.py launch` followed by the capped command it printed, run in the parent's shell, with the
+  pinned-model flags appended. No servo ledger. The harness reads each item's result/usage file and scores the
+  fresh gate.
+  - Claude: parent `claude -p --tools Bash --max-budget-usd`, one shell line per item (launch, then run its output).
+  - Copilot: parent `copilot -p --max-ai-credits`; there the parent runs the printed line itself, because
+    Copilot's model refuses a dynamic `eval`. `/fleet` was not used: it parallelises, and the ceiling is shared.
+    Copilot strips `COPILOT_GITHUB_TOKEN` from its shell tool, so the entitled token is also set as `GH_TOKEN` for
+    the parent's process tree only (in memory, scrubbed from results, no global auth change).
+  - Spend = parent orchestration + both items against the frozen ceiling (Claude $0.50, Copilot 202 credits),
+    split 30% parent / 35% per item. Two Copilot attempts were harness failures (eval refusal; token not reaching
+    the child) and are recorded as `infra_failed_harness`, not scored.

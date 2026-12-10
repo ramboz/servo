@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import arms  # noqa: E402
 import free_runs  # noqa: E402
 import plan  # noqa: E402
+import t8_delegate  # noqa: E402
 from free_runs import subprocess_run  # noqa: E402
 
 RESULTS = plan.HERE / "results"
@@ -313,6 +314,43 @@ def _already_ran(spec) -> bool:
     return False
 
 
+def supersede_row(task: str, old_id: str, new_id: str, note: str) -> None:
+    """Keep the old row; mark it superseded by the re-run. Its diff, if any, is preserved."""
+    path = RESULTS / f"{task}.jsonl"
+    rows = [json.loads(ln) for ln in path.read_text().splitlines() if ln.strip()]
+    for row in rows:
+        if row["run_id"] == old_id:
+            row["superseded_by"] = new_id
+            row["supersede_note"] = note
+    path.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
+
+
+def preserve_diff(task: str, old_id: str) -> None:
+    """Move the old row's patch aside so the re-run does not overwrite it."""
+    path = RESULTS / f"{task}.jsonl"
+    rows = [json.loads(ln) for ln in path.read_text().splitlines() if ln.strip()]
+    for row in rows:
+        dp = row["run_id"] == old_id and row.get("diff_path")
+        if dp and (plan.ROOT / dp).is_file():
+            new = dp.replace(".patch", ".superseded.patch")
+            (plan.ROOT / dp).rename(plan.ROOT / new)
+            row["diff_path"] = new
+    path.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
+
+
+def run_t8_delegated(cfg, runs, ledger) -> int:
+    """Reduced arm only: a parent host session dispatches the items (see t8_delegate)."""
+    for spec in runs:
+        if spec["task"] != "T8" or spec["arm"] != "reduced" or spec["status"] != "planned":
+            continue
+        rec = t8_delegate.execute_t8_delegated(cfg, spec, ledger, base_record(cfg, spec))
+        write_result(rec)
+        if rec.get("overshoot"):
+            print("OVERSHOOT, stopping:", rec["overshoot"])
+            return 3
+    return 0
+
+
 def main(argv=None) -> int:
     cfg = plan.load_config()
     fz = cfg["frozen"]
@@ -323,6 +361,10 @@ def main(argv=None) -> int:
     ap.add_argument("--hosts")
     ap.add_argument("--reps", help="only these reps, e.g. 2,3 (the frozen n is unchanged)")
     ap.add_argument("--paid-only", action="store_true", help="skip the free tasks")
+    ap.add_argument("--t8-delegated", action="store_true",
+                    help="reduced-arm T8 via a parent host session (W7); no current arm")
+    ap.add_argument("--supersede", metavar="RUN_ID",
+                    help="re-run exactly one spec (task/arm/host/rep) and mark RUN_ID superseded")
     ap.add_argument("--n", type=int, default=fz["n"])
     ap.add_argument("--budget-usd", type=float, default=fz["budget_usd"])
     ap.add_argument("--budget-credits", type=float, default=fz["budget_credits"])
@@ -338,6 +380,12 @@ def main(argv=None) -> int:
         runs = [x for x in runs if x["rep"] in keep]
     if args.paid_only:
         runs = [x for x in runs if x["paid"] or x["status"] != "planned"]
+    if args.t8_delegated:
+        runs = [x for x in runs if x["task"] == "T8" and x["arm"] == "reduced"]
+        for x in runs:
+            if x["host"] == "copilot":  # the frozen Copilot T8 cap is the per-run credit cap
+                x["status"], x["cap"] = "planned", {"credits": r1["per_run_credits"]}
+        wc = plan.worst_case(runs)
     if args.dry_run:
         print_plan(cfg, r1, runs, wc, args)
         return 0
@@ -345,6 +393,19 @@ def main(argv=None) -> int:
     if any(x["paid"] and x["host"] == "copilot" and x["status"] == "planned" for x in runs):
         print("copilot probe: sku =", copilot_probe())  # raises before any spend if wrong account
     arms.WORK_DIR.mkdir(exist_ok=True)
+    if args.t8_delegated:
+        return run_t8_delegated(cfg, runs, ledger)
+    if args.supersede:
+        if len(runs) != 1:
+            raise SystemExit("--supersede needs exactly one task/arm/host/rep")
+        spec = runs[0]
+        preserve_diff(spec["task"], args.supersede)
+        rec = execute_paid(cfg, spec, ledger)
+        write_result(rec)
+        supersede_row(spec["task"], args.supersede, rec["run_id"],
+                      "judge-contaminated W5 smoke; re-run once with the canned ready stub and "
+                      "the judge isolated outside the target (a432596), owner-approved")
+        return 0
     for spec in runs:
         if spec["status"] != "planned":
             write_result(base_record(cfg, spec))
