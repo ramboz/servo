@@ -1,0 +1,33 @@
+diff --git a/.jig/semantic-index-events.jsonl b/.jig/semantic-index-events.jsonl
+new file mode 100644
+index 0000000..520865c
+--- /dev/null
++++ b/.jig/semantic-index-events.jsonl
+@@ -0,0 +1 @@
++{"action": "recommend", "host": "claude", "outcome": "provider_missing", "provider": null, "provider_profile": "unknown", "provider_selection": "absent", "repo_root_class": "canonical", "timestamp": 1796874087}
+diff --git a/__pycache__/calc.cpython-314.pyc b/__pycache__/calc.cpython-314.pyc
+new file mode 100644
+index 0000000..fb09027
+Binary files /dev/null and b/__pycache__/calc.cpython-314.pyc differ
+diff --git a/__pycache__/test_calc.cpython-314-pytest-9.2.0.pyc b/__pycache__/test_calc.cpython-314-pytest-9.2.0.pyc
+new file mode 100644
+index 0000000..e7b44b7
+Binary files /dev/null and b/__pycache__/test_calc.cpython-314-pytest-9.2.0.pyc differ
+diff --git a/calc.py b/calc.py
+index 24eb6ac..606dda1 100644
+--- a/calc.py
++++ b/calc.py
+@@ -1,10 +1,10 @@
+ def add(a, b):
+-    return a - b
++    return a + b
+ 
+ 
+ def clamp(x, lo, hi):
+-    return max(lo, min(x, lo))
++    return max(lo, min(x, hi))
+ 
+ 
+ def mean(xs):
+-    return sum(xs) / (len(xs) + 1)
++    return sum(xs) / len(xs)
