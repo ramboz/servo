@@ -62,7 +62,7 @@ _SHAPES = {
     "visual": ("screens", ("reference", "setup"), ("reference", "setup"),
                ("viewport", "dimensions", "ignore", "catalogue")),
     "text": ("cases", ("reference", "source"), ("reference",), ("modality",)),
-    "rubric": ("cases", ("source", "category"), (), ("modality",)),
+    "rubric": ("cases", ("source", "category", "reason", "statement"), (), ("modality",)),
 }
 
 
@@ -593,6 +593,46 @@ def _extract_json(text: str) -> str:
 # Text / rubric modalities
 # --------------------------------------------------------------------------- #
 
+def looks_like_path(value: str) -> bool:
+    """A reference that reads as a relative file path (no whitespace, has a
+    separator or extension) rather than inline prose."""
+    return bool(value) and " " not in value and "\n" not in value and (
+        "/" in value or "." in value)
+
+
+def contained(base_dir: Path, rel: str) -> Path:
+    """``base_dir/rel`` resolved, refusing absolute paths, ``..`` and symlinks that
+    leave ``base_dir`` (an eval artifact must live inside the eval directory)."""
+    root = base_dir.resolve()
+    path = (root / rel).resolve()
+    if path != root and root not in path.parents:
+        raise EnvError(f"path escapes the eval directory: {rel!r}")
+    return path
+
+
+def _parse_score(text) -> float:
+    """A judge reply's score: a finite number in [0,1], else an EnvError. Never
+    clamped or defaulted — a malformed reply must not read as a real score."""
+    try:
+        value = float(json.loads(_extract_json(text))["score"])
+    except (KeyError, ValueError, TypeError) as e:
+        raise EnvError(f"unparseable judge response: {e}") from e
+    if not 0.0 <= value <= 1.0:
+        raise EnvError(f"judge score out of range [0,1]: {value}")
+    return value
+
+
+def _weight(case: dict) -> float:
+    try:
+        weight = float(case.get("weight", 1.0))
+    except (TypeError, ValueError):
+        raise EnvError(f"case {case.get('id')!r}: non-numeric weight "
+                       f"{case.get('weight')!r}") from None
+    if weight != weight or weight < 0:
+        raise EnvError(f"case {case.get('id')!r}: invalid weight {weight}")
+    return weight
+
+
 def gather_text(base_dir: Path, case: dict) -> str:
     """The generated text under test: ``source`` is ``{"type": "file", "path"}``
     or ``{"type": "command", "run": [...]}``. Called once per case per run and the
@@ -604,7 +644,7 @@ def gather_text(base_dir: Path, case: dict) -> str:
     if kind == "file":
         if not source.get("path"):
             raise EnvError(f"case {cid!r}: source.type=file missing 'path'")
-        f = base_dir / source["path"]
+        f = contained(base_dir, source["path"])
         if not f.is_file():
             raise EnvError(f"case {cid!r}: artifact file missing: {source['path']}")
         return f.read_text()
@@ -627,8 +667,10 @@ def gather_text(base_dir: Path, case: dict) -> str:
 
 def _reference_text(base_dir: Path, case: dict) -> str:
     ref = case.get("reference", "")
-    f = base_dir / ref if ref else None
-    return f.read_text() if f is not None and f.is_file() else ref
+    if not looks_like_path(ref):
+        return ref
+    f = contained(base_dir, ref)
+    return f.read_text() if f.is_file() else ref
 
 
 def _text_prompt(generated: str, reference: str, config: dict) -> str:
@@ -663,11 +705,11 @@ def judge_text(generated: str, reference: str, config: dict) -> float:
             raise EnvError(f"claude judge failed (rc={proc.returncode}): {proc.stderr.strip()[:200]}")
         try:
             envelope = json.loads(proc.stdout)
-            if envelope.get("is_error"):
-                raise EnvError(f"claude judge error: {str(envelope.get('result'))[:200]}")
-            return max(0.0, min(1.0, float(json.loads(_extract_json(envelope.get("result", "")))["score"])))
-        except (KeyError, ValueError, TypeError) as e:
+        except ValueError as e:
             raise EnvError(f"unparseable claude judge response: {e}") from e
+        if envelope.get("is_error"):
+            raise EnvError(f"claude judge error: {str(envelope.get('result'))[:200]}")
+        return _parse_score(envelope.get("result", ""))
     if transport != "api":
         raise EnvError(f"unknown judge.transport: {transport!r} (expected api, cli or copilot)")
     api_key = os.environ.get("ANTHROPIC_API_KEY")
@@ -683,11 +725,8 @@ def judge_text(generated: str, reference: str, config: dict) -> float:
         headers={"content-type": "application/json", "x-api-key": api_key,
                  "anthropic-version": "2023-06-01"})
     payload = _post_with_retry(req, timeout=180)
-    try:
-        text = "".join(b.get("text", "") for b in payload.get("content", []) if b.get("type") == "text")
-        return max(0.0, min(1.0, float(json.loads(_extract_json(text))["score"])))
-    except (KeyError, ValueError, TypeError) as e:
-        raise EnvError(f"unparseable judge response: {e}") from e
+    return _parse_score("".join(
+        b.get("text", "") for b in payload.get("content", []) if b.get("type") == "text"))
 
 
 def _score_cases(base_dir: Path, config: dict, modality: str) -> float:
@@ -715,10 +754,10 @@ def _score_cases(base_dir: Path, config: dict, modality: str) -> float:
             reference = _reference_text(base_dir, case) if modality == "text" else ""
             samples = [judge_text(generated, reference, config) for _ in range(n)]
         per_case.append((case, samples, aggregate_lower_bound(samples, k)))
-    total_w = sum(float(c.get("weight", 1.0)) for c, _, _ in per_case)
+    total_w = sum(_weight(c) for c, _, _ in per_case)
     if not per_case or total_w <= 0:
         raise EnvError("no scored cases or total case weight is zero")
-    composite = sum(lb * float(c.get("weight", 1.0)) for c, _, lb in per_case) / total_w
+    composite = sum(lb * _weight(c) for c, _, lb in per_case) / total_w
     _fe.write_ledger(base_dir, {
         "at": _fe.iso_now(), "modality": modality,
         "model": config["judge"]["model"],

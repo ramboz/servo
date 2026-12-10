@@ -85,7 +85,13 @@ stacks use the `command` capture provider.
    definition and every pinned file, and sets `approval_status: approved`. Any
    later edit refuses at score time as stale. Visual freeze has the
    ADR-0033 exclusion gate (below); text/rubric freeze requires a non-empty
-   rubric and records `approval_provenance: not_applicable`.
+   rubric. Every freeze refuses an empty case set and a path-shaped reference
+   that is missing or escapes the eval dir (inline prose is allowed). A rubric
+   freeze additionally needs the curation gate (below).
+
+   `install` refuses unless the config is `approval_status: approved`.
+   A target holds **one** judged eval (`.servo/judge`, component
+   `judge_fidelity`); a second modality needs a second target.
 
 5. **`install`** — `python3 judge.py install <target> [--weight W]` splices
    `score_judge_fidelity` into `oracle.sh` (running
@@ -158,6 +164,20 @@ moving target by design: its **descriptor** is frozen, its output is not, and
 it is gathered once per run. Keep generation deterministic where you can,
 otherwise widen `k`/`δ`. Add `category: skip_case` only for a case you
 knowingly do not score, and say why in the PR.
+
+**Curation gate (rubric).** A rubric eval scores only criteria a model can
+judge. Each case carries `statement` and `reason`; freeze treats a case as
+`eval-able` only when `reason` is "no deterministic check family matched the
+criterion text" **and** the statement has no taste language (tone, elegant,
+feel…). Anything else, including a missing or unknown reason, is
+`human-residual`: mark it `skip_case` for a human, or freeze refuses. Freeze
+needs `--reviewer` and `--author`, distinct and never `self`
+(`approval_provenance: reviewed`); `--acknowledge-exclusions` is not a review.
+`reason` and `statement` are pinned, so editing them makes the eval stale.
+Scores must be numbers in [0,1]: an unparseable, out-of-range or missing
+judge reply, a non-numeric weight, zero total weight, or a failing text source
+is an env error (exit 2), never a score. Config paths cannot escape the eval
+dir (symlinks included). The old `transport: "subagent"` is gone and exits 2.
 
 ## Freeze, exclusions and the independent reviewer (visual, ADR-0033/0050)
 
@@ -267,15 +287,23 @@ the capture provider; per-screen `capture_transport` the browser transport.
 | `score.py` | runtime: freeze-validate → capture/gather → judge → aggregate → composite |
 | `fidelity_eval.py` | shared frozen-eval harness (hash/aggregate/ledger/splice), ADR-0024 |
 | `copilot_eval.py` | lazy read-only native Copilot invocation and decoding validation |
+| `static_*.py`, `evidence_*.py` | static CSS contract producer (above) |
 | `capture.mjs`, `capture_lib.mjs` | visual only: Playwright render/screenshot and pure helpers |
 | `setups/<id>.mjs`, `refs/` | visual setups and frozen reference screenshots; `refs/` also holds text references |
 | `shots/`, `ledger.jsonl` | judged screenshots and the run ledger |
 
 ## Static CSS source contract
 
-`static_contract.py` is the deterministic, model-free comparison used by the
-static CSS contract (`static-css-subset/1`): literal text, typed font-family
-lists, explicit per-property normalizers, and UNKNOWN for anything unsupported.
-See [static-source-contract.md](examples/static-source-contract.md). It makes no
-whole-view, font-face, occlusion or lifecycle claim and never passes the gate by
-itself. The earlier pinned-runtime `prepare`/`approve` workflow is not in v1.
+The deterministic, model-free comparison for the static CSS contract
+(`static-css-subset/1`): literal text, typed font-family lists, explicit
+per-property normalizers, UNKNOWN for anything unsupported. It makes no
+whole-view, font-face, occlusion or lifecycle claim and never passes the gate
+by itself. See [static-source-contract.md](examples/static-source-contract.md)
+and the static profile in `docs/architecture.md` (ADR-0046/0050).
+
+`static_contract.py` runs `prepare` → `approve` → `evaluate` →
+`verify-current`. `static_snapshot.py` snapshots the producer;
+`evidence_runtime.py` closes the runtime/inventory; `evidence_io.py` does the
+strict evidence reads and atomic replace from a sealed producer. `evaluate`
+emits `spec/oracle/static/checks.json` as a `family: command` required check.
+Playwright and runtime-gated tests skip when the browser is unavailable.

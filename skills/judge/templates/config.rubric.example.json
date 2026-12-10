@@ -6,7 +6,7 @@
   "threshold": 0.8,
   "rubric": "Score, in [0,1], whether the answer is correct, concise and cites its source.",
   "cases": [
-    { "id": "happy-path", "source": { "type": "file", "path": "outputs/happy-path.txt" }, "weight": 1.0 },
+    { "id": "happy-path", "statement": "The answer cites its source.", "reason": "no deterministic check family matched the criterion text", "source": { "type": "file", "path": "outputs/happy-path.txt" }, "weight": 1.0 },
     { "id": "known-gap", "category": "skip_case", "source": { "type": "file", "path": "outputs/known-gap.txt" } }
   ]
 }

@@ -83,6 +83,8 @@ def judged_configs(target: Path) -> list:
 
 
 def approved_components(target: Path) -> list:
+    """Approved spec-oracle plans only. A frozen judged config is signal, never an
+    evaluability basis (ADR-0050), so it is pinned but not counted here."""
     names = []
     for plan in sorted((target / ".servo/spec-oracles").glob("*/plan.json")):
         try:
@@ -91,9 +93,6 @@ def approved_components(target: Path) -> list:
             continue
         if isinstance(data, dict) and data.get("approval_status") == "approved":
             names.append(str(plan.relative_to(target)))
-    for config in judged_configs(target):
-        if json.loads(config.read_text()).get("approval_status") == "approved":
-            names.append(str(config.relative_to(target)))
     return names
 
 
@@ -145,7 +144,7 @@ def deterministic_checks(target, *, budget_usd, credits, perimeter) -> list:
     checks.append(_check("approved_component", "pass", f"approved: {', '.join(components)}")
                   if components else
                   _check("no_approved_component", "concern",
-                         "no approved oracle component (spec-oracle plan or frozen judged config)"))
+                         "no approved spec-oracle plan (a frozen judged config is signal, not a basis)"))
     if budget_usd is None and credits is None:
         checks.append(_check("no_cap", "concern",
                              "no finite spend cap (--budget-usd or --credits): an unattended "

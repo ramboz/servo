@@ -705,8 +705,20 @@ class InstallTests(unittest.TestCase):
         (tmp / ".servo").mkdir(parents=True, exist_ok=True)
         (tmp / "oracle.sh").write_text(self.ORACLE)
         (tmp / ".servo" / "install.json").write_text(json.dumps({"components": ["vitest"]}))
-        # judge dir + config so install's init() has something to copy into
         _make_eval_dir(tmp)
+        de.freeze(tmp, acknowledge=True)  # install refuses an unapproved definition
+
+    def test_install_refuses_an_unapproved_config(self):
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            self._target(tmp)
+            cfg = tmp / ".servo" / "judge" / "config.json"
+            draft = json.loads(cfg.read_text())
+            draft["approval_status"] = "draft"
+            cfg.write_text(json.dumps(draft))
+            with self.assertRaises(de._fe.EnvError):
+                de.install(tmp)
+            self.assertNotIn("judge_fidelity", (tmp / "oracle.sh").read_text())
 
     def test_install_splices_component_and_registers(self):
         with tempfile.TemporaryDirectory() as t:
@@ -765,6 +777,7 @@ class InstallHardeningTests(unittest.TestCase):
         (tmp / "oracle.sh").write_text(self.ORACLE)
         (tmp / ".servo" / "install.json").write_text(json.dumps({"components": ["vitest"]}))
         _make_eval_dir(tmp)
+        de.freeze(tmp, acknowledge=True)
 
     # --- AC1: the spliced oracle.sh stays a valid bash program ---------------
 
@@ -943,6 +956,7 @@ class CliDispatchTests(unittest.TestCase):
             (tmp / "oracle.sh").write_text(InstallTests.ORACLE)
             (tmp / ".servo" / "install.json").write_text(json.dumps({"components": ["vitest"]}))
             _make_eval_dir(tmp)
+            de.freeze(tmp, acknowledge=True)
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(de.main(["install", str(tmp), "--weight", "2.5"]), 0)
@@ -2415,6 +2429,8 @@ class TextRubricModalityTests(unittest.TestCase):
         case = {"id": "c1", "source": {"type": "file", "path": "out.txt"}, "weight": 1.0}
         if modality == "text":
             case["reference"] = "refs/r.txt"
+        else:
+            case.update(statement="The answer cites its source.", reason=de.RESIDUAL_REASON_UNMATCHED)
         cfg = {"modality": modality, "approval_status": "draft", "rubric": "be faithful",
                "judge": {"model": "m", "transport": "api"},
                "samples": {"n": 3, "k": 1.0, "delta": 0.03}, "threshold": 0.8,
@@ -2422,7 +2438,7 @@ class TextRubricModalityTests(unittest.TestCase):
                                 "source": {"type": "file", "path": "missing.txt"}}]}
         cfg.update(over)
         (d / "config.json").write_text(json.dumps(cfg))
-        de.freeze(tmp)
+        de.freeze(tmp, reviewer="rev", author="auth")
         return d
 
     def _run(self, d, fake=None, **env):
@@ -2431,15 +2447,21 @@ class TextRubricModalityTests(unittest.TestCase):
             return score.score(d)
 
     def test_fake_scores_skip_case_excluded_and_lower_bound(self):
-        for modality in ("text", "rubric"):
-            with tempfile.TemporaryDirectory() as t:
-                d = self._setup(modality, Path(t))
-                fake = {"c1": [0.9, 0.9, 0.9]}
-                if modality == "text":
-                    fake["skip"] = [0.9, 0.9, 0.9]
-                self.assertAlmostEqual(self._run(d, fake), 0.9)
-                self.assertEqual(json.loads((d / "ledger.jsonl").read_text().splitlines()[-1])
-                                 ["modality"], modality)
+        with tempfile.TemporaryDirectory() as t:
+            d = self._setup("rubric", Path(t))
+            # the skip case carries a far-off score that would drag the composite if counted
+            fake = {"c1": [0.9, 0.9, 0.9], "skip": [0.0, 0.0, 0.0]}
+            self.assertAlmostEqual(self._run(d, fake), 0.9)
+            last = json.loads((d / "ledger.jsonl").read_text().splitlines()[-1])
+            self.assertEqual(last["modality"], "rubric")
+            self.assertEqual([c["id"] for c in last["cases"]], ["c1"])
+            noisy = [0.6, 0.9, 1.0]
+            self.assertAlmostEqual(self._run(d, {"c1": noisy}),
+                                   score.aggregate_lower_bound(noisy, 1.0))
+            self.assertLess(self._run(d, {"c1": noisy}), sum(noisy) / 3)
+        with tempfile.TemporaryDirectory() as t:
+            d = self._setup("text", Path(t))   # text has no skip category: every case is scored
+            self.assertAlmostEqual(self._run(d, {"c1": [1.0] * 3, "skip": [0.0] * 3}), 1.0 / 6)
 
     def test_changed_rubric_reference_or_source_is_stale(self):
         with tempfile.TemporaryDirectory() as t:
@@ -2506,3 +2528,199 @@ class TextRubricModalityTests(unittest.TestCase):
             self.assertEqual(json.loads((d / "config.json").read_text())["modality"], "rubric")
             with self.assertRaises(de._fe.EnvError):
                 de.init(Path(t), modality="audio")
+
+    # --- integrity: every failure is an env error (exit 2), never a score -------
+
+    def _cfg(self, d):
+        return json.loads((d / "config.json").read_text())
+
+    def test_judge_text_bad_replies_are_env_errors(self):
+        cfg = {"rubric": "r", "judge": {"model": "m", "transport": "api"}}
+        replies = {"unparseable": "no json here", "out_of_range_high": '{"score": 1.5}',
+                   "out_of_range_low": '{"score": -0.2}', "missing": "{}",
+                   "non_numeric": '{"score": "high"}', "null": '{"score": null}'}
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}):
+            for name, text in replies.items():
+                with self.subTest(name), mock.patch.object(
+                        score, "_post_with_retry",
+                        return_value={"content": [{"type": "text", "text": text}]}):
+                    with self.assertRaises(score.EnvError):
+                        score.judge_text("gen", "", cfg)
+            with self.subTest("unreachable"), mock.patch.object(
+                    score.urllib.request, "urlopen",
+                    side_effect=score.urllib.error.URLError("down")), \
+                    mock.patch.object(score.time, "sleep"):
+                with self.assertRaises(score.EnvError):
+                    score.judge_text("gen", "", cfg)
+            with self.subTest("valid"), mock.patch.object(
+                    score, "_post_with_retry",
+                    return_value={"content": [{"type": "text", "text": 'ok {"score": 0.7}'}]}):
+                self.assertEqual(score.judge_text("gen", "", cfg), 0.7)
+
+    def test_missing_fake_score_weights_and_gather_failures_are_env_errors(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._setup("text", Path(t))
+            cfg = self._cfg(d)
+            with self.subTest("missing fake score"), self.assertRaises(score.EnvError):
+                self._run(d, {"other": [1.0]})
+            with self.subTest("non-numeric weight"):
+                bad = json.loads(json.dumps(cfg))
+                bad["cases"][0]["weight"] = "heavy"
+                with mock.patch.dict(os.environ, {"SERVO_JUDGE_FAKE_SCORES": '{"c1":[1],"skip":[1]}'}):
+                    with self.assertRaises(score.EnvError):
+                        score._score_cases(d, bad, "text")
+            with self.subTest("zero total weight"):
+                bad = json.loads(json.dumps(cfg))
+                for c in bad["cases"]:
+                    c["weight"] = 0
+                with mock.patch.dict(os.environ, {"SERVO_JUDGE_FAKE_SCORES": '{"c1":[1],"skip":[1]}'}):
+                    with self.assertRaises(score.EnvError):
+                        score._score_cases(d, bad, "text")
+            for name, source in (
+                    ("failing command", {"type": "command", "run": ["sh", "-c", "exit 3"]}),
+                    ("missing binary", {"type": "command", "run": ["no-such-binary-xyz"]}),
+                    ("unknown source type", {"type": "carrier-pigeon"})):
+                with self.subTest(name), self.assertRaises(score.EnvError):
+                    score.gather_text(d, {"id": "c1", "source": source})
+
+    def test_freeze_refuses_bad_weight_empty_cases_and_missing_reference(self):
+        for modality in ("text", "rubric"):
+            with tempfile.TemporaryDirectory() as t:
+                tmp = Path(t)
+                d = self._setup(modality, tmp)
+                cfg = self._cfg(d)
+                for name, mutate, exc in (
+                        ("empty case set", lambda c: c.update(cases=[]), de._fe.EnvError),
+                        ("non-numeric weight",
+                         lambda c: c["cases"][0].update(weight="x"), de._fe.EnvError),
+                        ("missing reference",
+                         lambda c: c["cases"][0].update(reference="refs/gone.txt"),
+                         FileNotFoundError)):
+                    if name == "missing reference" and modality != "text":
+                        continue
+                    bad = json.loads(json.dumps(cfg))
+                    mutate(bad)
+                    (d / "config.json").write_text(json.dumps(bad))
+                    with self.subTest(modality=modality, case=name), self.assertRaises(exc):
+                        de.freeze(tmp, reviewer="rev", author="auth")
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            d = self._setup("text", tmp)
+            bad = self._cfg(d)
+            bad["cases"][0]["reference"] = "inline prose is not a file"
+            (d / "config.json").write_text(json.dumps(bad))
+            de.freeze(tmp)   # inline reference text is allowed
+
+    def test_draft_and_stale_evals_exit_2_through_main(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._setup("text", Path(t))
+            fake = {"SERVO_JUDGE_FAKE_SCORES": json.dumps({"c1": [1.0], "skip": [1.0]})}
+            with mock.patch.object(score, "__file__", str(d / "score.py")), \
+                    mock.patch.dict(os.environ, fake), \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(score.main([]), 0)
+                cfg = self._cfg(d)
+                cfg["approval_status"] = "draft"
+                (d / "config.json").write_text(json.dumps(cfg))
+                with self.assertRaises(score.StaleError):
+                    score.score(d)
+                self.assertEqual(score.main([]), 2)
+                cfg["approval_status"] = "approved"
+                cfg["rubric"] = "tampered"
+                (d / "config.json").write_text(json.dumps(cfg))
+                self.assertEqual(score.main([]), 2)
+
+    def test_changed_model_n_threshold_or_case_set_is_stale(self):
+        mutations = {
+            "model": lambda c: c["judge"].update(model="other"),
+            "n": lambda c: c["samples"].update(n=9),
+            "threshold": lambda c: c.update(threshold=0.5),
+            "case set": lambda c: c["cases"].pop(),
+        }
+        for name, mutate in mutations.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as t:
+                d = self._setup("text", Path(t))
+                cfg = self._cfg(d)
+                mutate(cfg)
+                (d / "config.json").write_text(json.dumps(cfg))
+                with self.assertRaises(score.StaleError):
+                    self._run(d, {"c1": [1.0], "skip": [1.0]})
+
+    def test_legacy_subagent_transport_exits_2(self):
+        for modality in ("text", "rubric"):
+            with self.subTest(modality), tempfile.TemporaryDirectory() as t:
+                d = self._setup(modality, Path(t), judge={"model": "m", "transport": "subagent"})
+                with mock.patch.object(score, "__file__", str(d / "score.py")), \
+                        mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(score.main([]), 2)
+
+    def test_paths_cannot_escape_the_eval_directory(self):
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            d = self._setup("text", tmp)
+            (tmp / "secret.txt").write_text("outside")
+            (d / "link.txt").symlink_to(tmp / "secret.txt")
+            for rel in ("../../secret.txt", str(tmp / "secret.txt"), "link.txt"):
+                with self.subTest(rel), self.assertRaises(score.EnvError):
+                    score.gather_text(d, {"id": "c1", "source": {"type": "file", "path": rel}})
+            with self.assertRaises(score.EnvError):
+                score._reference_text(d, {"reference": "../../secret.txt"})
+            self.assertEqual(score.gather_text(
+                d, {"id": "c1", "source": {"type": "file", "path": "out.txt"}}), "generated")
+
+    # --- curation gate for rubric evals ---------------------------------------
+
+    def test_classify_case_defaults_to_human_residual(self):
+        unmatched = de.RESIDUAL_REASON_UNMATCHED
+        for name, case, want in (
+                ("unmatched", {"reason": unmatched, "statement": "Cites its source."}, "eval-able"),
+                ("taste reason", {"reason": "tone / product positioning / subjective quality "
+                                            "judgment", "statement": "Cites its source."},
+                 "human-residual"),
+                ("unknown reason", {"reason": "something new", "statement": "x"}, "human-residual"),
+                ("missing reason", {"statement": "x"}, "human-residual"),
+                ("taste statement", {"reason": unmatched, "statement": "Must feel elegant."},
+                 "human-residual"),
+                ("tone is a word", {"reason": unmatched, "statement": "Right tone for users."},
+                 "human-residual"),
+                ("milestone is not tone", {"reason": unmatched, "statement": "Lists each milestone."},
+                 "eval-able")):
+            with self.subTest(name):
+                self.assertEqual(de.classify_case(case), want)
+
+    def test_rubric_freeze_refuses_residual_cases_and_self_approval(self):
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            d = self._setup("rubric", tmp)
+            cfg = self._cfg(d)
+            for who in ({}, {"reviewer": "same", "author": "same"},
+                        {"reviewer": "self", "author": "bob"},
+                        {"reviewer": "alice", "author": None}):
+                with self.subTest(who), self.assertRaises(de._fe.EnvError):
+                    de.freeze(tmp, **who)
+            with self.subTest("acknowledge is not a review"), self.assertRaises(de._fe.EnvError):
+                de.freeze(tmp, acknowledge=True)
+            for name, change in (("missing reason", {"reason": None}),
+                                 ("taste", {"reason": "tone / product positioning / subjective "
+                                                      "quality judgment"})):
+                bad = json.loads(json.dumps(cfg))
+                bad["cases"][0].update(change)
+                (d / "config.json").write_text(json.dumps(bad))
+                with self.subTest(name), self.assertRaises(de._fe.EnvError):
+                    de.freeze(tmp, reviewer="alice", author="bob")
+            bad = json.loads(json.dumps(cfg))
+            bad["cases"][0]["category"] = "skip_case"   # nothing left to score
+            (d / "config.json").write_text(json.dumps(bad))
+            with self.subTest("all skipped"), self.assertRaises(de._fe.EnvError):
+                de.freeze(tmp, reviewer="alice", author="bob")
+            (d / "config.json").write_text(json.dumps(cfg))
+            frozen = de.freeze(tmp, reviewer="alice", author="bob")
+            self.assertEqual((frozen["approved_by"], frozen["approval_provenance"]),
+                             ("alice", "reviewed"))
+            bad = json.loads(json.dumps(frozen))
+            bad["cases"][0]["reason"] = "changed after freeze"
+            (d / "config.json").write_text(json.dumps(bad))
+            with self.assertRaises(score.StaleError):
+                self._run(d, {"c1": [1.0]})

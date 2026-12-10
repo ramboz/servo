@@ -27,6 +27,7 @@ import importlib.util
 import json
 import os
 import shutil
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -41,6 +42,12 @@ COMMON_DIR = SKILL_DIR.parent / "_common"
 # Mirrors score.py's EXIT_ENV_ERROR: oracle.sh treats rc=2 as a missing
 # component → gate env_error, never a silent 0.0 (ADR-0005).
 ENV_ERROR_RC = 2
+
+# spec-oracle's `residual_judgment` reason for a criterion no deterministic check
+# matched; any other or missing reason is human-residual, never eval-able.
+RESIDUAL_REASON_UNMATCHED = "no deterministic check family matched the criterion text"
+_TASTE_SUBSTRINGS = ("taste", "elegant", "policy", "positioning", "appropriate", "good enough")
+_TASTE_WORDS = ("adr", "tone")
 
 COMPONENT = "judge_fidelity"
 DEFAULT_WEIGHT = 1.0
@@ -236,6 +243,35 @@ def _check_reenumeration(d: Path, config: dict, *, reviewer: str, author: str) -
             "current eval.")
 
 
+def classify_case(case: dict) -> str:
+    """``eval-able`` only for an UNMATCHED-reasoned case whose statement does not read
+    as taste/policy/ADR-shaped; a taste, unknown or missing reason is
+    ``human-residual`` (fail closed)."""
+    text = str(case.get("statement", "")).lower()
+    taste = any(w in text for w in _TASTE_SUBSTRINGS) or any(
+        re.search(r"\b" + w + r"\b", text) for w in _TASTE_WORDS)
+    if case.get("reason") == RESIDUAL_REASON_UNMATCHED and not taste:
+        return "eval-able"
+    return "human-residual"
+
+
+def _require_curated_rubric(config: dict, reviewer, author) -> None:
+    """A rubric eval scores only eval-able criteria (taste is marked `skip_case` for a
+    human) and is approved by a reviewer distinct from its author, never `self`."""
+    scored = [c for c in config["cases"] if c.get("category") != "skip_case"]
+    if not scored:
+        raise _score.EnvError("a rubric eval needs at least one scored (non skip_case) case")
+    residual = [c.get("id") for c in scored if classify_case(c) != "eval-able"]
+    if residual:
+        raise _score.EnvError(
+            f"human-residual case(s) cannot be scored by a model: {residual} — a taste, "
+            "unknown or missing `reason` is residual; mark it `skip_case` for a human")
+    if not reviewer or not author or reviewer == author or "self" in (reviewer, author):
+        raise _score.EnvError(
+            "a rubric eval needs --reviewer and --author naming two distinct parties "
+            "(not `self`); a self-approved rubric is not accepted")
+
+
 def freeze(target: Path, *, acknowledge: bool = False, reviewer: str = None,
            author: str = None) -> dict:
     """Pin + hash the definition (model/n/δ/threshold/screens) plus the structured
@@ -253,18 +289,29 @@ def freeze(target: Path, *, acknowledge: bool = False, reviewer: str = None,
         raise FileNotFoundError(f"no config to freeze: {cfg_path}")
     config = json.loads(cfg_path.read_text())
     _fe.validate_copilot_definition(config, "SERVO_JUDGE_COPILOT_BIN")
-    visual = _score.modality_of(config) == "visual"
+    modality = _score.modality_of(config)
+    visual = modality == "visual"
+    if not config.get(_score._SHAPES[modality][0]):
+        raise _score.EnvError(f"nothing to freeze: the {modality} eval has no "
+                              f"{_score._SHAPES[modality][0]}")
+    if not visual:
+        for case in config[_score._SHAPES[modality][0]]:
+            _score._weight(case)            # a non-numeric weight is refused before it is pinned
     if visual:
         _score._require_schema_v2(config)   # 028-01: no v1 rubric freezes
         _score._validate_policy(config)     # 028-01: dimensions/ignore well-formed
         _score._validate_catalogue(config)  # 028-03: every catalogued divergence disposed
     elif not str(config.get("rubric", "")).strip():
         raise _score.EnvError("a text/rubric eval needs a non-empty `rubric` before freeze")
+    elif modality == "rubric":
+        _require_curated_rubric(config, reviewer, author)
     # 028-02 (ADR-0033 §4): SURFACE the exclusion list to an approver, and refuse to
     # stamp `approved` unless a distinct reviewer signed off (→ prevention) or a human
     # owner acknowledged it (→ self_approved / auditability-only). A self-ack is never
     # silently upgraded to `reviewed`.
-    if not visual:
+    if modality == "rubric":
+        provenance, approved_by = "reviewed", reviewer
+    elif not visual:
         provenance, approved_by = "not_applicable", reviewer or "self"
     else:
         print(_score._exclusion_summary(config), file=sys.stderr)
@@ -284,12 +331,15 @@ def freeze(target: Path, *, acknowledge: bool = False, reviewer: str = None,
                 "the exclusions — the prevention path, ADR-0033) OR "
                 "--acknowledge-exclusions / SERVO_JUDGE_ACK_EXCLUSIONS=1 (a human "
                 "owner accepting them; recorded as self_approved / auditability-only).")
-    for s in config.get("screens", []):
-        for rel in (s.get("reference"), s.get("setup")):
-            if rel and not (d / rel).is_file():
-                raise FileNotFoundError(
-                    f"screen {s['id']!r}: missing {rel} — "
-                    "capture references / write the setup first")
+    for s in config.get(_score._SHAPES[modality][0], []):
+        rels = (s.get("reference"), s.get("setup")) if visual else (s.get("reference"),)
+        for rel in rels:
+            # a text reference may be inline prose: only a path-shaped one must exist
+            if rel and (visual or _score.looks_like_path(rel)):
+                if not _score.contained(d, rel).is_file():
+                    raise FileNotFoundError(
+                        f"case {s['id']!r}: missing {rel} — "
+                        "capture references / write the setup first")
     config["hashes"] = _score.artifact_hashes(config, d)
     config["approved_content_hash"] = _score.definition_hash(config)
     config["approval_status"] = "approved"
@@ -319,6 +369,8 @@ def install(target: Path, weight: float = DEFAULT_WEIGHT) -> None:
         raise FileNotFoundError(f"oracle.sh not found: {oracle} (scaffold the target first)")
     cfg = _eval_dir(target) / "config.json"
     config = json.loads(cfg.read_text()) if cfg.is_file() else {}
+    if config.get("approval_status") != "approved":
+        raise _fe.EnvError("cannot install an unapproved eval definition — run `freeze` first")
     unpriced = config.get("judge", {}).get("transport") == "copilot"
     if unpriced:
         _fe.validate_unpriced_registration(target)

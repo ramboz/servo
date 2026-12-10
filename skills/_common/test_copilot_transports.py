@@ -46,6 +46,22 @@ def cases_key(modality):
     return "screens" if modality == "visual" else "cases"
 
 
+FREEZE_KWARGS = {"visual": {"acknowledge": True}, "text": {},
+                 "rubric": {"reviewer": "rev", "author": "auth"}}
+
+
+def one_case(modality, directory):
+    if modality == "visual":
+        (directory / "refs").mkdir(exist_ok=True)
+        (directory / "refs" / "a.png").write_bytes(b"png")
+        return {"id": "a", "reference": "refs/a.png", "weight": 1.0}
+    case = {"id": "a", "source": {"type": "file", "path": "g.txt"}, "weight": 1.0}
+    if modality == "text":
+        return {**case, "reference": "inline reference"}
+    return {**case, "statement": "Cites its source.",
+            "reason": "no deterministic check family matched the criterion text"}
+
+
 class NativeTransportTests(unittest.TestCase):
     def setUp(self):
         self.score = load("native_score", SKILLS / "judge" / "score.py")
@@ -86,15 +102,16 @@ class NativeTransportTests(unittest.TestCase):
                 directory = module.init(target, modality=modality)
                 config_path = directory / "config.json"
                 config = json.loads(config_path.read_text())
-                config[cases_key(modality)] = []
+                config[cases_key(modality)] = [one_case(modality, directory)]
                 if modality != "visual":
                     config.setdefault("rubric", "fixture")
                 config_path.write_text(json.dumps(config))
+                kwargs = FREEZE_KWARGS[modality]
+                module.freeze(target, **kwargs)
                 module.install(target)
                 self.assertNotIn("unpriced_components", json.loads(manifest.read_text()))
                 config["judge"] = judge_config()
                 config_path.write_text(json.dumps(config))
-                kwargs = {"acknowledge": True} if modality == "visual" else {}
                 with mock.patch.dict("os.environ", {}, clear=True), \
                         mock.patch("shutil.which", return_value="/fake/copilot"), \
                         mock.patch("subprocess.run", return_value=version_result()):
@@ -127,7 +144,12 @@ class NativeTransportTests(unittest.TestCase):
             config_path = directory / "config.json"
             config = json.loads(config_path.read_text())
             config["judge"] = judge_config()
+            config["screens"] = [one_case("visual", directory)]
             config_path.write_text(json.dumps(config))
+            with mock.patch.dict("os.environ", {}, clear=True), \
+                    mock.patch("shutil.which", return_value="/fake/copilot"), \
+                    mock.patch("subprocess.run", return_value=version_result()):
+                module.freeze(target, acknowledge=True)
             module.install(target)
             self.assertEqual(
                 json.loads(manifest.read_text())["unpriced_components"], [module.COMPONENT],

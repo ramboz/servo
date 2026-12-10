@@ -150,6 +150,21 @@ def test_launch_refuses_missing_component(target, tmp_path):
     assert proc.returncode == 2 and "no_approved_component" in proc.stderr
 
 
+def test_judged_config_is_not_an_evaluability_basis(target, tmp_path):
+    (target / ".servo/spec-oracles/a/plan.json").unlink()
+    judge = target / ".servo/judge"
+    judge.mkdir()
+    (judge / "config.json").write_text(json.dumps(
+        {"approval_status": "approved", "approved_by": "self", "approved_content_hash": "h"}))
+    subprocess.run(["git", "-C", str(target), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(target), "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "y"], check=True)
+    assert "no_approved_component" in check(target, tmp_path).stderr
+    run("approve", "--target", str(target), "--goal", "g")
+    proc = launch(target, "claude", "--budget-usd", "5")
+    assert proc.returncode == 2 and "no_approved_component" in proc.stderr
+
+
 def test_launch_refuses_no_oracle(target, tmp_path):
     approved(target, tmp_path)
     (target / "oracle.sh").unlink()
