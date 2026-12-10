@@ -36,9 +36,10 @@ copilot plugin install servo-v1@servo-v1
 ```
 
 Remove: `copilot plugin uninstall servo-v1` then
-`copilot plugin marketplace remove servo-v1`. To move to a later beta, run
-`git -C ~/servo-v1 fetch --tags && git -C ~/servo-v1 checkout <tag>`, then
-`copilot plugin update servo-v1@servo-v1`.
+`copilot plugin marketplace remove servo-v1`. Copilot loads the plugin live from
+the clone (nothing is copied), so to move to a later beta run
+`git -C ~/servo-v1 fetch --tags && git -C ~/servo-v1 checkout <tag>` and start a
+new session.
 
 ### Loading status (what was actually tried)
 
