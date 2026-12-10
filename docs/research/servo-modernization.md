@@ -46,6 +46,15 @@ $25 on Claude and 400 Copilot credits, both arms combined. That is exactly the
 pre-registered cap. The work runs on the `v1-poc` branch, and `main` is not
 touched. Plan: `docs/research/servo-v1-poc-plan.md`.
 
+**Owner answer on the Copilot cap (2026-12-09): "raise".** The dry-run showed
+the current arm's Copilot floor is about 202 credits per run (gpt-6.1-sol, the
+only model in v0.14.0's bound table). T1 and T5 on both arms (12 runs) need
+2,424 credits, or 2,448 with the 2-credit overshoot allowance. The Copilot cap
+is raised from 400 to **2,500 credits** so the Copilot comparison stays
+two-sided. The cap changed after pre-registration but before any run, and no
+threshold changed. Copilot T8 (another ~1,200 credits) still does not fit and
+drops first, as the drop order says.
+
 **Follow-on owner decisions.** Each one degrades a named outcome. They are
 listed so that the headline answer does not silently accept them:
 1. **Campaigns lose the aggregate spend ceiling (O5, gap 3).** Only the
@@ -445,7 +454,8 @@ which one in an ADR. Do not tune thresholds, K, N or the task set after seeing
 results.
 
 **Spend, pre-registered.** At most **$25** on Claude and **400 credits** on
-Copilot, for both arms combined. If the owner sets a lower cap, drop whole
+Copilot, for both arms combined. (Owner raised the Copilot cap to **2,500** on
+2026-12-09, before any run; see the owner answers above.) If the owner sets a lower cap, drop whole
 tasks in the order T8, T4, T2 and record the drop. Never go below 3 runs per
 remaining task.
 

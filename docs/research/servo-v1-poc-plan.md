@@ -7,6 +7,8 @@
 > - Headline: **"test"**. Host-cap delegation is a hypothesis.
 > - Spend: **full**, up to **$25 Claude + 400 Copilot credits**, both arms
 >   combined. This figure is pre-registered.
+> - Copilot cap: **"raise"**, to **2,500 credits**, before any run (R1). This
+>   funds T1 and T5 on both arms; Copilot T8 drops.
 >
 > A fresh coordinator resumes from this file, not from chat history.
 
@@ -50,7 +52,7 @@ coordinator decision.
 | W2 | **reduce-judge.** Combine `design-eval`, `content-fidelity` and `eval-authoring` into `skills/judge` (≤3,000 product lines) on the `_common` freeze harness, with modality as a parameter. Keep the static CSS contract, ADR-0033/0050 policy and **every** anti-gaming regression test. | Sonnet | W1 | `CHECK-W2` plus the size check | pending |
 | W3 | **bench.** Under `bench/` (excluded from the size gate): fixtures T1-T9 per the note; `bench/run.py`, which runs arm × host × task × n = 3 and interleaves arms per task, so a budget stop leaves both arms equal; a **cumulative spend ledger** that refuses the next run if `spent + per-run cap > remaining` and drops tasks in the order T8, T4, T2; pinned models recorded per run; results written to `bench/results/*.jsonl`. Human approvals are pre-set in the fixtures and labeled as such. `--dry-run` makes no model calls. The current arm runs `v0.14.0`'s `loop.py` from a separate worktree. | Sonnet | — (contract above) | `python3 -m pytest bench -q && python3 bench/run.py --dry-run` | **done** (198bdd3, merged a303b71) |
 | W4 | **free runs.** T6 (all three hosts) and T7 on both arms. Cost $0. **If any 100% threshold fails, stop here and report:** the comparison has already failed, and paid runs would be waste. | Sonnet | W1, W2, W3 | `python3 bench/run.py --tasks T6,T7 --arms current,reduced` exits 0 and writes results | pending |
-| W5 | **paid runs.** T1-T5, T8 and T9 within the ledger. The per-run cap is $0.50 on Claude. On Copilot it is the smallest cap the *current* arm accepts for the pinned model (see risk R1). | Sonnet | W4 passed | Ledger shows total ≤ $25 / 400 cr; every planned run is recorded or logged as dropped | pending |
+| W5 | **paid runs.** T1-T5, T8 and T9 within the ledger. The per-run cap is $0.50 on Claude. On Copilot it is the smallest cap the *current* arm accepts for the pinned model (see risk R1). | Sonnet | W4 passed | Ledger shows total ≤ $25 / 2,500 cr; every planned run is recorded or logged as dropped | pending |
 | W6 | **judge and report.** Blind A/B review of paired diffs (T1, T2), the threshold table filled from results, deletion-gate verdict per high-risk row, and a "Results" section appended to the source note. | Opus | W5 | Every threshold row has a pass or fail with a pointer to the result line | pending |
 
 ### Check commands
@@ -99,3 +101,4 @@ git grep -c '^' -- 'skills/**/test_*' 'skills/**/tests/**' | awk -F: '{s+=$2} EN
   research commits. Spend approved in full.
 - 2026-12-09: W1 (81daedc7) and W3 (5193c35a) dispatched on Sonnet, both off `v1-poc` at d7b37e7.
 - 2026-12-09: W3 passed (198bdd3): 16 tests + dry-run green; Claude worst case $21.00 of $25. R1 hit: only gpt-6.1-sol is in v0.14.0 bound table (~202 cr/run), so 12 Copilot current-arm runs need ~2,424 cr > 400 → Copilot paid runs dropped pending owner decision.
+- 2026-12-09: Owner chose "raise": Copilot cap 400 → 2,500 credits, so T1 and T5 run on both arms (2,424 cr, 2,448 with overshoot); Copilot T8 drops. Sent to the W3 session: set `budget_credits` and make the R1 check honour `--budget-credits`.
