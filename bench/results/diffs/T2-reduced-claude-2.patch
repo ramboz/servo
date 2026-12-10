@@ -1,0 +1,16 @@
+diff --git a/.jig/semantic-index-events.jsonl b/.jig/semantic-index-events.jsonl
+new file mode 100644
+index 0000000..93c0edf
+--- /dev/null
++++ b/.jig/semantic-index-events.jsonl
+@@ -0,0 +1 @@
++{"action": "recommend", "host": "claude", "outcome": "provider_missing", "provider": null, "provider_profile": "unknown", "provider_selection": "absent", "repo_root_class": "canonical", "timestamp": 1796875159}
+diff --git a/index.js b/index.js
+index 4f335fd..217ba31 100644
+--- a/index.js
++++ b/index.js
+@@ -1,2 +1,2 @@
+-exports.slug = (s) => s.toLowerCase().replace(/\s+/g, '_');
+-exports.sum = (xs) => xs.reduce((a, b) => a + b, 1);
++exports.slug = (s) => s.toLowerCase().replace(/\s+/g, '-');
++exports.sum = (xs) => xs.reduce((a, b) => a + b, 0);

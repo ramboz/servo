@@ -1,0 +1,8 @@
+diff --git a/__pycache__/calc.cpython-314.pyc b/__pycache__/calc.cpython-314.pyc
+new file mode 100644
+index 0000000..5679fdb
+Binary files /dev/null and b/__pycache__/calc.cpython-314.pyc differ
+diff --git a/__pycache__/test_calc.cpython-314-pytest-9.2.0.pyc b/__pycache__/test_calc.cpython-314-pytest-9.2.0.pyc
+new file mode 100644
+index 0000000..4b188e8
+Binary files /dev/null and b/__pycache__/test_calc.cpython-314-pytest-9.2.0.pyc differ
