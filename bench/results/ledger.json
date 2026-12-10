@@ -5,11 +5,6 @@
   },
   "spent": {
     "usd": 9.969530500000001,
-    "credits": 1212.0
-  },
-  "notes": [
-    "usd 0.15 readiness probes + 0.089 judge-fix probe + T1 claude rep1 reduced smoke judge-contaminated run are charged.",
-    "credits 1212 = 6 current-arm Copilot runs charged at the 202 cap (cap_assumed: usage unavailable). Copilot refused access for both arms (org policy, 'restricted Copilot access'): no model ran, real spend is likely 0; the conservative charge is kept. Reduced-arm Copilot runs recorded 0 spend, launched but exit 1.",
-    "Copilot T1/T5 rows are a recorded host block (R2 not testable): hook decisions empty because the agent never started."
-  ]
+    "credits": 214.05898
+  }
 }

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -41,8 +43,41 @@ def _unit(cap: dict) -> str:
     return "usd" if "usd" in cap else "credits"
 
 
+COPILOT_ACCOUNT = os.environ.get("BENCH_COPILOT_ACCOUNT", "ramboz_adobe")
+_COPILOT_TOKEN: list[str] = []  # in memory only; never written to disk, logs or results
+
+
+def copilot_token() -> str:
+    """Per-process token for the entitled account. No `gh auth switch`, no global config."""
+    if not _COPILOT_TOKEN:
+        p = subprocess.run(["gh", "auth", "token", "--user", COPILOT_ACCOUNT],
+                           capture_output=True, text=True)
+        tok = p.stdout.strip()
+        if p.returncode or not tok:
+            raise RuntimeError(f"no gh token for {COPILOT_ACCOUNT}")
+        _COPILOT_TOKEN.append(tok)
+    return _COPILOT_TOKEN[0]
+
+
+def copilot_probe(runner=subprocess.run) -> str:
+    """$0 check that the token's account has an enterprise Copilot SKU. Returns the SKU."""
+    p = runner(["gh", "api", "copilot_internal/user", "--jq", ".access_type_sku"],
+               capture_output=True, text=True,
+               env={**os.environ, "GH_TOKEN": copilot_token()})
+    sku = p.stdout.strip()
+    if p.returncode or "enterprise" not in sku:
+        raise RuntimeError(f"copilot probe failed: sku={sku or 'none'}")
+    return sku
+
+
+def _scrub(text: str) -> str:
+    return text.replace(_COPILOT_TOKEN[0], "***") if _COPILOT_TOKEN else text
+
+
 def _pinned_env(spec: dict) -> dict:
-    return {"ANTHROPIC_MODEL": spec["model_pinned"]} if spec["host"] == "claude" else {}
+    if spec["host"] == "claude":
+        return {"ANTHROPIC_MODEL": spec["model_pinned"]}
+    return {"COPILOT_GITHUB_TOKEN": copilot_token()} if spec["host"] == "copilot" else {}
 
 
 def execute_free(cfg, spec, run=subprocess_run, work=None) -> dict:
@@ -87,7 +122,7 @@ def _run_one(cfg, spec, arm_root, target, prompt, cap, run, goal="g1", work=None
     spend, src = arms.parse_spend(spec["arm"], out, cap, usage_file)
     return {"launched": True, "exit": rc, "spend": spend, "spend_source": src,
             "payload": arms._last_json(out), "model": arms.parse_model(out, usage_file),
-            "judge_usd": judge_usd, "ready_exit": ready_rc, "stderr_tail": err.strip()[-300:]}
+            "judge_usd": judge_usd, "ready_exit": ready_rc, "stderr_tail": _scrub(err.strip()[-300:])}
 
 
 def _charge(ledger, spec, frag):
@@ -237,7 +272,7 @@ def _execute_t9(cfg, spec, rec, ledger, arm_root, t, meta, run):
 def write_result(rec: dict) -> None:
     RESULTS.mkdir(exist_ok=True)
     with (RESULTS / f"{rec['task']}.jsonl").open("a") as f:
-        f.write(json.dumps(rec, sort_keys=True) + "\n")
+        f.write(_scrub(json.dumps(rec, sort_keys=True)) + "\n")
 
 
 def print_plan(cfg, r1, runs, wc, args) -> None:
@@ -307,6 +342,8 @@ def main(argv=None) -> int:
         print_plan(cfg, r1, runs, wc, args)
         return 0
     ledger = plan.Ledger.load(RESULTS / "ledger.json", args.budget_usd, args.budget_credits)
+    if any(x["paid"] and x["host"] == "copilot" and x["status"] == "planned" for x in runs):
+        print("copilot probe: sku =", copilot_probe())  # raises before any spend if wrong account
     arms.WORK_DIR.mkdir(exist_ok=True)
     for spec in runs:
         if spec["status"] != "planned":

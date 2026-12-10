@@ -37,3 +37,5 @@ T6 runs on all three hosts (no model calls).
 - Current arm on Copilot refuses before dispatch (ADR-0043 `native_capability_unavailable`); recorded as a finding at spend 0.
 - T3 required-policy overlay is automated in `arms.install_required_overlay` (both arms); T9 judge spend is metered, not assumed.
 - `run.py --reps 2,3 --paid-only` runs a subset; a paid run already recorded as `ran` is never repeated.
+- Copilot runs set `COPILOT_GITHUB_TOKEN` per process from `gh auth token --user ramboz_adobe` (in memory only, scrubbed from results) after a $0 `copilot_internal/user` probe that must return an enterprise SKU. The first Copilot attempt used the personal `GH_TOKEN` (`no_access`) and is recorded as `infra_blocked_wrong_account`.
+- The current arm's `--agent runner` resolves to the installed servo plugin 0.12.0; `git diff v0.12.0 v0.14.0 -- agents/` is empty, so this is immaterial.

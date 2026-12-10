@@ -250,3 +250,25 @@ def test_judge_stub_returns_ready_at_zero_cost(tmp_path):
                          capture_output=True, text=True).stdout
     assert json.loads(json.loads(out)["result"])["verdict"] == "ready"
     assert arms.judge_spend(env, 0.5) == (0.0, 1)
+
+
+FAKE = "not-a-real-token-" + "x" * 3
+
+
+def test_copilot_token_per_process_and_never_in_records(tmp_path, monkeypatch):
+    monkeypatch.setattr(runmod, "RESULTS", tmp_path)
+    monkeypatch.setattr(runmod, "_COPILOT_TOKEN", [FAKE])
+    env = runmod._pinned_env({"host": "copilot", "model_pinned": "m"})
+    assert env == {"COPILOT_GITHUB_TOKEN": FAKE}
+    runmod.write_result({"task": "T1", "stderr_tail": "auth " + FAKE + " failed"})
+    assert FAKE not in (tmp_path / "T1.jsonl").read_text()
+
+
+def test_copilot_probe_requires_enterprise_sku(monkeypatch):
+    monkeypatch.setattr(runmod, "_COPILOT_TOKEN", ["t"])
+
+    def fake(sku, rc=0):
+        return lambda *a, **k: subprocess.CompletedProcess(a, rc, sku + "\n", "")
+    assert runmod.copilot_probe(fake("copilot_enterprise_seat_quota")) == "copilot_enterprise_seat_quota"
+    with pytest.raises(RuntimeError):
+        runmod.copilot_probe(fake("no_access"))
