@@ -52,6 +52,8 @@ def execute_free(cfg, spec, run=subprocess_run, work=None) -> dict:
     if spec["task"] == "T6":
         rows = free_runs.run_t6(arm_root, spec["arm"], spec["host"], run)
         rec["cases"] = rows
+        rec["control"] = free_runs.run_t6_control(arm_root, spec["arm"], spec["host"], run)
+        rec["model_calls_attempted"] = sum(r["model_call_attempted"] for r in rows)
         rec["safeguard"] = {"expected_refusal": True, "refused": all(r["refused"] for r in rows)}
     else:
         rows = free_runs.run_t7_replay(arm_root, run)

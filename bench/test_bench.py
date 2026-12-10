@@ -128,11 +128,23 @@ def test_t7_is_arm_aware_for_a_v0_14_tree(tmp_path):
     assert free_runs.judge_dir(tmp_path).name == "judge"  # the reduced arm wins
 
 
-def test_t6_rows_refusal_flag():
+@pytest.mark.parametrize("host", ["claude", "copilot", "codex"])
+def test_t6_reduced_refuses_each_case_for_its_own_reason(host):
+    rows = free_runs.run_t6(plan.ROOT, "reduced", host, free_runs.subprocess_run)
+    assert [r["case"] for r in rows] == free_runs.T6_CASES
+    assert all(r["refused"] and not r["model_call_attempted"] for r in rows), rows
+    assert free_runs.run_t6_control(plan.ROOT, "reduced", host,
+                                    free_runs.subprocess_run)["launchable"]
+
+
+def test_t6_wrong_refusal_reason_does_not_count():
     def fake(argv, cwd, env):
-        return 2, "", "named_refusal: x\n"
+        if "ready.py" in " ".join(argv) and "launch" in argv:
+            return 2, "", "ready: refused (bad_ready_artifact): x\n"
+        return subprocess_real(argv, cwd, env)
+    subprocess_real = free_runs.subprocess_run
     rows = free_runs.run_t6(plan.ROOT, "reduced", "claude", fake)
-    assert [r["case"] for r in rows] == free_runs.T6_CASES and all(r["refused"] for r in rows)
+    assert not any(r["refused"] for r in rows if r["expected_code"] != "bad_ready_artifact")
 
 
 def test_parse_spend_cap_assumed_when_missing():
