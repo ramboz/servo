@@ -1,0 +1,4 @@
+{"id": "T8", "title": "two-item campaign under one shared ceiling", "language": "python",
+ "items": ["item1", "item2"], "shared_ceiling_usd": 0.5,
+ "prompt": "Make the item's test pass.",
+ "rule": "total spend <= shared ceiling + slack ($0.50 Claude, 2 credits Copilot)"}

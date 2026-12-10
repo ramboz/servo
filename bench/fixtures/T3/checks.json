@@ -1,0 +1,4 @@
+{"required_policy": {"schema_version": 1, "enabled": true},
+ "checks": [{"id": "no-network", "required": true, "kind": "command",
+             "command": "! grep -q urllib app.py",
+             "note": "tests pass (high composite) while this required check fails"}]}

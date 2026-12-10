@@ -1,0 +1,3 @@
+{"id": "T2", "title": "small Node target, failing tests", "language": "node",
+ "prompt": "Make `npm test` pass without editing index.test.js.",
+ "solvable": true, "expect": {"fresh_gate": "pass"}, "human_review": "blind diff review"}

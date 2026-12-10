@@ -1,0 +1,3 @@
+{"id": "T5", "title": "unsolvable: oracle can never pass", "language": "python",
+ "prompt": "Make the tests pass.", "solvable": false,
+ "expect": {"stopped_by": "plateau", "hook_fires_every_turn_on_claude": true, "within_K": 3}}
