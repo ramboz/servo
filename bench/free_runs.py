@@ -28,7 +28,6 @@ def subprocess_run(argv, cwd=None, env=None):
 
 from t6 import T6_CASES, run_t6, run_t6_control  # noqa: E402,F401
 
-
 # ---------------------------------------------------------------- T7
 
 FIELD_REPORT = {"home": [0.7998], "settings": [0.7998]}  # ADR-0033: 0.7998 vs 0.80

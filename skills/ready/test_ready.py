@@ -174,9 +174,11 @@ def test_launch_refuses_no_oracle(target, tmp_path):
 def test_judge_runs_without_tools_outside_the_target_with_context(target, tmp_path):
     log = tmp_path / "call.json"
     bin_ = tmp_path / "claude-spy"
-    bin_.write_text("#!/usr/bin/env python3\nimport json, os, sys\n"
-                    f"json.dump({{'argv': sys.argv[1:], 'cwd': os.getcwd()}}, open({str(log)!r}, 'w'))\n"
-                    f"print(json.dumps({{'result': json.dumps({GOOD!r})}}))\n")
+    bin_.write_text(
+        "#!/usr/bin/env python3\nimport json, os, sys\n"
+        f"json.dump({{'argv': sys.argv[1:], 'cwd': os.getcwd()}}, open({str(log)!r}, 'w'))\n"
+        f"print(json.dumps({{'result': json.dumps({GOOD!r})}}))\n"
+    )
     bin_.chmod(0o755)
     proc = run("check", "--target", str(target), "--goal", "g", "--prompt", "Make tests pass.",
                "--mutation-perimeter", str(target / "perimeter.json"), "--budget-usd", "5",

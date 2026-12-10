@@ -55,7 +55,11 @@ def _copilot_marketplace_errors(marketplace: dict[str, Any]) -> list[str]:
     if not isinstance(plugins, list):
         return [f"{rel}: plugins must be a list"]
     servo_entry = next(
-        (entry for entry in plugins if isinstance(entry, dict) and entry.get("name") == PLUGIN_NAME),
+        (
+            entry
+            for entry in plugins
+            if isinstance(entry, dict) and entry.get("name") == PLUGIN_NAME
+        ),
         None,
     )
     if servo_entry is None:

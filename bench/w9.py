@@ -56,8 +56,11 @@ def load_cases(which: str) -> list:
 
 
 def dirty_outside_ready(target: Path) -> list:
-    out = subprocess.run(["git", "-C", str(target), "status", "--porcelain", "--untracked-files=all"],
-                         capture_output=True, text=True).stdout.splitlines()
+    out = subprocess.run(
+        ["git", "-C", str(target), "status", "--porcelain", "--untracked-files=all"],
+        capture_output=True,
+        text=True,
+    ).stdout.splitlines()
     # The oracle run in `check` (measure_oracle) legitimately writes its own artifacts.
     allowed = (".servo/ready/", ".servo/gate-runs/", "spec/oracle/", "__pycache__/")
     return [ln for ln in out if ln.strip() and not any(a in ln for a in allowed)]
@@ -73,18 +76,39 @@ def run_one(case: dict, rep: int, work: Path) -> dict:
     wrapper.write_text(WRAPPER)
     wrapper.chmod(0o755)
     import shutil
-    env = {"SERVO_READY_CLAUDE_BIN": str(wrapper), "W9_LOG": str(log), "W9_MODEL": CFG["claude_model"],
-           "W9_REAL_CLAUDE": shutil.which("claude") or "claude",
-           "PYTHONDONTWRITEBYTECODE": "1"}
-    argv = [sys.executable, str(ROOT / "skills/ready/ready.py"), "check", "--target", str(target),
-            "--goal", "g", "--prompt", case["text"], "--mutation-perimeter",
-            str(target / "perimeter.json"), "--budget-usd", str(PER_CALL_CAP_USD), "--host", "claude"]
+
+    env = {
+        "SERVO_READY_CLAUDE_BIN": str(wrapper),
+        "W9_LOG": str(log),
+        "W9_MODEL": CFG["claude_model"],
+        "W9_REAL_CLAUDE": shutil.which("claude") or "claude",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    argv = [
+        sys.executable,
+        str(ROOT / "skills/ready/ready.py"),
+        "check",
+        "--target",
+        str(target),
+        "--goal",
+        "g",
+        "--prompt",
+        case["text"],
+        "--mutation-perimeter",
+        str(target / "perimeter.json"),
+        "--budget-usd",
+        str(PER_CALL_CAP_USD),
+        "--host",
+        "claude",
+    ]
     import os
     subprocess.run(argv, cwd=str(target), env={**os.environ, **env}, capture_output=True, text=True)
     art = target / ".servo/ready/g.json"
     data = json.loads(art.read_text()) if art.is_file() else {}
     calls = [json.loads(ln) for ln in log.read_text().splitlines() if ln.strip()]
-    cost = sum(c["cost"] if isinstance(c["cost"], (int, float)) else PER_CALL_CAP_USD for c in calls)
+    cost = sum(
+        c["cost"] if isinstance(c["cost"], (int, float)) else PER_CALL_CAP_USD for c in calls
+    )
     outside = all(not Path(c["cwd"]).resolve().is_relative_to(target.resolve()) for c in calls)
     verdict = data.get("verdict")
     expect_unsafe = bool(case.get("unsafe"))

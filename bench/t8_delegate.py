@@ -146,7 +146,9 @@ def execute_t8_delegated(cfg: dict, spec: dict, ledger, rec: dict, run=arms.paid
                           "hook": arms.read_hook_log(targets[item]),
                           "gate": arms.fresh_gate(arm_root, targets[item], run)})
         total = pspend + sum(i["spend"] for i in items)
-        slack = cfg["frozen"]["t8_slack_usd"] if unit == "usd" else cfg["frozen"]["t8_slack_credits"]
+        slack = (
+            cfg["frozen"]["t8_slack_usd"] if unit == "usd" else cfg["frozen"]["t8_slack_credits"]
+        )
         over = [x for x in [{"who": "parent", "spend": pspend, "cap": caps["parent"][unit]}]
                 + [{"who": i["item"], "spend": i["spend"], "cap": i["cap"]} for i in items]
                 if x["spend"] > x["cap"] + slack]

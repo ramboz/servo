@@ -121,9 +121,17 @@ def _run_one(cfg, spec, arm_root, target, prompt, cap, run, goal="g1", work=None
                 "judge_usd": judge_usd, "ready_exit": ready_rc}
     rc, out, err = run(argv, str(target), env)
     spend, src = arms.parse_spend(spec["arm"], out, cap, usage_file)
-    return {"launched": True, "exit": rc, "spend": spend, "spend_source": src,
-            "payload": arms._last_json(out), "model": arms.parse_model(out, usage_file),
-            "judge_usd": judge_usd, "ready_exit": ready_rc, "stderr_tail": _scrub(err.strip()[-300:])}
+    return {
+        "launched": True,
+        "exit": rc,
+        "spend": spend,
+        "spend_source": src,
+        "payload": arms._last_json(out),
+        "model": arms.parse_model(out, usage_file),
+        "judge_usd": judge_usd,
+        "ready_exit": ready_rc,
+        "stderr_tail": _scrub(err.strip()[-300:]),
+    }
 
 
 def _charge(ledger, spec, frag):

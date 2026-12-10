@@ -3,7 +3,8 @@
 (servo ADR-0024).
 
 Modality-agnostic primitives extracted from `skills/judge/score.py` and
-`judge.py` (spec 012) once a second consumer (the text modality) needed the same freeze/hash/lower-bound/ledger/install-splice machinery.
+`judge.py` (spec 012) once a second consumer (the text modality) needed the same
+freeze/hash/lower-bound/ledger/install-splice machinery.
 Nothing here knows about images or text — the case shape (which array key
 holds the cases, which per-case fields are files) is a parameter, not a
 hardcoded assumption (ADR-0005's frozen-eval contract, generalized).
@@ -226,9 +227,10 @@ def definition_hash(
     extra to pin (e.g. text) simply omits the argument.
 
     **A caller may pass a *different* ``case_file_fields`` tuple here than it
-    passes to :func:`artifact_hashes` for the same case shape** (the text modality does exactly this). This function only serializes each named
-    field's *value* — it never reads a file. :func:`artifact_hashes` treats
-    its own ``case_file_fields`` argument differently: each named field is
+    passes to :func:`artifact_hashes` for the same case shape** (the text modality does
+    exactly this). This function only serializes each named field's *value* — it never
+    reads a file. :func:`artifact_hashes` treats its own ``case_file_fields`` argument
+    differently: each named field is
     assumed to be an on-disk path, and its file *content* gets read and
     hashed. A per-case field that describes how to obtain a moving target
     (e.g. the text modality's ``source``: "run this command" / "read this

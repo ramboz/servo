@@ -225,8 +225,13 @@ def test_write_host_config_registers_stop_hook_for_reduced_only(tmp_path):
         d = tmp_path / f"{arm}-{host}"
         d.mkdir()
         arms.write_host_config(d, arm, host)
-    assert "Stop" in json.loads((tmp_path / "reduced-claude/.claude/settings.json").read_text())["hooks"]
-    assert "hooks" not in json.loads((tmp_path / "current-claude/.claude/settings.json").read_text())
+    assert (
+        "Stop"
+        in json.loads((tmp_path / "reduced-claude/.claude/settings.json").read_text())["hooks"]
+    )
+    assert "hooks" not in json.loads(
+        (tmp_path / "current-claude/.claude/settings.json").read_text()
+    )
     assert (tmp_path / "reduced-copilot/.github/hooks/servo-stop.json").is_file()
 
 
@@ -269,7 +274,11 @@ def test_copilot_probe_requires_enterprise_sku(monkeypatch):
 
     def fake(sku, rc=0):
         return lambda *a, **k: subprocess.CompletedProcess(a, rc, sku + "\n", "")
-    assert runmod.copilot_probe(fake("copilot_enterprise_seat_quota")) == "copilot_enterprise_seat_quota"
+
+    assert (
+        runmod.copilot_probe(fake("copilot_enterprise_seat_quota"))
+        == "copilot_enterprise_seat_quota"
+    )
     with pytest.raises(RuntimeError):
         runmod.copilot_probe(fake("no_access"))
 

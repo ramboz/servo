@@ -2,7 +2,6 @@
 """
 
 import argparse
-import fnmatch
 import hashlib
 import json
 import os
