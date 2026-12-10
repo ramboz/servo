@@ -5,7 +5,7 @@ description: >-
   Decide whether an unattended run may start, then launch it under the host's own spend cap. One fail-closed, three-state verdict (ready, needs_tightening, unsafe_for_autonomy) over deterministic prerequisites plus a one-shot judged review of the objective. Servo owns no run loop: continuation is the Stop hook's job and the cap is the host's.
 ---
 
-# servo:ready
+# servo-v1:ready
 
 Two commands, both in `ready.py`.
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "plugin_name": "servo",
+  "plugin_name": "servo-v1",
   "version_source": ".claude-plugin/plugin.json",
   "required": {
     "skills": [

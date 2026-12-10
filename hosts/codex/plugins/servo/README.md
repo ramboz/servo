@@ -24,7 +24,7 @@ Goal or criteria → reviewed evaluation → `oracle.sh` → guarded execution �
 - Decide whether work is suitable for unattended evaluation.
 - Compile project signals and acceptance criteria into an executable oracle.
 - Author frozen deterministic and model-judged evaluation components.
-- Run quality gates, or launch a capped unattended run with `/servo:ready`.
+- Run quality gates, or launch a capped unattended run with `/servo-v1:ready`.
 - Schedule read-only discovery and oracle-gated follow-up work.
 
 ## Principles Servo encodes
@@ -52,31 +52,23 @@ want to evaluate.
 
 ### Install
 
+This is the `v1-poc` line, installed as `servo-v1` so it can sit next to the
+main `servo` plugin. See [docs/v1-field-trial.md](https://github.com/ramboz/servo/blob/v1-poc/docs/v1-field-trial.md) for the
+full side-by-side walkthrough.
+
 **Claude Code plugin**
 
 ```text
-/plugin marketplace add ramboz/servo
-/plugin install servo@servo
+/plugin marketplace add ramboz/servo#v1-poc
+/plugin install servo-v1@servo-v1
 ```
 
-**Codex plugin**
+**GitHub Copilot CLI plugin** (clone the branch, then add it as a local marketplace)
 
 ```bash
-codex plugin marketplace add ramboz/servo
-codex plugin add servo@servo
-```
-
-**GitHub Copilot CLI plugin**
-
-```bash
-copilot plugin marketplace add ramboz/servo
-copilot plugin install servo@servo
-```
-
-Or install the committed package straight from the repository subdirectory:
-
-```bash
-copilot plugin install ramboz/servo:hosts/copilot
+git clone -b v1-poc https://github.com/ramboz/servo.git ~/servo-v1
+copilot plugin marketplace add ~/servo-v1
+copilot plugin install servo-v1@servo-v1
 ```
 
 Copilot scaffolding and quality gates work without Claude or Jig. Native autonomy
@@ -112,7 +104,7 @@ After installing, open the target project in a fresh session and say:
 
 > Set up Servo for this project
 
-That invokes `/servo:init`, which inspects the project and creates a
+That invokes `/servo-v1:init`, which inspects the project and creates a
 reviewable `oracle.sh`, `.servo/install.json`, and refinement notes.
 
 ## Native Copilot evaluation

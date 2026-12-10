@@ -1,5 +1,5 @@
 """
-Surface + dogfood tests for `/servo:spec-oracle` — slice 006-05 (skill-and-dogfood).
+Surface + dogfood tests for `/servo-v1:spec-oracle` — slice 006-05 (skill-and-dogfood).
 
 Mirrors the retired loop surface tests anti-greediness pattern: the
 SKILL.md description lists the phrases that *should* fire the skill and the
@@ -65,7 +65,7 @@ class SkillFileShapeTests(unittest.TestCase):
         fm = _frontmatter(_skill_text())
         self.assertIn("name:", fm)
         self.assertIn("description:", fm)
-        self.assertIn("servo:spec-oracle", fm, "name should be `servo:spec-oracle`")
+        self.assertIn("servo-v1:spec-oracle", fm, "name should be `servo-v1:spec-oracle`")
 
 
 # ---------------------------------------------------------------------------
@@ -109,18 +109,18 @@ class DescriptionBoundsTests(unittest.TestCase):
 
     def test_points_at_quality_gate_for_running(self):
         self.assertIn(
-            "/servo:quality-gate", self.text,
-            "SKILL.md should point 'run the oracle' requests at /servo:quality-gate",
+            "/servo-v1:quality-gate", self.text,
+            "SKILL.md should point 'run the oracle' requests at /servo-v1:quality-gate",
         )
 
     def test_points_at_agent_loop_for_iterating(self):
         self.assertIn(
-            "/servo:ready", self.text,
-            "SKILL.md should point 'iterate' requests at /servo:ready",
+            "/servo-v1:ready", self.text,
+            "SKILL.md should point 'iterate' requests at /servo-v1:ready",
         )
 
     def test_points_at_scaffold_init_for_setup(self):
-        self.assertIn("/servo:init", self.text)
+        self.assertIn("/servo-v1:init", self.text)
 
 
 # ---------------------------------------------------------------------------

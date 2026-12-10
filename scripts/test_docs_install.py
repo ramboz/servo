@@ -16,17 +16,16 @@ class PublicInstallDocsTests(unittest.TestCase):
 
     def test_remote_marketplace_install_is_the_public_path(self) -> None:
         for command in (
-            "/plugin marketplace add ramboz/servo",
-            "/plugin install servo@servo",
-            "codex plugin marketplace add ramboz/servo",
-            "codex plugin add servo@servo",
+            "/plugin marketplace add ramboz/servo#v1-poc",
+            "/plugin install servo-v1@servo-v1",
+            "copilot plugin install servo-v1@servo-v1",
         ):
             with self.subTest(command=command):
                 self.assertIn(command, self.readme)
 
     def test_public_install_continues_with_project_setup(self) -> None:
         self.assertIn("Set up Servo for this project", self.readme)
-        self.assertIn("/servo:init", self.readme)
+        self.assertIn("/servo-v1:init", self.readme)
         self.assertIn("oracle.sh", self.readme)
         self.assertIn(".servo/install.json", self.readme)
 

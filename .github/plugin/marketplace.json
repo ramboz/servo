@@ -1,11 +1,11 @@
 {
-  "name": "servo",
+  "name": "servo-v1",
   "owner": {
     "name": "ramboz"
   },
   "plugins": [
     {
-      "name": "servo",
+      "name": "servo-v1",
       "source": "./hosts/copilot",
       "description": "Oracle-gated unattended agent runs: a compiled oracle, a Stop-hook gate, a CI required check, and a fail-closed readiness check before a capped launch."
     }

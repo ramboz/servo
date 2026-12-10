@@ -1,6 +1,6 @@
 {
-  "name": "servo",
-  "version": "0.14.0",
+  "name": "servo-v1",
+  "version": "1.0.0-poc.1",
   "description": "Evaluation-driven development and closed-loop quality automation for Codex",
   "author": {
     "name": "ramboz"
@@ -16,7 +16,7 @@
   ],
   "skills": "./skills/",
   "interface": {
-    "displayName": "servo",
+    "displayName": "servo-v1",
     "shortDescription": "Closed-loop evaluation and quality automation",
     "longDescription": "Servo compiles engineering intent into executable evaluation, quality gates, evidence plans, and a gated Stop hook and capped unattended launch for Codex projects.",
     "developerName": "ramboz",

@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
+# v1 installs next to the main `servo` plugin, so its identity must differ.
+PLUGIN_NAME = "servo-v1"
 MANIFESTS = (
     Path(".claude-plugin/plugin.json"),
     Path(".codex-plugin/plugin.json"),
@@ -16,7 +18,10 @@ MANIFESTS = (
     Path("hosts/codex/plugins/servo/.codex-plugin/plugin.json"),
 )
 MARKETPLACES = (
-    (Path(".claude-plugin/marketplace.json"), {"source": "git-subdir", "path": "hosts/claude"}),
+    (
+        Path(".claude-plugin/marketplace.json"),
+        {"source": "git-subdir", "path": "hosts/claude", "ref": "v1-poc"},
+    ),
     (
         Path(".agents/plugins/marketplace.json"),
         {"source": "local", "path": "./hosts/codex/plugins/servo"},
@@ -50,7 +55,7 @@ def _copilot_marketplace_errors(marketplace: dict[str, Any]) -> list[str]:
     if not isinstance(plugins, list):
         return [f"{rel}: plugins must be a list"]
     servo_entry = next(
-        (entry for entry in plugins if isinstance(entry, dict) and entry.get("name") == "servo"),
+        (entry for entry in plugins if isinstance(entry, dict) and entry.get("name") == PLUGIN_NAME),
         None,
     )
     if servo_entry is None:
@@ -90,8 +95,8 @@ def validate(root: Path = ROOT) -> list[str]:
         errors.append(f"manifest versions differ: {details}")
 
     for rel, payload in manifests:
-        if payload.get("name") != "servo":
-            errors.append(f"{rel.as_posix()}: name must be 'servo'")
+        if payload.get("name") != PLUGIN_NAME:
+            errors.append(f"{rel.as_posix()}: name must be {PLUGIN_NAME!r}")
 
     root_claude = manifests[0][1]
     host_claude = manifests[2][1]
@@ -115,7 +120,7 @@ def validate(root: Path = ROOT) -> list[str]:
             servo_entry = next(
                 entry
                 for entry in plugins
-                if isinstance(entry, dict) and entry.get("name") == "servo"
+                if isinstance(entry, dict) and entry.get("name") == PLUGIN_NAME
             )
             source = servo_entry.get("source")
             if not isinstance(source, dict):
@@ -131,8 +136,8 @@ def validate(root: Path = ROOT) -> list[str]:
     copilot_rel = COPILOT_MARKETPLACE.as_posix()
     try:
         copilot_marketplace = _load(root / COPILOT_MARKETPLACE)
-        if copilot_marketplace.get("name") != "servo":
-            errors.append(f"{copilot_rel}: name must be 'servo'")
+        if copilot_marketplace.get("name") != PLUGIN_NAME:
+            errors.append(f"{copilot_rel}: name must be {PLUGIN_NAME!r}")
         errors.extend(_copilot_marketplace_errors(copilot_marketplace))
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         errors.append(f"invalid marketplace {copilot_rel}: {exc}")
@@ -146,7 +151,7 @@ def main() -> int:
             print(f"FAIL: {error}", file=sys.stderr)
         return 1
     version = _load(ROOT / MANIFESTS[0]).get("version")
-    print(f"OK: four plugin manifests agree (servo {version})")
+    print(f"OK: four plugin manifests agree ({PLUGIN_NAME} {version})")
     return 0
 
 

@@ -17,7 +17,7 @@ Resolution order:
    tree next to the caller wins. Nothing installed can be more authoritative
    than the copy the project deliberately vendored.
 2. **Plugin mode** — scan Copilot's install roots for a plugin whose
-   `.plugin/plugin.json` declares `"name": "servo"`. The marketplace path
+   `.plugin/plugin.json` declares `"name": "servo-v1"`. The marketplace path
    segment is user-controlled, so the manifest is the only stable identifier.
    When several installs match, the highest `version` wins, ties broken by
    mtime, so the answer is deterministic rather than filesystem-order dependent.
@@ -37,7 +37,7 @@ import os
 import sys
 from pathlib import Path
 
-PLUGIN_NAME = "servo"
+PLUGIN_NAME = "servo-v1"
 _SENTINEL = Path(".github") / "skills" / "quality-gate" / "gate.py"
 
 
@@ -119,7 +119,7 @@ def main(argv: list[str]) -> int:
     if root is None:
         sys.stderr.write(
             "servo_root: no servo runtime found. Install the plugin "
-            "(`copilot plugin install servo@servo`) or run from a project that "
+            "(`copilot plugin install servo-v1@servo-v1`) or run from a project that "
             "vendored the machinery.\n"
         )
         return 1

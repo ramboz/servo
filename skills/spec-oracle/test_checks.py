@@ -1,5 +1,5 @@
 """
-AC verification tests for slice 006-02 (check-library) of `/servo:spec-oracle`.
+AC verification tests for slice 006-02 (check-library) of `/servo-v1:spec-oracle`.
 
 Run from the repo root:
     python3 -m unittest skills.spec-oracle.test_checks

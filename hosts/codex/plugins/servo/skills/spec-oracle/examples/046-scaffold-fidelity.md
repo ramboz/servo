@@ -1,6 +1,6 @@
 # Worked example — spec 046-shaped (scaffold artifact fidelity)
 
-> A committed dogfood fixture for `/servo:spec-oracle`, shaped like jig's
+> A committed dogfood fixture for `/servo-v1:spec-oracle`, shaped like jig's
 > `046-scaffold-artifact-fidelity`. This is **not** a real servo spec — it is a
 > self-contained example the planner runs against (so the dogfood has no
 > runtime dependency on the jig repo). See `test_skill_surface.py`.

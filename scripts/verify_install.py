@@ -36,8 +36,8 @@ def iso_now() -> str:
 def availability_marker_path() -> Path:
     state_home = os.environ.get("XDG_STATE_HOME")
     if state_home:
-        return Path(state_home).expanduser() / "servo" / "available.json"
-    return Path.home() / ".local" / "state" / "servo" / "available.json"
+        return Path(state_home).expanduser() / "servo-v1" / "available.json"
+    return Path.home() / ".local" / "state" / "servo-v1" / "available.json"
 
 
 def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
@@ -51,7 +51,7 @@ def write_availability_marker(root: Path | str, source_kind: str, source_version
     root_path = Path(root).resolve()
     payload = {
         "schema_version": 1,
-        "plugin_name": "servo",
+        "plugin_name": "servo-v1",
         "source_kind": source_kind,
         "source_path": str(root_path),
         "source_version": source_version,

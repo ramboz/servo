@@ -1,11 +1,11 @@
 {
-  "name": "servo",
+  "name": "servo-v1",
   "interface": {
-    "displayName": "servo"
+    "displayName": "servo-v1"
   },
   "plugins": [
     {
-      "name": "servo",
+      "name": "servo-v1",
       "source": {
         "source": "local",
         "path": "./hosts/codex/plugins/servo"

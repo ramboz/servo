@@ -5,11 +5,11 @@ description: >-
   Compile a spec or slice into a reviewable, project-owned **evidence overlay**: map each acceptance criterion to a deterministic check family, write a `plan.md` + `checks.json` under the spec's own `oracle/<id>/` directory, compile the checks into an installable `oracle.sh` component, and freeze it behind an explicit approval so an unattended loop can optimize against the spec's promises instead of a hand-waved single judge.
 ---
 
-# /servo:spec-oracle
+# /servo-v1:spec-oracle
 
 Compile a spec/slice into a **spec-specific evidence oracle**: acceptance-criteria
 mapping, deterministic checks, negative controls, an installable oracle component,
-and an evidence ledger — so `/servo:ready` can optimize against the spec
+and an evidence ledger — so `/servo-v1:ready` can optimize against the spec
 without pretending one generic LLM judge understands every product promise.
 
 The helpers live at `${PLUGIN_ROOT}/skills/spec-oracle/`:
@@ -24,8 +24,8 @@ The helpers live at `${PLUGIN_ROOT}/skills/spec-oracle/`:
 ## When to use this skill
 
 Use when the user wants to **turn a spec into a trustworthy scoring target**.
-Scaffolding the baseline oracle is `/servo:init`; *running* any oracle is
-`/servo:quality-gate`; *iterating* against it is `/servo:ready`. This skill
+Scaffolding the baseline oracle is `/servo-v1:init`; *running* any oracle is
+`/servo-v1:quality-gate`; *iterating* against it is `/servo-v1:ready`. This skill
 is the compiler in between: spec → reviewable plan → installed, frozen overlay.
 
 ## Q&A before planning
@@ -89,7 +89,7 @@ read-fallback — no explicit migration step is required.
 deliberate, separate step (`oracle_overlay.py approve`) that requires an explicit
 user instruction or a reviewed approval artifact. Until approved, the installed
 component runs with `--enforce-freeze` and **refuses to score** (`rc=2`,
-`spec_oracle_unapproved`), so `/servo:ready` cannot consume a draft overlay.
+`spec_oracle_unapproved`), so `/servo-v1:ready` cannot consume a draft overlay.
 Approval is also where falsifiability is proven: a check whose negative control
 does not fail blocks approval. Generating or installing a plan is safe and
 reversible; approving it is the trust boundary — treat it like one.

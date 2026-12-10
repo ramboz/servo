@@ -1,0 +1,96 @@
+# servo v1 field trial: run it next to main
+
+v1 installs as **`servo-v1`** (version `1.0.0-poc.1`), pinned to the `v1-poc`
+branch. The main plugin stays `servo`. Different plugin, marketplace, skill and
+state-directory names mean neither shadows the other: skills are `/servo-v1:init`
+vs `/servo:init`, and the availability marker lives in `~/.local/state/servo-v1/`.
+
+One rule is not automatic: **never point both versions at the same target.**
+Both write `<target>/.servo/`. `init` refuses (`v0_scaffold_present`, nothing
+written) when the target already holds a v0.x scaffold; pass `--force` only if you
+mean to take it over.
+
+## Install and uninstall
+
+### Claude Code
+
+```text
+/plugin marketplace add ramboz/servo#v1-poc
+/plugin install servo-v1@servo-v1
+```
+
+The marketplace source is pinned to `ref: v1-poc`, so this never pulls `main`.
+Remove: `/plugin uninstall servo-v1@servo-v1` then
+`/plugin marketplace remove servo-v1`.
+
+### GitHub Copilot CLI
+
+Copilot has no documented way to pin a marketplace ref, so use a clone of the branch:
+
+```bash
+git clone -b v1-poc https://github.com/ramboz/servo.git ~/servo-v1
+copilot plugin marketplace add ~/servo-v1
+copilot plugin install servo-v1@servo-v1
+```
+
+Remove: `copilot plugin uninstall servo-v1` then
+`copilot plugin marketplace remove servo-v1`. Update with `git -C ~/servo-v1 pull`.
+
+### Loading status (what was actually tried)
+
+| Host | Status | Check |
+|---|---|---|
+| Claude Code 2.1.339 | **probed** | `claude plugin validate hosts/claude` passes; `claude --plugin-dir hosts/claude plugin list` shows `servo-v1@inline` loaded beside the installed `servo@ai-pegboard`; `plugin details servo-v1` lists the 5 skills. |
+| Copilot CLI 1.0.125 | **probed** | `copilot --plugin-dir hosts/copilot plugin list` shows `servo-v1 (v1.0.0-poc.1)` under External Plugins beside installed `servo@ai-pegboard`. |
+| Marketplace install (both hosts) | **doc-only** | Not run: it changes global plugin settings. |
+| Copilot ref pinning | **doc-only** | Handled by cloning the branch. |
+| Codex | **not covered** | Manifests are renamed (`servo-v1`) but not probed. |
+
+Repeat the probes any time without touching settings:
+
+```bash
+claude --plugin-dir hosts/claude plugin list
+copilot --plugin-dir hosts/copilot plugin list
+```
+
+## One target, end to end
+
+Use a small repo with tests and a git-clean tree. In a session on that target
+(Claude shown; on Copilot the skills have the same names):
+
+1. **init**: `/servo-v1:init`. Writes `oracle.sh`, `.servo/install.json`
+   (stamped `servo_line: servo-v1`), the vendored gate and Stop hook. Refuses on a
+   v0.x scaffold.
+2. **spec-oracle**: `/servo-v1:spec-oracle` against a short spec. It plans the
+   evidence, then installs an overlay component. Review the checks, then approve
+   the overlay (`oracle_overlay.py approve <target> <spec-dir> <spec-id>`).
+   Confirm with `/servo-v1:quality-gate`.
+3. **ready check**:
+   ```bash
+   python3 <plugin>/skills/ready/ready.py check --target T --goal G \
+     --prompt "<objective>" --budget-usd 2
+   ```
+   Exit 0 ready, 1 needs_tightening, 2 unsafe or a missing prerequisite. Writes
+   `.servo/ready/G.json` with `approval_status: proposed`. Tighten the prompt and
+   re-run until it is `ready`.
+4. **approve** (you, not the agent):
+   `python3 <plugin>/skills/ready/ready.py approve --target T --goal G`
+5. **launch**:
+   `python3 <plugin>/skills/ready/ready.py launch --target T --goal G --host claude --budget-usd 2`
+   prints one capped host command, or a named refusal. Run the printed command.
+   (Copilot: `--host copilot --credits <n>`.)
+
+`<plugin>` is the plugin directory: `hosts/claude` in a clone, or the installed
+plugin path.
+
+## What to note per run
+
+- **The run record**: `.servo/runs/<id>.jsonl`. Keep it; it is the evidence.
+- **Ready verdicts**: `.servo/ready/<goal>.json`: verdict, which dimension flagged
+  it, and the concerns. Note every `needs_tightening` and why you agreed or not.
+- **Refusals**: any named refusal (`v0_scaffold_present`, launch refusals, gate
+  refusals). Copy the reason string and whether it was right.
+- Cost versus the cap, whether the Stop hook fired and blocked, and the final
+  gate result (`.servo/gate-runs/<id>/gate.json`).
+- Anything surprising next to what `main` does on the same kind of target
+  (use a different target for each version).

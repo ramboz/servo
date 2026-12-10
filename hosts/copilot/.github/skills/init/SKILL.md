@@ -1,7 +1,7 @@
 ---
 name: init
 description: >-
-  Compile a target project's signals into an executable oracle — the first Servo Compile step of servo's Evaluation-Driven Development engine. Probes the target for signals (tests, lint, CI, language) and drops a tailored `oracle.sh`, `.servo/install.json` manifest, and `.servo/refinement-todo.md` deferred-decisions list. Fire this skill when the user wants to: - "set up servo" or "set up servo on this project" - "scaffold oracle for this project" or "scaffold an oracle" - "install agent loop infrastructure" - "install servo here" - "bring this repo under servo's closed-loop control" Do NOT fire on: - bare "oracle" or "score this code" — those refer to *running* an already-scaffolded oracle.sh, which is a future runtime skill (`/servo:quality-gate`), not this scaffolder. - "review my code" / "run my tests" / "lint this" — out of scope. - "set up jig" / "scaffold jig" — that's jig's `/jig:init`, a sibling plugin, not this one. When in doubt, ask the user which servo skill they (full description in skill body)
+  Compile a target project's signals into an executable oracle — the first Servo Compile step of servo's Evaluation-Driven Development engine. Probes the target for signals (tests, lint, CI, language) and drops a tailored `oracle.sh`, `.servo/install.json` manifest, and `.servo/refinement-todo.md` deferred-decisions list. Fire this skill when the user wants to: - "set up servo" or "set up servo on this project" - "scaffold oracle for this project" or "scaffold an oracle" - "install agent loop infrastructure" - "install servo here" - "bring this repo under servo's closed-loop control" Do NOT fire on: - bare "oracle" or "score this code" — those refer to *running* an already-scaffolded oracle.sh, which is a future runtime skill (`/servo-v1:quality-gate`), not this scaffolder. - "review my code" / "run my tests" / "lint this" — out of scope. - "set up jig" / "scaffold jig" — that's jig's `/jig:init`, a sibling plugin, not this one. When in doubt, ask the user which servo skill (full description in skill body)
 ---
 
 > **`$SERVO_ROOT`** — servo's runtime root (this plugin's own directory).
@@ -16,10 +16,10 @@ description: >-
 
 > **Full description** (Copilot's skill loader caps a frontmatter `description` at 1024 characters; the summary above is shortened — this is the complete original text, preserved so no routing/trigger guidance is lost):
 >
-> Compile a target project's signals into an executable oracle — the first Servo Compile step of servo's Evaluation-Driven Development engine. Probes the target for signals (tests, lint, CI, language) and drops a tailored `oracle.sh`, `.servo/install.json` manifest, and `.servo/refinement-todo.md` deferred-decisions list. Fire this skill when the user wants to: - "set up servo" or "set up servo on this project" - "scaffold oracle for this project" or "scaffold an oracle" - "install agent loop infrastructure" - "install servo here" - "bring this repo under servo's closed-loop control" Do NOT fire on: - bare "oracle" or "score this code" — those refer to *running* an already-scaffolded oracle.sh, which is a future runtime skill (`/servo:quality-gate`), not this scaffolder. - "review my code" / "run my tests" / "lint this" — out of scope. - "set up jig" / "scaffold jig" — that's jig's `/jig:init`, a sibling plugin, not this one. When in doubt, ask the user which servo skill they mean rather than invent a trigger match.
+> Compile a target project's signals into an executable oracle — the first Servo Compile step of servo's Evaluation-Driven Development engine. Probes the target for signals (tests, lint, CI, language) and drops a tailored `oracle.sh`, `.servo/install.json` manifest, and `.servo/refinement-todo.md` deferred-decisions list. Fire this skill when the user wants to: - "set up servo" or "set up servo on this project" - "scaffold oracle for this project" or "scaffold an oracle" - "install agent loop infrastructure" - "install servo here" - "bring this repo under servo's closed-loop control" Do NOT fire on: - bare "oracle" or "score this code" — those refer to *running* an already-scaffolded oracle.sh, which is a future runtime skill (`/servo-v1:quality-gate`), not this scaffolder. - "review my code" / "run my tests" / "lint this" — out of scope. - "set up jig" / "scaffold jig" — that's jig's `/jig:init`, a sibling plugin, not this one. When in doubt, ask the user which servo skill they mean rather than invent a trigger match.
 
 
-# /servo:init
+# /servo-v1:init
 
 Compile a target project's signals into a runnable Tier-0 oracle — the first **Servo Compile** step (servo is an Evaluation-Driven Development engine; see [docs/product-vision.md](../../docs/product-vision.md)). End state: the project gains a runnable `oracle.sh`, a machine-readable install manifest, and an explicit list of deferred decisions for the dev to resolve.
 
@@ -27,7 +27,7 @@ Compile a target project's signals into a runnable Tier-0 oracle — the first *
 
 Use when the user is asking to **install servo on a project for the first time** (or re-install with `--force`). The helper is at `$SERVO_ROOT/skills/init/init.py`. Tier 1 (unattended run driver) and Tier 2 (hooks + worktree race) are forward-looking — only Tier 0 is shipped in spec 001.
 
-This skill is the *scaffolder*. It does not run loops, install hooks, or score code at runtime. Those are future siblings (`/servo:ready`, `the Stop hook`, `/servo:variant-race`, `/servo:quality-gate`).
+This skill is the *scaffolder*. It does not run loops, install hooks, or score code at runtime. Those are future siblings (`/servo-v1:ready`, `the Stop hook`, `/servo:variant-race`, `/servo-v1:quality-gate`).
 
 ## Q&A flow
 

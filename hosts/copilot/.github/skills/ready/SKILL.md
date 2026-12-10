@@ -13,11 +13,11 @@ description: |
     - "launch the run" / "start it with a budget"
     - "why was my launch refused?"
 
-  Do not use for: setting up the oracle (use `/servo:init`), running the gate
-  (use `/servo:quality-gate`), or authoring oracle components (use `/servo:spec-oracle`).
+  Do not use for: setting up the oracle (use `/servo-v1:init`), running the gate
+  (use `/servo-v1:quality-gate`), or authoring oracle components (use `/servo-v1:spec-oracle`).
 ---
 
-# servo:ready
+# servo-v1:ready
 
 Two commands, both in `ready.py`.
 

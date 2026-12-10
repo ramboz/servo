@@ -205,11 +205,11 @@ class AvailabilityBreadcrumbTests(unittest.TestCase):
 
         scaffold_runtime.scaffold_runtime(target)
 
-        marker = state_home / "servo" / "available.json"
+        marker = state_home / "servo-v1" / "available.json"
         self.assertTrue(marker.is_file(), "availability marker was not written")
         payload = json.loads(marker.read_text())
         self.assertEqual(payload["schema_version"], 1)
-        self.assertEqual(payload["plugin_name"], "servo")
+        self.assertEqual(payload["plugin_name"], "servo-v1")
         self.assertEqual(payload["source_kind"], "scaffold-runtime")
         self.assertEqual(Path(payload["source_path"]), REPO_ROOT)
         self.assertEqual(payload["source_version"], PLUGIN_VERSION)

@@ -47,7 +47,7 @@ class SkillFileShapeTests(unittest.TestCase):
         self.assertIn(
             "description:", fm, "SKILL.md frontmatter must declare a `description:` field"
         )
-        self.assertIn("servo:quality-gate", fm, "name should be `servo:quality-gate`")
+        self.assertIn("servo-v1:quality-gate", fm, "name should be `servo-v1:quality-gate`")
 
 
 # ---------------------------------------------------------------------------
@@ -100,8 +100,8 @@ class DescriptionBoundsTests(unittest.TestCase):
         # AC #1: explicit pointer to init as the right skill for
         # "set up servo" / "scaffold oracle" so the LLM doesn't grab the wrong one.
         self.assertIn(
-            "/servo:init", self.text,
-            "SKILL.md should point users at /servo:init for scaffolding requests",
+            "/servo-v1:init", self.text,
+            "SKILL.md should point users at /servo-v1:init for scaffolding requests",
         )
 
 
@@ -182,7 +182,7 @@ class RefusalHandlingTests(unittest.TestCase):
 
     def test_recovery_pointers_present(self):
         # AC #3: missing-oracle/missing-manifest → suggest init.
-        self.assertIn("/servo:init", self.text)
+        self.assertIn("/servo-v1:init", self.text)
         # Timeout → offer longer --timeout.
         self.assertIn("longer", self.body)
         # chmod hint for non-executable oracle.

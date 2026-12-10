@@ -252,7 +252,7 @@ def load_artifact(target: Path, goal: str) -> dict:
 def cmd_check(args) -> int:
     target = args.target.resolve()
     if not oracle_script(target).is_file():
-        raise Refusal("no_oracle", f"no oracle.sh in {target}; run /servo:init first")
+        raise Refusal("no_oracle", f"no oracle.sh in {target}; run /servo-v1:init first")
     if args.prompt is not None:
         objective = args.prompt
     elif args.brief_file is not None:

@@ -22,6 +22,8 @@ permissions:
 
 jobs:
   release-please:
+    # v1-poc is a side-by-side field trial and must never cut a release.
+    if: false
     runs-on: ubuntu-latest
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}

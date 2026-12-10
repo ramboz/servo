@@ -225,7 +225,7 @@ def smoke_test(host: str, zip_path: Path, out: TextIO | None = None) -> int:
             if forbidden:
                 raise ValueError("archive contains content for the wrong host")
             manifest = json.loads(zf.read(MANIFESTS[host].as_posix()))
-            if manifest.get("name") != "servo" or not manifest.get("version"):
+            if manifest.get("name") != "servo-v1" or not manifest.get("version"):
                 raise ValueError("plugin manifest is invalid")
     except (OSError, ValueError, KeyError, json.JSONDecodeError, zipfile.BadZipFile) as exc:
         out.write(f"FAIL smoke[{host}]: {exc}\n")

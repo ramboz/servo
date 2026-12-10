@@ -1,5 +1,5 @@
 ---
-name: servo:spec-oracle
+name: servo-v1:spec-oracle
 description: |
   Compile a spec or slice into a reviewable, project-owned **evidence
   overlay**: map each acceptance criterion to a deterministic check family,
@@ -18,24 +18,24 @@ description: |
   Do NOT fire on:
 
     - "run the oracle" / "score this code" / "what's the oracle score?" —
-      that's `/servo:quality-gate`. This skill *builds and installs* the
+      that's `/servo-v1:quality-gate`. This skill *builds and installs* the
       overlay; quality-gate *runs* it.
     - "iterate on this" / "run an agent loop" / "let claude fix it" — that's
-      `/servo:ready`. This skill produces the target the loop optimizes
+      `/servo-v1:ready`. This skill produces the target the loop optimizes
       against; it does not iterate.
     - "set up servo" / "scaffold the oracle" / "install servo" — that's
-      `/servo:init`, which produces the baseline `oracle.sh` this
+      `/servo-v1:init`, which produces the baseline `oracle.sh` this
       overlay composes onto.
 
   When in doubt, ask which servo skill the user means rather than invent a
   trigger match.
 ---
 
-# /servo:spec-oracle
+# /servo-v1:spec-oracle
 
 Compile a spec/slice into a **spec-specific evidence oracle**: acceptance-criteria
 mapping, deterministic checks, negative controls, an installable oracle component,
-and an evidence ledger — so `/servo:ready` can optimize against the spec
+and an evidence ledger — so `/servo-v1:ready` can optimize against the spec
 without pretending one generic LLM judge understands every product promise.
 
 The helpers live at `${CLAUDE_PLUGIN_ROOT}/skills/spec-oracle/`:
@@ -50,8 +50,8 @@ The helpers live at `${CLAUDE_PLUGIN_ROOT}/skills/spec-oracle/`:
 ## When to use this skill
 
 Use when the user wants to **turn a spec into a trustworthy scoring target**.
-Scaffolding the baseline oracle is `/servo:init`; *running* any oracle is
-`/servo:quality-gate`; *iterating* against it is `/servo:ready`. This skill
+Scaffolding the baseline oracle is `/servo-v1:init`; *running* any oracle is
+`/servo-v1:quality-gate`; *iterating* against it is `/servo-v1:ready`. This skill
 is the compiler in between: spec → reviewable plan → installed, frozen overlay.
 
 ## Q&A before planning
@@ -115,7 +115,7 @@ read-fallback — no explicit migration step is required.
 deliberate, separate step (`oracle_overlay.py approve`) that requires an explicit
 user instruction or a reviewed approval artifact. Until approved, the installed
 component runs with `--enforce-freeze` and **refuses to score** (`rc=2`,
-`spec_oracle_unapproved`), so `/servo:ready` cannot consume a draft overlay.
+`spec_oracle_unapproved`), so `/servo-v1:ready` cannot consume a draft overlay.
 Approval is also where falsifiability is proven: a check whose negative control
 does not fail blocks approval. Generating or installing a plan is safe and
 reversible; approving it is the trust boundary — treat it like one.
