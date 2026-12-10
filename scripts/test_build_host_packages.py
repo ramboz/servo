@@ -154,7 +154,7 @@ class HostPackageTests(unittest.TestCase):
         self.assertTrue((copilot / ".github/templates/oracle.sh.template").is_file())
         manifest = json.loads(manifest_path.read_text())
         canonical = json.loads((REPO_ROOT / ".claude-plugin/plugin.json").read_text())
-        self.assertEqual(manifest["name"], "servo")
+        self.assertEqual(manifest["name"], "servo-v1")
         self.assertEqual(manifest["version"], canonical["version"])
         self.assertEqual(manifest["skills"], ".github/skills")
         # No plugin hooks ship — servo's Copilot package is hook-free (ADR-0038).
@@ -231,7 +231,7 @@ class HostPackageTests(unittest.TestCase):
     def test_copilot_servo_root_locator_shipped(self):
         # AC4: the fresh-shell locator ships and names servo's plugin manifest.
         locator = (self.hosts / "copilot/.github/scripts/servo_root.py").read_text()
-        self.assertIn('PLUGIN_NAME = "servo"', locator)
+        self.assertIn('PLUGIN_NAME = "servo-v1"', locator)
         self.assertIn(".plugin", locator)
 
     def test_validate_copilot_package_accepts_built_tree(self):
@@ -247,7 +247,7 @@ class HostPackageTests(unittest.TestCase):
         # over-limit description injected into the built tree.
         skill = self.hosts / "copilot/.github/skills/judge/SKILL.md"
         skill.write_text(
-            "---\nname: servo:judge\ndescription: " + "x" * 1100 + "\n---\nbody\n"
+            "---\nname: servo-v1:judge\ndescription: " + "x" * 1100 + "\n---\nbody\n"
         )
         problems = build_host_packages.validate_copilot_package(self.hosts / "copilot")
         self.assertTrue(any("judge" in p for p in problems), problems)
@@ -329,7 +329,7 @@ class ServoRootLocatorTests(unittest.TestCase):
         github = root / ".github"
         (root / ".plugin").mkdir(parents=True)
         (root / ".plugin" / "plugin.json").write_text(
-            json.dumps({"name": "servo", "version": version})
+            json.dumps({"name": "servo-v1", "version": version})
         )
         sentinel = github / "skills" / "quality-gate" / "gate.py"
         sentinel.parent.mkdir(parents=True)

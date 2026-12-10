@@ -1,5 +1,5 @@
 ---
-name: servo:init
+name: servo-v1:init
 description: |
   Compile a target project's signals into an executable oracle — the first
   Servo Compile step of servo's Evaluation-Driven Development engine. Probes
@@ -19,7 +19,7 @@ description: |
 
     - bare "oracle" or "score this code" — those refer to *running* an
       already-scaffolded oracle.sh, which is a future runtime skill
-      (`/servo:quality-gate`), not this scaffolder.
+      (`/servo-v1:quality-gate`), not this scaffolder.
     - "review my code" / "run my tests" / "lint this" — out of scope.
     - "set up jig" / "scaffold jig" — that's jig's `/jig:init`,
       a sibling plugin, not this one.
@@ -28,7 +28,7 @@ description: |
   invent a trigger match.
 ---
 
-# /servo:init
+# /servo-v1:init
 
 Compile a target project's signals into a runnable Tier-0 oracle — the first **Servo Compile** step (servo is an Evaluation-Driven Development engine; see [docs/product-vision.md](../../docs/product-vision.md)). End state: the project gains a runnable `oracle.sh`, a machine-readable install manifest, and an explicit list of deferred decisions for the dev to resolve.
 
@@ -36,7 +36,7 @@ Compile a target project's signals into a runnable Tier-0 oracle — the first *
 
 Use when the user is asking to **install servo on a project for the first time** (or re-install with `--force`). The helper is at `${CLAUDE_PLUGIN_ROOT}/skills/init/init.py`. Tier 1 (unattended run driver) and Tier 2 (hooks + worktree race) are forward-looking — only Tier 0 is shipped in spec 001.
 
-This skill is the *scaffolder*. It does not run loops, install hooks, or score code at runtime. Those are future siblings (`/servo:ready`, `the Stop hook`, `/servo:variant-race`, `/servo:quality-gate`).
+This skill is the *scaffolder*. It does not run loops, install hooks, or score code at runtime. Those are future siblings (`/servo-v1:ready`, `the Stop hook`, `/servo:variant-race`, `/servo-v1:quality-gate`).
 
 ## Q&A flow
 

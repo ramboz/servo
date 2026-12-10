@@ -263,7 +263,7 @@ def _check_manifest(
         return (
             _refuse(
                 f".servo/install.json not found at {manifest_path}; "
-                f"run /servo:init first",
+                f"run /servo-v1:init first",
                 reason="manifest_missing",
                 json_mode=json_mode,
                 verbose=verbose,
@@ -484,7 +484,7 @@ def run_gate(
     oracle = target / "oracle.sh"
     if not oracle.exists():
         return _refuse(
-            f"oracle.sh not found at {oracle}; run /servo:init first",
+            f"oracle.sh not found at {oracle}; run /servo-v1:init first",
             reason="oracle_missing", json_mode=json_mode, verbose=verbose,
         )
     if not os.access(oracle, os.X_OK):

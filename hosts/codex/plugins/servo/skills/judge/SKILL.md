@@ -5,7 +5,7 @@ description: >-
   Author a frozen, model-judged fidelity eval component for a project: one skill with a modality parameter — `visual` (built UI vs design mockup screenshots), `text` (generated text vs a reference) or `rubric` (generated output vs an authored rubric, no reference). Pins the judge model, n-sampled lower-bound scoring and the definition, freezes it, and installs a `score_judge_fidelity` component into the project's `oracle.sh`. Keeps the deterministic static CSS contract comparison. Do NOT use for ordinary deterministic checks (use init / spec-oracle) or to gate on a score you authored yourself without an independent reviewer.
 ---
 
-# /servo:judge — frozen model-judged fidelity evals
+# /servo-v1:judge — frozen model-judged fidelity evals
 
 "Does the built UI match the design?", "does this generated text match what we
 meant?" and "does this output meet our rubric?" are **non-deterministic**: they
@@ -43,7 +43,7 @@ reclassifying it re-freezes). An empty rubric refuses.
 ## Prerequisites
 
 - A servo-scaffolded target (`oracle.sh` + `.servo/install.json` — run
-  `/servo:init` first).
+  `/servo-v1:init` first).
 - `visual` only: **Playwright** in the project (`npx playwright install
   chromium`); servo ships no browser. The scoring run preflights `node` and
   the Playwright library on the machine that runs the oracle and fails with the
@@ -92,12 +92,12 @@ stacks use the `command` capture provider.
    `.servo/install.json`, and copies the runtime into the target.
    `uninstall` reverses it.
 
-6. **Run** — `/servo:quality-gate` (or `/servo:ready`) includes the component in
+6. **Run** — `/servo-v1:quality-gate` (or `/servo-v1:ready`) includes the component in
    the weighted composite: validate the freeze → capture/gather → judge `n`× →
    conservative lower bound (`mean − k·stderr`) per case → weighted composite.
    Each run appends sampled and aggregated scores, hashes and provenance to
    `ledger.jsonl` (with a `modality` field). Pair with
-   `/servo:ready --plateau-noise-floor <δ>` (ADR-0005 clause 4) so a wobbling
+   `/servo-v1:ready --plateau-noise-floor <δ>` (ADR-0005 clause 4) so a wobbling
    eval cannot fake progress or a plateau.
 
 ## Authoring: visual

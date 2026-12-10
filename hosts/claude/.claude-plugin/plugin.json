@@ -1,7 +1,7 @@
 {
-  "name": "servo",
+  "name": "servo-v1",
   "description": "Oracle-gated unattended agent runs: a compiled oracle, a Stop-hook gate, a CI required check, and a fail-closed readiness check before a capped launch.",
-  "version": "0.14.0",
+  "version": "1.0.0-poc.1",
   "author": {
     "name": "ramboz"
   }

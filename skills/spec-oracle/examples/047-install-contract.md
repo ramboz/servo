@@ -1,6 +1,6 @@
 # Worked example — spec 047-shaped (install-contract verification)
 
-> A committed dogfood fixture for `/servo:spec-oracle`, shaped like jig's
+> A committed dogfood fixture for `/servo-v1:spec-oracle`, shaped like jig's
 > `047-install-contract-verification`. This is **not** a real servo spec — it is
 > a self-contained example the planner runs against. See `test_skill_surface.py`.
 

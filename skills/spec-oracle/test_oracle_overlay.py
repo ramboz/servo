@@ -1,5 +1,5 @@
 """
-AC verification tests for slice 006-03 (oracle-overlay) of `/servo:spec-oracle`,
+AC verification tests for slice 006-03 (oracle-overlay) of `/servo-v1:spec-oracle`,
 updated by slice 019-02 (colocate-artifacts, ADR-0023) for the new artifact
 home under the spec's own directory tree.
 

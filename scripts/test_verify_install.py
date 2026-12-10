@@ -105,7 +105,7 @@ class ContractFileTests(unittest.TestCase):
         path = REPO_ROOT / ".claude-plugin" / "install-contract.json"
         payload = json.loads(path.read_text())
         self.assertEqual(payload["schema_version"], 1)
-        self.assertEqual(payload["plugin_name"], "servo")
+        self.assertEqual(payload["plugin_name"], "servo-v1")
         self.assertEqual(payload["required"]["hooks"], [])
 
 
@@ -115,7 +115,7 @@ class PluginVerifierSuccessTests(unittest.TestCase):
     def test_current_repo_passes(self):
         result = verify_install.verify_plugin(REPO_ROOT)
         self.assertTrue(result.ok, [failure.to_json() for failure in result.failures])
-        self.assertEqual(result.plugin_name, "servo")
+        self.assertEqual(result.plugin_name, "servo-v1")
         self.assertEqual(result.version, PLUGIN_VERSION)
 
     def test_compact_valid_copy_passes_without_hooks_or_settings(self):
@@ -140,7 +140,7 @@ class PluginVerifierSuccessTests(unittest.TestCase):
             self.assertEqual(payload["schema_version"], 1)
             self.assertEqual(payload["mode"], "plugin")
             self.assertEqual(payload["status"], "pass")
-            self.assertEqual(payload["plugin_name"], "servo")
+            self.assertEqual(payload["plugin_name"], "servo-v1")
             self.assertEqual(payload["version"], PLUGIN_VERSION)
             self.assertEqual(payload["failures"], [])
         finally:
@@ -257,7 +257,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(result.stdout)
         self.assertEqual(payload["status"], "pass")
-        self.assertEqual(payload["plugin_name"], "servo")
+        self.assertEqual(payload["plugin_name"], "servo-v1")
 
     def test_successful_plugin_verification_writes_availability_marker(self):
         tmpdir = Path(tempfile.mkdtemp(prefix="servo-verify-install-"))
@@ -276,11 +276,11 @@ class CliTests(unittest.TestCase):
                     os.environ.pop("XDG_STATE_HOME", None)
 
             self.assertEqual(rc, 0, out.getvalue())
-            marker = state_home / "servo" / "available.json"
+            marker = state_home / "servo-v1" / "available.json"
             self.assertTrue(marker.is_file(), "availability marker was not written")
             payload = json.loads(marker.read_text())
             self.assertEqual(payload["schema_version"], 1)
-            self.assertEqual(payload["plugin_name"], "servo")
+            self.assertEqual(payload["plugin_name"], "servo-v1")
             self.assertEqual(payload["source_kind"], "verify-plugin")
             self.assertEqual(Path(payload["source_path"]), root.resolve())
             self.assertEqual(payload["source_version"], PLUGIN_VERSION)

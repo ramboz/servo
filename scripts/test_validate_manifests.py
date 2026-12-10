@@ -76,17 +76,17 @@ class ManifestValidationTests(unittest.TestCase):
         marketplace = json.loads(
             (ROOT / ".github" / "plugin" / "marketplace.json").read_text()
         )
-        entry = next(e for e in marketplace["plugins"] if e.get("name") == "servo")
+        entry = next(e for e in marketplace["plugins"] if e.get("name") == "servo-v1")
         self.assertEqual(entry["source"], "./hosts/copilot")
         self.assertEqual(validate_manifests._copilot_marketplace_errors(marketplace), [])
 
     def test_copilot_marketplace_rejects_object_source(self) -> None:
         # AC5 (teeth): an object source (Claude's dialect) is flagged for Copilot.
         bad = {
-            "name": "servo",
+            "name": "servo-v1",
             "owner": {"name": "ramboz"},
             "plugins": [
-                {"name": "servo", "source": {"source": "git-subdir", "path": "hosts/copilot"}}
+                {"name": "servo-v1", "source": {"source": "git-subdir", "path": "hosts/copilot"}}
             ],
         }
         self.assertTrue(validate_manifests._copilot_marketplace_errors(bad))

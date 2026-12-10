@@ -56,7 +56,7 @@ class CopilotInstalledRuntimeTests(unittest.TestCase):
         self.package = self._install("team marketplace", "renamed package", "7.12.3")
         self.runtime = self.package / ".github"
 
-    def _install(self, marketplace, directory, version, *, name="servo"):
+    def _install(self, marketplace, directory, version, *, name="servo-v1"):
         package = self.home / "installed-plugins" / marketplace / directory
         shutil.copytree(self.hosts / "copilot", package)
         manifest = package / ".plugin/plugin.json"
@@ -107,7 +107,7 @@ class CopilotInstalledRuntimeTests(unittest.TestCase):
         return result
 
     def _marker(self):
-        path = Path(self.env["XDG_STATE_HOME"]) / "servo/available.json"
+        path = Path(self.env["XDG_STATE_HOME"]) / "servo-v1/available.json"
         self.assertTrue(path.is_file(), "native availability marker was not written")
         return json.loads(path.read_text())
 
@@ -210,7 +210,7 @@ class CopilotInstalledRuntimeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         marker = self._marker()
         self.assertEqual(marker["schema_version"], 1)
-        self.assertEqual(marker["plugin_name"], "servo")
+        self.assertEqual(marker["plugin_name"], "servo-v1")
         self.assertEqual(marker["source_kind"], "init")
         self.assertEqual(marker["source_path"], str(self.runtime))
         self.assertEqual(marker["source_version"], "7.12.3")
@@ -233,7 +233,7 @@ class CopilotInstalledRuntimeTests(unittest.TestCase):
 
     def test_native_manifest_identity_and_version_are_required(self):
         path = self.package / ".plugin/plugin.json"
-        for data in ({"name": "other", "version": "99"}, {"name": "servo"}, []):
+        for data in ({"name": "other", "version": "99"}, {"name": "servo-v1"}, []):
             with self.subTest(manifest=data):
                 path.write_text(json.dumps(data))
                 result = self._scaffold()
@@ -266,7 +266,7 @@ class CopilotInstalledRuntimeTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 (self.target / "oracle.sh").unlink()
-                marker = Path(env["XDG_STATE_HOME"]) / "servo/available.json"
+                marker = Path(env["XDG_STATE_HOME"]) / "servo-v1/available.json"
                 self.assertEqual(marker.exists(), writes_marker)
                 if writes_marker:
                     payload = json.loads(marker.read_text())

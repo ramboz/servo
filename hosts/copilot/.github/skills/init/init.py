@@ -97,8 +97,8 @@ def iso_now() -> str:
 def _availability_marker_path() -> Path:
     state_home = os.environ.get("XDG_STATE_HOME")
     if state_home:
-        return Path(state_home).expanduser() / "servo" / "available.json"
-    return Path.home() / ".local" / "state" / "servo" / "available.json"
+        return Path(state_home).expanduser() / "servo-v1" / "available.json"
+    return Path.home() / ".local" / "state" / "servo-v1" / "available.json"
 
 
 def _plugin_manifest_version(root: Path) -> str | None:
@@ -119,7 +119,7 @@ def _plugin_manifest_version(root: Path) -> str | None:
             file=sys.stderr,
         )
         return None
-    if not isinstance(payload, dict) or (native and payload.get("name") != "servo"):
+    if not isinstance(payload, dict) or (native and payload.get("name") != "servo-v1"):
         print(
             "servo: plugin manifest does not identify servo; skipping availability marker",
             file=sys.stderr,
@@ -155,7 +155,7 @@ def _write_availability_marker(source_kind: str) -> None:
         return
     payload = {
         "schema_version": 1,
-        "plugin_name": "servo",
+        "plugin_name": "servo-v1",
         "source_kind": source_kind,
         "source_path": str(root),
         "source_version": version,
@@ -537,11 +537,57 @@ def _render_refinement_todo(audit: dict) -> str:
 # Install / detect commands
 # ---------------------------------------------------------------------------
 
+# v1 stamps this into install.json; a v0.x install.json never carries it.
+SERVO_LINE = "servo-v1"
+# Paths only the v0.x plugin writes under `.servo/` (v1 keeps run records as
+# `.servo/runs/<id>.jsonl` and has no triage, campaign or dispatch state).
+_V0_ONLY_PATHS = (
+    "triage", "campaigns", "dispatch", "suitability", "readiness", "plans",
+    "design" "-eval", "content" "-fidelity", "quarantine", "native-ledger.json",
+    "required_runtime.py", "hooks/meta-judge.sh", "hooks/copilot_hook_adapter.py",
+)
+
+
+class V0ScaffoldPresent(FileExistsError):
+    """The target already holds a v0.x servo scaffold."""
+
+
+def v0_scaffold_markers(target: Path) -> list[str]:
+    servo = target / ".servo"
+    if not servo.is_dir():
+        return []
+    found = [f".servo/{rel}" for rel in _V0_ONLY_PATHS if (servo / rel).exists()]
+    runs = servo / "runs"
+    if runs.is_dir():
+        found += [
+            f".servo/runs/{state.parent.name}/state.json"
+            for state in sorted(runs.glob("*/state.json"))
+        ]
+    manifest = servo / "install.json"
+    if manifest.is_file():
+        try:
+            payload = json.loads(manifest.read_text(errors="replace"))
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict) or payload.get("servo_line") != SERVO_LINE:
+            found.append(".servo/install.json (no servo_line=servo-v1 stamp)")
+    return found
+
+
 def install(target: Path, *, force: bool) -> None:
     if not target.exists():
         raise FileNotFoundError(f"target does not exist: {target}")
     if not target.is_dir():
         raise NotADirectoryError(f"target is not a directory: {target}")
+
+    markers = v0_scaffold_markers(target)
+    if markers and not force:
+        raise V0ScaffoldPresent(
+            "v0_scaffold_present: target already holds a v0.x servo scaffold ("
+            + ", ".join(markers[:4])
+            + "); nothing was written. v1 and v0.x must not share one .servo/. "
+            "Use a fresh target or pass --force to take it over deliberately"
+        )
 
     oracle_dst = target / "oracle.sh"
     manifest_dst = target / ".servo" / "install.json"
@@ -570,6 +616,7 @@ def install(target: Path, *, force: bool) -> None:
 
     manifest = {
         "servo_version": SERVO_VERSION,
+        "servo_line": SERVO_LINE,
         "timestamp": iso_now(),
         "installed_tier": "tier-0",
         "signals": audit["signals"],

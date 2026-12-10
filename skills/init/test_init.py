@@ -1,5 +1,5 @@
 """
-AC verification tests for slices 001-01..001-04 of `/servo:init`.
+AC verification tests for slices 001-01..001-04 of `/servo-v1:init`.
 
 Run from the repo root:
     python3 -m unittest skills.init.test_init
@@ -132,11 +132,11 @@ class AvailabilityBreadcrumbTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-        marker = self.state_home / "servo" / "available.json"
+        marker = self.state_home / "servo-v1" / "available.json"
         self.assertTrue(marker.is_file(), "availability marker was not written")
         payload = json.loads(marker.read_text())
         self.assertEqual(payload["schema_version"], 1)
-        self.assertEqual(payload["plugin_name"], "servo")
+        self.assertEqual(payload["plugin_name"], "servo-v1")
         self.assertEqual(payload["source_kind"], "init")
         self.assertEqual(Path(payload["source_path"]), REPO_ROOT)
         self.assertEqual(payload["source_version"], PLUGIN_VERSION)
@@ -1214,6 +1214,55 @@ class NodeTestDetectionTests(unittest.TestCase):
         self.assertIn("# SEED:end node_test", oracle)
         self.assertRegex(oracle, r'"node_test:[0-9.]+"',
                          "COMPONENTS missing node_test entry")
+
+
+class RefuseV0ScaffoldTests(unittest.TestCase):
+    """v1 and v0.x must never share one `.servo/` (side-by-side field trial)."""
+
+    def setUp(self):
+        self.target = Path(tempfile.mkdtemp(prefix="servo-v0-target-"))
+        self.addCleanup(shutil.rmtree, self.target, ignore_errors=True)
+
+    def _snapshot(self):
+        return sorted(p.relative_to(self.target).as_posix() for p in self.target.rglob("*"))
+
+    def _assert_refused(self):
+        before = self._snapshot()
+        result = run_scaffold(self.target)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("v0_scaffold_present", result.stderr)
+        self.assertEqual(self._snapshot(), before, "refusal must write nothing")
+
+    def test_refuses_v0_run_state(self):
+        run = self.target / ".servo" / "runs" / "20260101-abc"
+        run.mkdir(parents=True)
+        (run / "state.json").write_text("{}")
+        self._assert_refused()
+
+    def test_refuses_unstamped_install_manifest(self):
+        (self.target / ".servo").mkdir()
+        (self.target / ".servo" / "install.json").write_text(
+            json.dumps({"servo_version": "0.1.0", "components": []})
+        )
+        self._assert_refused()
+
+    def test_refuses_v0_only_directory(self):
+        (self.target / ".servo" / "triage").mkdir(parents=True)
+        self._assert_refused()
+
+    def test_force_takes_over_v0_scaffold(self):
+        (self.target / ".servo" / "triage").mkdir(parents=True)
+        result = run_scaffold(self.target, "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = json.loads((self.target / ".servo" / "install.json").read_text())
+        self.assertEqual(manifest["servo_line"], "servo-v1")
+
+    def test_v1_jsonl_runs_are_not_a_v0_marker(self):
+        runs = self.target / ".servo" / "runs"
+        runs.mkdir(parents=True)
+        (runs / "s1.jsonl").write_text("{}\n")
+        result = run_scaffold(self.target)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

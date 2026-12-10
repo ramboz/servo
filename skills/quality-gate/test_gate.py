@@ -1,5 +1,5 @@
 """
-AC verification tests for slices 002-01 + 002-02 of `/servo:quality-gate`.
+AC verification tests for slices 002-01 + 002-02 of `/servo-v1:quality-gate`.
 
 Run from the repo root:
     python3 -m unittest skills.quality-gate.test_gate

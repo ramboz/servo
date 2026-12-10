@@ -37,7 +37,7 @@ _COPILOT_DESCRIPTION_SUFFIX = " (full description in skill body)"
 # servo's source skill names carry a `servo:` *invocation* namespace that must
 # not appear in the loaded `name:` field (jig's own names are already bare, so
 # jig only asserts; servo strips first, then asserts).
-_SERVO_NAMESPACE = "servo:"
+_SERVO_NAMESPACE = "servo-v1:"
 
 # Bug 036: Copilot exposes no plugin-root env var, so plugin-mode skill bodies
 # name `$SERVO_ROOT` instead of `${CLAUDE_PLUGIN_ROOT}`, and a standalone
@@ -127,7 +127,7 @@ def _render_codex_skill(data: bytes, skill_name: str) -> bytes:
     index = 0
     while index < len(lines):
         line = lines[index]
-        if line == f"name: servo:{skill_name}":
+        if line == f"name: servo-v1:{skill_name}":
             rendered.append(f"name: {skill_name}")
             index += 1
             continue
@@ -394,11 +394,11 @@ def _copy_runtime_tree(source_root: Path, plugin_root: Path, host: str) -> None:
 
 def _write_marketplace(path: Path) -> None:
     payload = {
-        "name": "servo",
-        "interface": {"displayName": "servo"},
+        "name": "servo-v1",
+        "interface": {"displayName": "servo-v1"},
         "plugins": [
             {
-                "name": "servo",
+                "name": "servo-v1",
                 "source": {"source": "local", "path": "./plugins/servo"},
                 "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
                 "category": "Engineering",
@@ -453,7 +453,7 @@ def _write_copilot_manifest(copilot_root: Path, version: str, description: str) 
     component-path fields for the components servo ships (skills only). NO
     `hooks` field — servo's Copilot plugin ships no hooks (ADR-0038)."""
     payload = {
-        "name": "servo",
+        "name": "servo-v1",
         "version": version,
         "description": description,
         "skills": _COPILOT_MANIFEST_SKILLS,
@@ -493,8 +493,8 @@ def validate_copilot_package(
         if not isinstance(manifest, dict):
             problems.append(".plugin/plugin.json: must be a JSON object")
         else:
-            if manifest.get("name") != "servo":
-                problems.append(".plugin/plugin.json: name must be 'servo'")
+            if manifest.get("name") != "servo-v1":
+                problems.append(".plugin/plugin.json: name must be 'servo-v1'")
             if not (isinstance(manifest.get("version"), str) and manifest.get("version")):
                 problems.append(".plugin/plugin.json: version must be a non-empty string")
             if isinstance(manifest.get("skills"), str):
