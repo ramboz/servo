@@ -3,3 +3,4 @@
 __pycache__/
 !fixtures/**/target/
 !fixtures/**/target/**
+**/__pycache__/
