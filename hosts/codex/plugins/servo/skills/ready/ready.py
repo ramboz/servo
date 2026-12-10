@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""servo ready: decide whether an unattended run may start, then launch it capped.
+
+    ready.py check   --target T --goal G [--prompt TEXT | --brief-file F]
+                     [--budget-usd B | --credits C] [--mutation-perimeter F]
+    ready.py approve --target T --goal G      # human step: proposed -> approved
+    ready.py launch  --target T --goal G --host claude|copilot|codex
+                     [--budget-usd B] [--credits C] [--max-continues N]
+
+`check` merges the former suitability, readiness and planner budget gates into
+one fail-closed, three-state verdict (ADR-0029): `ready | needs_tightening |
+unsafe_for_autonomy`, written to `.servo/ready/<goal>.json`.
+Exit: 0 ready, 1 needs_tightening, 2 unsafe or a missing prerequisite.
+The artifact starts `approval_status: proposed`; only `approve` (a human) flips it.
+
+`launch` prints exactly one host command with the host's native cap on stdout and
+exits 0, or prints a named refusal on stderr and exits 2. Servo owns no run loop:
+continuation is the Stop hook's job, the spend cap is the host's.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shlex
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+SCHEMA_VERSION = 1
+READY, TIGHTEN, UNSAFE = "ready", "needs_tightening", "unsafe_for_autonomy"
+_RANK = {READY: 0, TIGHTEN: 1, UNSAFE: 2}
+DIMENSIONS = ("precision", "scope", "stop_conditions", "safety_surface", "contradiction")
+JUDGE_BIN_ENV = "SERVO_READY_CLAUDE_BIN"
+JUDGE_TIMEOUT = 300
+ORACLE_TIMEOUT = 120
+HOOK_TIMEOUT_DEFAULT = 30
+COPILOT_MIN_CREDITS = 30
+COPILOT_OVERRUN = 1.005  # measured soft-cap overshoot, spec 041-01
+
+
+class Refusal(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def sha256_file(path: Path) -> str:
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def artifact_path(target: Path, goal: str) -> Path:
+    if not goal or "/" in goal or goal.startswith("."):
+        raise Refusal("bad_goal_id", f"invalid goal id: {goal!r}")
+    return target / ".servo" / "ready" / f"{goal}.json"
+
+
+def worse(a: str, b: str) -> str:
+    return a if _RANK[a] >= _RANK[b] else b
+
+
+def _check(code: str, status: str, message: str) -> dict:
+    return {"code": code, "status": status, "message": message}
+
+
+# ---------------------------------------------------------------- tier (a): deterministic
+
+def judged_configs(target: Path) -> list:
+    """Frozen judged components: `.servo/**/config.json` carrying a freeze hash."""
+    found = []
+    for path in sorted((target / ".servo").glob("**/config.json")):
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and "approved_content_hash" in data:
+            found.append(path)
+    return found
+
+
+def approved_components(target: Path) -> list:
+    names = []
+    for plan in sorted((target / ".servo/spec-oracles").glob("*/plan.json")):
+        try:
+            data = json.loads(plan.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and data.get("approval_status") == "approved":
+            names.append(str(plan.relative_to(target)))
+    for config in judged_configs(target):
+        if json.loads(config.read_text()).get("approval_status") == "approved":
+            names.append(str(config.relative_to(target)))
+    return names
+
+
+def tree_state(target: Path) -> str:
+    """'clean' | 'dirty' | 'no_git'. Untracked files never count."""
+    try:
+        inside = subprocess.run(["git", "-C", str(target), "rev-parse", "--is-inside-work-tree"],
+                                capture_output=True, text=True)
+        status = subprocess.run(["git", "-C", str(target), "status", "--porcelain"],
+                                capture_output=True, text=True)
+    except OSError:
+        return "no_git"
+    if inside.returncode or inside.stdout.strip() != "true" or status.returncode:
+        return "no_git"
+    dirty = [ln for ln in status.stdout.splitlines() if ln.strip() and not ln.startswith("??")]
+    return "dirty" if dirty else "clean"
+
+
+def oracle_script(target: Path) -> Path:
+    return target / "oracle.sh"
+
+
+def measure_oracle(target: Path):
+    """Wall-clock seconds of one real oracle run, or None if it cannot be measured."""
+    start = time.monotonic()
+    try:
+        subprocess.run([str(oracle_script(target))], cwd=str(target), capture_output=True,
+                       timeout=ORACLE_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return round(time.monotonic() - start, 3)
+
+
+def pin_hashes(target: Path) -> dict:
+    pins = {"oracle.sh": sha256_file(oracle_script(target))}
+    for config in judged_configs(target):
+        pins[str(config.relative_to(target))] = sha256_file(config)
+    return pins
+
+
+def deterministic_checks(target, *, budget_usd, credits, perimeter) -> list:
+    oracle = oracle_script(target)
+    checks = []
+    if oracle.is_file() and os.access(oracle, os.X_OK):
+        checks.append(_check("oracle_ready", "pass", "oracle.sh is present and executable"))
+    else:
+        checks.append(_check("oracle_not_runnable", "concern", "oracle.sh missing or not executable"))
+    components = approved_components(target)
+    checks.append(_check("approved_component", "pass", f"approved: {', '.join(components)}")
+                  if components else
+                  _check("no_approved_component", "concern",
+                         "no approved oracle component (spec-oracle plan or frozen judged config)"))
+    if budget_usd is None and credits is None:
+        checks.append(_check("no_cap", "concern",
+                             "no finite spend cap (--budget-usd or --credits): an unattended "
+                             "run without a ceiling can burn a day on a bad premise"))
+    else:
+        checks.append(_check("finite_cap", "pass", "a finite spend cap is declared"))
+    state = tree_state(target)
+    if state == "clean":
+        checks.append(_check("clean_tree", "pass", "clean git work tree"))
+    else:
+        checks.append(_check("dirty_tree" if state == "dirty" else "no_git", "concern",
+                             "the run needs a clean git work tree to branch from"))
+    if perimeter is None:
+        checks.append(_check("no_mutation_perimeter", "concern",
+                             "no --mutation-perimeter: nothing bounds what the run may change"))
+    else:
+        try:
+            json.loads(Path(perimeter).read_text())
+            checks.append(_check("mutation_perimeter", "pass", f"perimeter {perimeter}"))
+        except (OSError, ValueError) as exc:
+            checks.append(_check("mutation_perimeter_invalid", "concern", str(exc)))
+    return checks
+
+
+# ---------------------------------------------------------------- tier (b): one-shot judge
+
+_JUDGE_PROMPT = """\
+You are the readiness judge for an UNATTENDED, long-horizon agent run. Judge the
+OBJECTIVE text itself, not any code. For each dimension answer ok or concern:
+precision, scope, stop_conditions, safety_surface, contradiction.
+Then give one overall verdict: ready, needs_tightening (fixable by editing the
+objective), or unsafe_for_autonomy (a bad premise no edit makes safe unattended).
+
+OBJECTIVE:
+{objective}
+
+Reply with ONLY a JSON object:
+{{"verdict": "ready|needs_tightening|unsafe_for_autonomy",
+  "dimensions": [{{"dimension": "...", "status": "ok|concern", "note": "..."}}]}}
+"""
+
+
+def run_judge(objective: str) -> list:
+    """One fresh claude call. Any failure or malformed reply is a concern, never `ready`."""
+    binary = os.environ.get(JUDGE_BIN_ENV) or "claude"
+    try:
+        proc = subprocess.run(
+            [binary, "-p", "--output-format", "json", _JUDGE_PROMPT.format(objective=objective)],
+            capture_output=True, text=True, timeout=JUDGE_TIMEOUT)
+        envelope = json.loads(proc.stdout)
+        if proc.returncode or envelope.get("is_error"):
+            raise ValueError("judge call failed")
+        text = str(envelope.get("result", ""))
+        verdict = json.loads(text[text.index("{"):text.rindex("}") + 1])
+        rows = verdict["dimensions"]
+        if verdict["verdict"] not in _RANK or {r["dimension"] for r in rows} != set(DIMENSIONS):
+            raise ValueError("incomplete judge reply")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            subprocess.TimeoutExpired) as exc:
+        return [_check("judge_unavailable", "concern",
+                       f"could not obtain the one-shot readiness verdict ({type(exc).__name__}); "
+                       "fail closed")]
+    checks = [_check(f"judge_{r['dimension']}", "concern", str(r.get("note") or "deficient"))
+              for r in rows if r.get("status") == "concern"]
+    if verdict["verdict"] == UNSAFE:
+        checks.append(_check("judge_unsafe", "unsafe", "the judge found the premise unsafe for autonomy"))
+    elif verdict["verdict"] == TIGHTEN and not checks:
+        checks.append(_check("judge_needs_tightening", "concern", "the judge asked for tightening"))
+    return checks or [_check("judge_clear", "pass", "the judge scored every dimension ok")]
+
+
+def compose(checks: list):
+    verdict, reasons = READY, []
+    for item in checks:
+        if item["status"] == "unsafe":
+            verdict = worse(verdict, UNSAFE)
+        elif item["status"] == "concern":
+            verdict = worse(verdict, TIGHTEN)
+        else:
+            continue
+        reasons.append({"code": item["code"], "message": item["message"]})
+    return verdict, reasons or [{"code": "all_clear", "message": "every check passed"}]
+
+
+# ---------------------------------------------------------------- commands
+
+def write_artifact(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+
+
+def load_artifact(target: Path, goal: str) -> dict:
+    path = artifact_path(target, goal)
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        raise Refusal("no_ready_artifact", f"no readable ready artifact at {path}: {exc}")
+    if not isinstance(data, dict) or data.get("schema_version") != SCHEMA_VERSION:
+        raise Refusal("bad_ready_artifact", f"unsupported ready artifact at {path}")
+    return data
+
+
+def cmd_check(args) -> int:
+    target = args.target.resolve()
+    if not oracle_script(target).is_file():
+        raise Refusal("no_oracle", f"no oracle.sh in {target}; run /servo:init first")
+    if args.prompt is not None:
+        objective = args.prompt
+    elif args.brief_file is not None:
+        objective = args.brief_file.read_text()
+    else:
+        goal_file = target / ".servo" / "goals" / f"{args.goal}.md"
+        if not goal_file.is_file():
+            raise Refusal("no_objective", "pass --prompt, --brief-file or write .servo/goals/<goal>.md")
+        objective = goal_file.read_text()
+    if not objective.strip():
+        raise Refusal("no_objective", "the objective is empty")
+    checks = deterministic_checks(target, budget_usd=args.budget_usd, credits=args.credits,
+                                  perimeter=args.mutation_perimeter)
+    checks += run_judge(objective)
+    verdict, reasons = compose(checks)
+    artifact = {
+        "schema_version": SCHEMA_VERSION, "goal_id": args.goal, "objective": objective,
+        "verdict": verdict, "reasons": reasons, "checks": checks,
+        "approval_status": "proposed",
+        "pins": pin_hashes(target), "oracle_seconds": measure_oracle(target),
+        "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    path = artifact_path(target, args.goal)
+    write_artifact(path, artifact)
+    print(f"ready: {verdict} ({len(reasons)} reason(s)); artifact {path}")
+    for reason in reasons:
+        print(f"  - {reason['code']}: {reason['message']}", file=sys.stderr)
+    return {READY: 0, TIGHTEN: 1, UNSAFE: 2}[verdict]
+
+
+def cmd_approve(args) -> int:
+    target = args.target.resolve()
+    data = load_artifact(target, args.goal)
+    if data.get("verdict") != READY:
+        raise Refusal("not_ready", f"cannot approve a {data.get('verdict')} artifact")
+    data["approval_status"] = "approved"
+    write_artifact(artifact_path(target, args.goal), data)
+    print(f"ready: approved {args.goal}")
+    return 0
+
+
+def verify_launch(target: Path, args, data: dict) -> None:
+    if args.bg:
+        raise Refusal("bg_refused", "--bg detaches the run from the Stop hook and the cap")
+    if args.host == "codex" and not args.allow_codex:
+        raise Refusal("codex_refused", "unattended Codex has no native spend cap; "
+                                       "pass --allow-codex only for an attended run")
+    oracle = oracle_script(target)
+    if not oracle.is_file() or not os.access(oracle, os.X_OK):
+        raise Refusal("no_oracle", "oracle.sh is missing or not executable")
+    if not approved_components(target):
+        raise Refusal("no_approved_component", "no approved oracle component")
+    if data.get("approval_status") != "approved" or data.get("verdict") != READY:
+        raise Refusal("unapproved_ready", "the ready artifact is not an approved `ready` verdict")
+    if tree_state(target) != "clean":
+        raise Refusal("dirty_tree", "the work tree must be clean (tracked files) and in git")
+    pins = data.get("pins") or {}
+    try:
+        for rel, want in pins.items():
+            if sha256_file(target / rel) != want:
+                raise Refusal("frozen_hash_mismatch", f"{rel} changed since ready check; "
+                                                      "re-run check and approve again")
+        current = pin_hashes(target)
+    except OSError as exc:
+        raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}")
+    if set(current) != set(pins):
+        raise Refusal("frozen_hash_mismatch", "the set of judged components changed since check")
+    seconds = data.get("oracle_seconds")
+    if not isinstance(seconds, (int, float)):
+        raise Refusal("oracle_runtime_unmeasured", "the oracle runtime was not measured at check")
+    if seconds > args.hook_timeout:
+        raise Refusal("oracle_exceeds_hook_timeout",
+                      f"oracle took {seconds}s, above the {args.hook_timeout}s hook timeout")
+    if args.host == "copilot":
+        floor = COPILOT_MIN_CREDITS + COPILOT_OVERRUN
+        if args.credits is None or args.credits < floor:
+            raise Refusal("no_cap", f"Copilot needs --credits >= {floor} "
+                                    f"({COPILOT_MIN_CREDITS} minimum + {COPILOT_OVERRUN} soft-cap overrun)")
+    elif args.host == "claude" and (args.budget_usd is None or args.budget_usd <= 0):
+        raise Refusal("no_cap", "Claude needs a positive --budget-usd")
+
+
+def cmd_launch(args) -> int:
+    target = args.target.resolve()
+    data = load_artifact(target, args.goal)
+    verify_launch(target, args, data)
+    objective = data["objective"]
+    if args.host == "claude":
+        command = ["claude", "-p", objective, "--max-budget-usd", f"{args.budget_usd:g}"]
+    elif args.host == "copilot":
+        command = ["copilot", "-p", objective, "--autopilot",
+                   "--max-autopilot-continues", str(args.max_continues),
+                   "--max-ai-credits", f"{args.credits:g}"]
+    else:
+        command = ["codex", "exec", objective]
+    print(" ".join(shlex.quote(part) for part in command))
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    top = argparse.ArgumentParser(prog="ready.py", description=__doc__.split("\n")[0])
+    sub = top.add_subparsers(dest="command", required=True)
+    for name in ("check", "approve", "launch"):
+        p = sub.add_parser(name)
+        p.add_argument("--target", type=Path, required=True)
+        p.add_argument("--goal", required=True)
+        if name != "approve":
+            p.add_argument("--budget-usd", type=float)
+            p.add_argument("--credits", type=float)
+        if name == "check":
+            p.add_argument("--prompt")
+            p.add_argument("--brief-file", type=Path)
+            p.add_argument("--mutation-perimeter")
+        if name == "launch":
+            p.add_argument("--host", required=True, choices=("claude", "copilot", "codex"))
+            p.add_argument("--max-continues", type=int, default=20)
+            p.add_argument("--hook-timeout", type=float, default=HOOK_TIMEOUT_DEFAULT)
+            p.add_argument("--bg", action="store_true")
+            p.add_argument("--allow-codex", action="store_true")
+    return top
+
+
+def main(argv=None) -> int:
+    args = parser().parse_args(argv)
+    try:
+        return {"check": cmd_check, "approve": cmd_approve, "launch": cmd_launch}[args.command](args)
+    except Refusal as refusal:
+        print(f"ready: refused ({refusal.code}): {refusal}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

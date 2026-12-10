@@ -17,7 +17,7 @@ description: |
   Do NOT fire on:
 
     - "set up servo" / "scaffold oracle" / "install servo" — those are
-      `/servo:scaffold-init`'s territory (a sibling skill, not this one).
+      `/servo:init`'s territory (a sibling skill, not this one).
     - "fix the failing test" / "make tests pass" / "debug this test" —
       out of scope. The gate reports; it does not modify code or tests.
     - "run my tests" / "lint this" — call the underlying tool directly;
@@ -34,7 +34,7 @@ Run the scaffolded `<target>/oracle.sh` and surface a normalized result. The gat
 
 ## When to use this skill
 
-Use when the user asks to **run** an already-scaffolded oracle. Scaffolding the oracle is a different skill (`/servo:scaffold-init`); this one only invokes it. The helper is at `${CLAUDE_PLUGIN_ROOT}/skills/quality-gate/gate.py`.
+Use when the user asks to **run** an already-scaffolded oracle. Scaffolding the oracle is a different skill (`/servo:init`); this one only invokes it. The helper is at `${CLAUDE_PLUGIN_ROOT}/skills/quality-gate/gate.py`.
 
 Default scalar calls remain stateless. Explicit approved required policy uses
 schema 2 and preserves `.servo/gate-runs/<UUID>/gate.json`, binding immutable
@@ -52,7 +52,7 @@ contradiction veto cannot be averaged away or cleared by THRESHOLD=0.
 Unknown takes precedence while retaining known failures. **Only the overall
 gate record is completion authority**, not a component's passing envelope.
 Default projects retain the v1 contract below. Supported loop/goal, hook advice
-and heartbeat consumers preserve the original overall payload as `oracle` plus
+and scheduled consumers preserve the original overall payload as `oracle` plus
 exact `gate_ref: {path, hash}` and validate invocation-bound evidence without
 reevaluation/rescore. Unknown versions and unavailable mandatory refs refuse.
 Inspect required IDs/reasons and raw component evidence, repair implementation
@@ -146,9 +146,9 @@ The gate uses a closed 0/1/2 exit contract (ADR-0002). When it exits 2, the `rea
 | `reason` | Meaning | Recovery to suggest |
 |---|---|---|
 | `target_missing` / `target_not_directory` | Bad target path | Confirm the path; if it's a relative path, check the working directory. |
-| `manifest_missing` | `.servo/install.json` absent | Run `/servo:scaffold-init` on the target first. |
-| `manifest_malformed` / `manifest_invalid_key` | Manifest exists but isn't valid | Inspect `<target>/.servo/install.json`. Most likely re-scaffold with `/servo:scaffold-init` and `--force`. |
-| `oracle_missing` | `oracle.sh` absent (but manifest is there) | Suspicious — manifest says there's a servo install but the oracle is gone. Re-scaffold with `/servo:scaffold-init --force`. |
+| `manifest_missing` | `.servo/install.json` absent | Run `/servo:init` on the target first. |
+| `manifest_malformed` / `manifest_invalid_key` | Manifest exists but isn't valid | Inspect `<target>/.servo/install.json`. Most likely re-scaffold with `/servo:init` and `--force`. |
+| `oracle_missing` | `oracle.sh` absent (but manifest is there) | Suspicious — manifest says there's a servo install but the oracle is gone. Re-scaffold with `/servo:init --force`. |
 | `oracle_not_executable` | `oracle.sh` lost its exec bit | Run `chmod +x <target>/oracle.sh` (the stderr message names the exact path). Never auto-chmod. |
 | `timeout` | Oracle exceeded `--timeout` / env-var / 300s default | Surface the timeout. Offer to re-run with a longer `--timeout`. If the oracle is genuinely supposed to take >5 min, document it. |
 | `unparseable_oracle_output` | Oracle exited 0 but produced no `composite=X threshold=Y` line | Likely a bug in the oracle. The raw oracle output is surfaced on stderr — show it to the user. Most likely the oracle was hand-edited; ask the user to fix or re-scaffold. |
@@ -191,9 +191,9 @@ assistant: → python3 .../gate.py audit /path/to/repo
 
 ```
 assistant: → python3 .../gate.py /path/to/repo
-        stderr: gate: .servo/install.json not found at /path/to/repo/.servo/install.json; run /servo:scaffold-init first
+        stderr: gate: .servo/install.json not found at /path/to/repo/.servo/install.json; run /servo:init first
         stdout: gate: composite=null threshold=null status=env_error exit=2 reason=manifest_missing
-assistant: [surfaces the message verbatim; offers to run /servo:scaffold-init; does NOT silently retry]
+assistant: [surfaces the message verbatim; offers to run /servo:init; does NOT silently retry]
 ```
 
 **Refusal — timeout**:
@@ -216,7 +216,7 @@ Pre-invocation missing-carrier refusal is not an attestable successful run.
 
 ## External-driver / bring-your-own-implementer contract
 
-`gate.py` can be invoked **standalone by an external driver** — a CI pipeline, another agent, or a human — as the pass/fail authority over a Compiled oracle, fully independent of `/servo:agent-loop`. This is [ADR-0021](../../docs/decisions/adr-0021-oracle-first-agent-loop-optional-consumer.md)'s **oracle-as-a-service** flow: Compile produces the frozen, reviewable oracle; some driver performs the edits (see [`skills/agent-loop/SKILL.md`'s "Oracle-as-a-service / bring-your-own-implementer"](../agent-loop/SKILL.md#oracle-as-a-service--bring-your-own-implementer) for why the native loop isn't always that driver); `quality-gate` judges.
+`gate.py` can be invoked **standalone by an external driver** — a CI pipeline, another agent, or a human — as the pass/fail authority over a Compiled oracle, fully independent of `/servo:ready`. This is ADR-0021's **oracle-as-a-service** flow: Compile produces the frozen, reviewable oracle; some driver performs the edits (the Stop hook driven by `/servo:ready` is the native driver, not the only one); `quality-gate` judges.
 
 This already works today with **no new code** — it falls directly out of properties this skill already has:
 
@@ -231,4 +231,4 @@ This already works today with **no new code** — it falls directly out of prope
   understand the opt-in schema before consuming its reasons/artifacts; the
   numeric exit remains a plain CI/human/agent integration point.
 
-So the recipe for an external driver is: scaffold + freeze with `/servo:scaffold-init`, make your edits with whatever you have, then run `python3 gate.py <target> --json` (or the plain-text form) and branch on the exit code — exactly the invocation shown under "Score a project" / "JSON for a programmatic caller" above, just called by something other than `/servo:agent-loop`.
+So the recipe for an external driver is: scaffold + freeze with `/servo:init`, make your edits with whatever you have, then run `python3 gate.py <target> --json` (or the plain-text form) and branch on the exit code — exactly the invocation shown under "Score a project" / "JSON for a programmatic caller" above, just called by something other than `/servo:ready`.

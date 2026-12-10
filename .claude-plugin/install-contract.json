@@ -5,30 +5,23 @@
   "required": {
     "skills": [
       {
-        "name": "scaffold-init",
-        "files": ["SKILL.md", "scaffold.py"]
+        "name": "init",
+        "files": ["SKILL.md", "init.py"]
       },
       {
         "name": "quality-gate",
-        "files": ["SKILL.md", "gate.py", "required_runtime.py", "gate_consumer.py"]
+        "files": ["SKILL.md", "gate.py"]
       },
       {
-        "name": "agent-loop",
-        "files": ["SKILL.md", "loop.py"]
-      },
-      {
-        "name": "oracle-hook",
-        "files": ["SKILL.md", "hook.py", "copilot_hook_adapter.py"]
-      },
-      {
-        "name": "heartbeat",
-        "files": ["SKILL.md", "heartbeat.py"]
+        "name": "ready",
+        "files": ["SKILL.md", "ready.py"]
       }
     ],
-    "agents": ["runner", "judge"],
+    "agents": [],
     "templates": [
       "oracle.sh.template",
-      "meta-judge.sh.template",
+      "stop-hook.sh",
+      "servo-gate.yml",
       "components/pytest.sh.fragment",
       "components/vitest.sh.fragment",
       "components/jest.sh.fragment",
@@ -43,7 +36,6 @@
   "release_zip": {
     "include": [
       ".claude-plugin/",
-      "agents/",
       "skills/",
       "templates/",
       "hooks/",

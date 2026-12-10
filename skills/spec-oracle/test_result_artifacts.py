@@ -21,7 +21,7 @@ def module(name, path):
 
 
 ck = module("output_checks", "skills/spec-oracle/checks.py")
-rt = module("output_runtime", "skills/quality-gate/required_runtime.py")
+rt = module("output_runtime", "skills/quality-gate/gate.py")
 installed = module("installed_examples", "skills/spec-oracle/test_required_gate.py")
 CONFIG = {"root": "spec/oracle/observer/runs/{run_id}/design",
           "manifest": "evidence.json", "schema_version": 1, "kind": "design_evidence"}
@@ -410,7 +410,7 @@ def test_overall_publication_race_refuses_and_retains_other_failure(harness):
 
     output = io.StringIO()
     with redirect_stdout(output):
-        code = rt.run_gate(harness.target, intercepted, 30, True, False)
+        code = rt.run_required_gate(harness.target, intercepted, 30, True, False)
     payload = json.loads(output.getvalue())
     assert code == 2
     assert "capture" in payload["required"]["unknown"]

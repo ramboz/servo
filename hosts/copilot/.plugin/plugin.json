@@ -1,7 +1,6 @@
 {
   "name": "servo",
   "version": "0.14.0",
-  "description": "Closed-loop scaffolder for unattended agent operations: oracle scoring, headless agent loops, hooks, and worktree races — tailored to each project's signals.",
-  "skills": ".github/skills",
-  "agents": ".github/agents"
+  "description": "Oracle-gated unattended agent runs: a compiled oracle, a Stop-hook gate, a CI required check, and a fail-closed readiness check before a capped launch.",
+  "skills": ".github/skills"
 }

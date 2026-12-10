@@ -2,7 +2,7 @@
 Surface tests for `/servo:design-eval` — spec slice 012-04 (guided-skill-surface).
 
 Mirrors the sibling skills' anti-greediness pattern (`spec-oracle`,
-`agent-loop`, `oracle-hook`): the SKILL.md description lists the phrases that
+`unattended run`, `stop hook`): the SKILL.md description lists the phrases that
 *should* fire the skill and the phrases that should *not*, and the body
 documents the flow, the ownership split, and the honesty contract.
 
@@ -156,9 +156,9 @@ class DescriptionBoundsTests(unittest.TestCase):
 
     def test_deterministic_work_is_redirected_to_siblings(self):
         self.assertTrue(
-            "scaffold-init" in self.description and "spec-oracle" in self.description,
+            "init" in self.description and "spec-oracle" in self.description,
             "the do-not clause should redirect deterministic checks at "
-            "scaffold-init / spec-oracle rather than just refusing",
+            "init / spec-oracle rather than just refusing",
         )
 
 
@@ -173,13 +173,13 @@ class SiblingPointerTests(unittest.TestCase):
 
     def test_points_at_scaffold_init_for_an_unscaffolded_target(self):
         self.assertIn(
-            "/servo:scaffold-init", _section(self.text, "Prerequisites"),
-            "Prerequisites should send an unscaffolded target to /servo:scaffold-init",
+            "/servo:init", _section(self.text, "Prerequisites"),
+            "Prerequisites should send an unscaffolded target to /servo:init",
         )
 
     def test_points_at_running_skills_in_the_flow(self):
         flow = _section(self.text, "Flow")
-        for pointer in ("/servo:quality-gate", "/servo:agent-loop"):
+        for pointer in ("/servo:quality-gate", "/servo:ready"):
             self.assertIn(
                 pointer, flow,
                 f"the Flow's run step should point at {pointer}",

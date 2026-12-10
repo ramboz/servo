@@ -1,7 +1,7 @@
 """
 Surface + dogfood tests for `/servo:spec-oracle` — slice 006-05 (skill-and-dogfood).
 
-Mirrors `skills/agent-loop/test_skill_surface.py`'s anti-greediness pattern: the
+Mirrors the retired loop surface tests anti-greediness pattern: the
 SKILL.md description lists the phrases that *should* fire the skill and the
 phrases that should *not* (so the LLM's trigger-matching stays narrow), and the
 body documents the Q&A flow, the no-silent-approval boundary, and worked
@@ -43,7 +43,10 @@ def _frontmatter(text: str) -> str:
 
 def _classify(spec_path: Path) -> dict:
     res = subprocess.run(
-        [sys.executable, str(ORACLE_PLAN), "classify", str(spec_path)],
+        [sys.executable, "-c",
+         "import sys,json;sys.path.insert(0,sys.argv[1]);import oracle_plan as o;"
+         "from pathlib import Path;print(json.dumps(o.classify_only(Path(sys.argv[2]),None)))",
+         str(ORACLE_PLAN.parent), str(spec_path)],
         capture_output=True, text=True)
     assert res.returncode == 0, f"classify failed: {res.stderr}"
     return json.loads(res.stdout)
@@ -72,7 +75,7 @@ class SkillFileShapeTests(unittest.TestCase):
 
 class DescriptionBoundsTests(unittest.TestCase):
     """Fires on generate/specify/evaluate-an-oracle; not on run-the-oracle
-    (quality-gate) or iterate (agent-loop)."""
+    (quality-gate) or iterate (unattended run)."""
 
     def setUp(self):
         self.text = _skill_text()
@@ -97,7 +100,7 @@ class DescriptionBoundsTests(unittest.TestCase):
         )
 
     def test_negative_triggers_excluded(self):
-        # Must NOT fire on run-the-oracle (quality-gate) or iterate (agent-loop).
+        # Must NOT fire on run-the-oracle (quality-gate) or iterate (unattended run).
         for phrase in ("run the oracle", "iterate on this"):
             self.assertIn(
                 phrase, self.description,
@@ -112,12 +115,12 @@ class DescriptionBoundsTests(unittest.TestCase):
 
     def test_points_at_agent_loop_for_iterating(self):
         self.assertIn(
-            "/servo:agent-loop", self.text,
-            "SKILL.md should point 'iterate' requests at /servo:agent-loop",
+            "/servo:ready", self.text,
+            "SKILL.md should point 'iterate' requests at /servo:ready",
         )
 
     def test_points_at_scaffold_init_for_setup(self):
-        self.assertIn("/servo:scaffold-init", self.text)
+        self.assertIn("/servo:init", self.text)
 
 
 # ---------------------------------------------------------------------------
@@ -203,7 +206,7 @@ class WorkedExamplesTests(unittest.TestCase):
     def test_skill_shows_family_classification(self):
         # The worked-example tables name concrete families.
         text = _skill_text()
-        for family in ("json_contract", "archive_inventory",
+        for family in ("text_invariant",
                        "generated_artifact_command", "residual_judgment"):
             self.assertIn(family, text)
 
@@ -217,25 +220,7 @@ class DogfoodQualityTests(unittest.TestCase):
     """Validator/doc/install-contract ACs land mostly in deterministic families;
     residual judgment is explicit (reason + suggested review)."""
 
-    def test_047_install_contract_all_deterministic(self):
-        plan = _classify(EX_047)
-        self.assertEqual(len(plan["residual_judgment"]), 0,
-                         "047-shaped install-contract ACs should be deterministic")
-        families = {c["family"] for c in plan["checks"]}
-        self.assertEqual(len(plan["checks"]), 4)
-        for fam in ("json_contract", "archive_inventory", "file_presence",
-                    "command"):
-            self.assertIn(fam, families)
 
-    def test_046_scaffold_fidelity_mostly_deterministic(self):
-        plan = _classify(EX_046)
-        self.assertGreaterEqual(len(plan["checks"]), 3,
-                                "046-shaped ACs should be mostly deterministic")
-        self.assertEqual(len(plan["residual_judgment"]), 1,
-                         "exactly the one taste AC stays residual")
-        families = {c["family"] for c in plan["checks"]}
-        self.assertIn("generated_artifact_command", families)
-        self.assertIn("markdown_links", families)
 
     def test_residual_is_explicit(self):
         # Every residual entry carries a reason and a suggested review path.

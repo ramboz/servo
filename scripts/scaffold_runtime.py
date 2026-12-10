@@ -7,8 +7,8 @@ target repo with servo-prefixed skill/agent names so the project carries the
 exact runtime surface it needs without depending on a globally installed
 plugin checkout.
 
-This helper is deliberately separate from `skills/scaffold-init/scaffold.py`,
-whose bare-positional `scaffold.py <target>` form is the spec-001 oracle-install
+This helper is deliberately separate from `skills/init/init.py`,
+whose bare-positional `init.py <target>` form is the spec-001 oracle-install
 contract and must not change. The install contract
 (`.claude-plugin/install-contract.json`) is the single source of truth for
 *what* to vendor; this script only decides *where*.

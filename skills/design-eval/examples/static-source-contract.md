@@ -51,7 +51,7 @@ source roles to relative CSS selectors. Bindings must not test the expected
 text/style as a condition of acquiring the observation.
 
 ```bash
-python3 "$SERVO_ROOT/skills/scaffold-init/scaffold.py" "$TARGET"
+python3 "$SERVO_ROOT/skills/init/init.py" "$TARGET"
 "$PY" -I -B "$SERVO_ROOT/skills/design-eval/static_contract.py" prepare \
   --target "$TARGET" --package "$APPROVED_SOURCE" --producer-root "$PRODUCER" \
   --bindings "$BINDINGS" --browser-root "$PLAYWRIGHT_BROWSERS_PATH"

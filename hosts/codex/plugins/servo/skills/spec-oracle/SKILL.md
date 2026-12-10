@@ -9,7 +9,7 @@ description: >-
 
 Compile a spec/slice into a **spec-specific evidence oracle**: acceptance-criteria
 mapping, deterministic checks, negative controls, an installable oracle component,
-and an evidence ledger — so `/servo:agent-loop` can optimize against the spec
+and an evidence ledger — so `/servo:ready` can optimize against the spec
 without pretending one generic LLM judge understands every product promise.
 
 The helpers live at `${PLUGIN_ROOT}/skills/spec-oracle/`:
@@ -24,8 +24,8 @@ The helpers live at `${PLUGIN_ROOT}/skills/spec-oracle/`:
 ## When to use this skill
 
 Use when the user wants to **turn a spec into a trustworthy scoring target**.
-Scaffolding the baseline oracle is `/servo:scaffold-init`; *running* any oracle is
-`/servo:quality-gate`; *iterating* against it is `/servo:agent-loop`. This skill
+Scaffolding the baseline oracle is `/servo:init`; *running* any oracle is
+`/servo:quality-gate`; *iterating* against it is `/servo:ready`. This skill
 is the compiler in between: spec → reviewable plan → installed, frozen overlay.
 
 ## Q&A before planning
@@ -89,7 +89,7 @@ read-fallback — no explicit migration step is required.
 deliberate, separate step (`oracle_overlay.py approve`) that requires an explicit
 user instruction or a reviewed approval artifact. Until approved, the installed
 component runs with `--enforce-freeze` and **refuses to score** (`rc=2`,
-`spec_oracle_unapproved`), so `/servo:agent-loop` cannot consume a draft overlay.
+`spec_oracle_unapproved`), so `/servo:ready` cannot consume a draft overlay.
 Approval is also where falsifiability is proven: a check whose negative control
 does not fail blocks approval. Generating or installing a plan is safe and
 reversible; approving it is the trust boundary — treat it like one.
@@ -98,73 +98,24 @@ reversible; approving it is the trust boundary — treat it like one.
 
 Each AC is classified into one family (or surfaced as residual judgment):
 
-`command` · `file_presence` · `text_invariant` · `json_contract` ·
-`archive_inventory` · `markdown_links` · `generated_artifact_command` ·
-`runtime_reference_scan` · `residual_judgment` (explicitly not deterministic in
-v1 — carries a reason + suggested review).
+`command` · `file_presence` · `text_invariant` · `generated_artifact_command` ·
+`residual_judgment` (explicitly not deterministic — carries a reason + suggested
+review). JSON, archive, Markdown-link and reference-scan checks are written as
+`command` checks.
 
-## Shared AC grammar (canonical — slice 019-03)
+## Shared AC grammar
 
-`oracle_plan.py`'s `extract_acs` + `_classify_family` is the **one** AC-parsing
-and classification pipeline in servo — `/servo:edd-suitability`'s
-`suitability.py` subprocess-delegates to `oracle_plan.py classify` rather than
-parsing ACs itself (see `skills/edd-suitability/SKILL.md`, which points back
-here). Documenting the grammar once, here, keeps both skills' authors and
-consumers aligned on exactly what parses and how it classifies.
-
-**Header shape.** A section opens on an `## Acceptance Criteria` heading (any
-`#` depth) or a bold pseudo-heading label (`**Acceptance Criteria:**`), and
-closes on the next real heading or bold pseudo-heading label — *except* a bold
-label appearing **before** any numbered item has been collected is tolerated
-as interstitial prose (a rationale note between the header and the list), not
-a section terminator (Bug 003). Only `1.`/`2.`/… numbered items inside an open
-section are extracted; a present-but-empty section (header found, zero items
-parsed) warns on stderr rather than silently returning 0 ACs.
-
-**Negative-behavior keyword families (slice 019-03).** Beyond the
-affirmative/structural families above, these anchored phrasings classify as
-`command`-checkable instead of falling through to `residual_judgment`:
-
-| Phrasing | Example |
-|---|---|
-| "X fails when/if Y" | "The lint check fails when a disallowed import is introduced." |
-| "X is excluded [from Y]" | "The dev-only fixture is excluded from the release build." |
-| "X does NOT run/compile/pass/build" | "The deprecated migration does not run in CI anymore." |
-| "X is never Y" / "X never happens" | "The staging flag is never enabled in a production build." |
-
-These are deliberately **narrow and anchored** — a bare "not" or "never"
-anywhere in a statement does *not* trigger the family; only the specific verb
-phrasings above do, so a genuinely `residual_judgment`-appropriate AC (taste,
-positioning) is not swept in as falsely deterministic.
-
-**Residual-judgment catch-all.** Anything matching no deterministic family, or
-carrying taste/positioning language ("tone", "appropriate", "reads well",
-"polished", …), is forced to `residual_judgment` with a `reason` and a
-`suggested_review` path — surfaced, never silently auto-passed.
+`oracle_plan.py`'s `extract_acs` + `_classify_family` is the one AC-parsing and
+classification pipeline in servo; other skills reuse it rather than parsing ACs.
 
 ## Worked examples
 
-Two committed dogfood fixtures under `examples/`, shaped like jig's
-`046-scaffold-artifact-fidelity` and `047-install-contract-verification`. Running
-`oracle_plan.py classify` against them:
+Two committed fixtures under `examples/` show typical AC shapes; classify them with
+`classify_only` from `oracle_plan.py`.
 
-**`examples/046-scaffold-fidelity.md` — scaffold/doc fidelity** (3 deterministic, 1 residual):
-
-| AC | Statement (abridged) | Family |
-|---|---|---|
-| AC-046-01-1 | stocktake command works from the scaffold target (tempdir) | `generated_artifact_command` |
-| AC-046-01-2 | local Markdown links in generated docs resolve | `markdown_links` |
-| AC-046-01-3 | onboarding prose reads well / appropriately worded | `residual_judgment` (taste) |
-| AC-046-01-4 | generated manifest contains the version string | `text_invariant` |
-
-**`examples/047-install-contract.md` — install-contract validator** (4 deterministic, 0 residual):
-
-| AC | Statement (abridged) | Family |
-|---|---|---|
-| AC-047-01-1 | `install-contract.json` is valid JSON with required key `schema_version` | `json_contract` |
-| AC-047-01-2 | release zip contains required entries, excludes dev-only files | `archive_inventory` |
-| AC-047-01-3 | verifier script present + executable bit set | `file_presence` |
-| AC-047-01-4 | verifier command runs and exits 0 | `command` |
+- `046-scaffold-fidelity.md`: scaffold target command (`generated_artifact_command`),
+  version string (`text_invariant`), taste AC (`residual_judgment`).
+- `047-install-contract.md`: file presence and verifier `command` checks.
 
 Validator / doc / install-contract specs land mostly in deterministic families —
 exactly the spec shapes servo dogfoods first. Product-taste ACs ("reads well")

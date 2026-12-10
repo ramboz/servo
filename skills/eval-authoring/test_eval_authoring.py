@@ -18,7 +18,7 @@ validation) is pure/offline too — no judge call is exercised by scaffolding
 or validating a dataset.
 
 Test idiom mirrors `skills/spec-oracle/test_oracle_plan.py` /
-`skills/edd-suitability/test_suitability.py`:
+the retired suitability tests:
   - `unittest.TestCase` classes (collected by pytest),
   - `REPO_ROOT = Path(__file__).resolve().parents[2]`,
   - fixtures written into a `tempfile.TemporaryDirectory()`,
@@ -121,7 +121,7 @@ def _run_cli(args: list, *, mock_bindir=None, extra_env=None) -> subprocess.Comp
     """Run `eval_authoring.py` as a subprocess.
 
     `mock_bindir` (008-05): prepended to a minimal system PATH so a mock
-    `claude` shadows any real one (mirrors `skills/agent-loop/test_loop.py`'s
+    `claude` shadows any real one (mirrors the retired loop tests
     `_run_loop` PATH-injection idiom exactly). `extra_env` layers additional
     env vars on top (e.g. an isolated `HOME` for the jig-presence probe).
     Neither argument is passed by any of the pre-008-05 tests in this file,
@@ -141,7 +141,7 @@ def _run_cli(args: list, *, mock_bindir=None, extra_env=None) -> subprocess.Comp
 
 
 # ---------------------------------------------------------------------------
-# 008-05 mock-claude harness (mirrors `skills/agent-loop/test_loop.py`'s
+# 008-05 mock-claude harness (mirrors the retired loop tests
 # `_make_mock_claude` / `_mock_claude_constant` idiom): a bash script written
 # into a per-test `bin/` dir, PATH-injected via `_run_cli(mock_bindir=...)`,
 # so `from-goal`'s two `claude -p` calls (expansion, then review) are served

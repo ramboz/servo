@@ -24,7 +24,7 @@ Goal or criteria → reviewed evaluation → `oracle.sh` → guarded execution �
 - Decide whether work is suitable for unattended evaluation.
 - Compile project signals and acceptance criteria into an executable oracle.
 - Author frozen deterministic and model-judged evaluation components.
-- Run quality gates or guarded implementation loops.
+- Run quality gates, or launch a capped unattended run with `/servo:ready`.
 - Schedule read-only discovery and oracle-gated follow-up work.
 
 ## Principles Servo encodes
@@ -38,7 +38,7 @@ Goal or criteria → reviewed evaluation → `oracle.sh` → guarded execution �
 - **Guardrails are executable.** Missing prerequisites, budget exhaustion, and
   inconclusive evidence produce explicit outcomes instead of optimistic passes.
 - **Runtimes are interchangeable.** Humans, CI, Claude Code, Codex, GitHub
-  Copilot CLI, or Servo’s optional loop can consume the same evaluation.
+  Copilot CLI, or Servo’s Stop hook can consume the same evaluation.
 
 See the [product vision](https://github.com/ramboz/servo/blob/main/docs/product-vision.md)
 for the full product framing and
@@ -112,7 +112,7 @@ After installing, open the target project in a fresh session and say:
 
 > Set up Servo for this project
 
-That invokes `/servo:scaffold-init`, which inspects the project and creates a
+That invokes `/servo:init`, which inspects the project and creates a
 reviewable `oracle.sh`, `.servo/install.json`, and refinement notes.
 
 ## Native Copilot evaluation
@@ -127,7 +127,7 @@ API/Claude configurations are not migrated automatically.
 Generic native evals grade real, component-relative output files supplied by the
 producer; file-v1 is constraint-free, not a system command runner. Native judges
 have unknown USD cost: standalone attended scoring works, but registered
-unpriced components refuse USD-bounded loops/heartbeats. See the
+unpriced components refuse USD-bounded unattended runs. See the
 [current decisions](https://github.com/ramboz/servo/blob/main/docs/decisions/README.md).
 
 ## Required evidence beside quality (explicit opt-in)
@@ -150,7 +150,7 @@ application completion. The actual clean six-helper producer closure is
 byte-pinned against its reviewed source cut. Changed helper bytes refuse and
 require a new approval epoch; approvals are never silently migrated.
 
-Supported loop/checkpoint, hook-advice and heartbeat/report paths retain the
+Supported Stop-hook and report paths retain the
 native overall payload and exact artifact hashes. Pure readers never recapture
 or rescore. Repair implementation after FAIL, acquisition/bindings after
 UNKNOWN, and obtain new reviewed approvals for policy changes. Customized

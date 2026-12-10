@@ -164,14 +164,7 @@ def _run_cli(*args) -> subprocess.CompletedProcess:
 
 
 def _classify_via_cli(spec_path: Path) -> dict:
-    """Drive the dry `classify` subcommand and parse its JSON stdout."""
-    result = subprocess.run(
-        [sys.executable, str(ORACLE_PLAN), "classify", str(spec_path)],
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, f"classify failed: {result.stderr}"
-    return json.loads(result.stdout)
+    return op.classify_only(spec_path, None)
 
 
 def _families(checks: list) -> dict:
@@ -257,11 +250,7 @@ class FamilyClassificationTests(unittest.TestCase):
         "command",
         "file_presence",
         "text_invariant",
-        "json_contract",
-        "archive_inventory",
-        "markdown_links",
         "generated_artifact_command",
-        "runtime_reference_scan",
         "residual_judgment",
     }
 
@@ -290,23 +279,8 @@ class FamilyClassificationTests(unittest.TestCase):
               "source_line": 1}
         self.assertEqual(op.classify_one(ac)["family"], "text_invariant")
 
-    def test_json_contract_family(self):
-        ac = {"id": "x",
-              "statement": "The manifest is valid JSON with required key servo_version.",
-              "source_line": 1}
-        self.assertEqual(op.classify_one(ac)["family"], "json_contract")
 
-    def test_archive_inventory_family(self):
-        ac = {"id": "x",
-              "statement": "The release zip contains the required entries.",
-              "source_line": 1}
-        self.assertEqual(op.classify_one(ac)["family"], "archive_inventory")
 
-    def test_markdown_links_family(self):
-        ac = {"id": "x",
-              "statement": "Local Markdown links in the generated docs resolve.",
-              "source_line": 1}
-        self.assertEqual(op.classify_one(ac)["family"], "markdown_links")
 
     def test_generated_artifact_command_family(self):
         ac = {"id": "x",
@@ -315,12 +289,6 @@ class FamilyClassificationTests(unittest.TestCase):
         self.assertEqual(
             op.classify_one(ac)["family"], "generated_artifact_command")
 
-    def test_runtime_reference_scan_family(self):
-        ac = {"id": "x",
-              "statement": "No live runtime references to the removed module remain.",
-              "source_line": 1}
-        self.assertEqual(
-            op.classify_one(ac)["family"], "runtime_reference_scan")
 
     def test_command_family(self):
         ac = {"id": "x", "statement": "The test suite passes.",
@@ -422,12 +390,7 @@ class PlanOutputTests(unittest.TestCase):
             root = Path(d)
             _write_spec(root / "docs" / "specs", "300-rel", SLICE_SPEC)
             rel = os.path.join("docs", "specs", "300-rel", "spec.md")
-            result = subprocess.run(
-                [sys.executable, str(ORACLE_PLAN), "classify", rel],
-                capture_output=True, text=True, cwd=str(root),
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            payload = json.loads(result.stdout)
+            payload = op.classify_only(root / rel, None, source_spec_path=rel)
             self.assertEqual(payload["source_spec_path"], rel)
             self.assertFalse(os.path.isabs(payload["source_spec_path"]))
 
@@ -577,38 +540,9 @@ class NoTargetMutationTests(unittest.TestCase):
 class DogfoodClassificationTests(unittest.TestCase):
     """AC6 — obvious ACs land in deterministic families, not residual."""
 
-    def test_039_shaped(self):
-        fams = _families(op.classify_acs(op.extract_acs(SPEC_039)))
-        self.assertEqual(fams["AC-039-01-1"], "file_presence")      # removed/absent
-        self.assertEqual(fams["AC-039-01-2"], "text_invariant")     # .gitignore entry
-        self.assertEqual(fams["AC-039-01-3"], "runtime_reference_scan")
-        # The deliberately-judgment AC stays residual.
-        self.assertEqual(fams["AC-039-01-4"], "residual_judgment")
 
-    def test_046_shaped(self):
-        fams = _families(op.classify_acs(op.extract_acs(SPEC_046)))
-        self.assertEqual(
-            fams["AC-046-01-1"], "generated_artifact_command")       # scaffold target
-        self.assertEqual(fams["AC-046-01-2"], "markdown_links")      # links resolve
-        self.assertEqual(fams["AC-046-01-3"], "text_invariant")      # version string
 
-    def test_047_shaped(self):
-        fams = _families(op.classify_acs(op.extract_acs(SPEC_047)))
-        self.assertEqual(fams["AC-047-01-1"], "json_contract")       # valid JSON + key
-        self.assertEqual(fams["AC-047-01-2"], "file_presence")       # present + executable
-        self.assertEqual(fams["AC-047-01-3"], "command")             # verifier exits 0
 
-    def test_dogfood_specs_are_mostly_deterministic(self):
-        # Across the three jig-shaped specs, only the single explicit-taste
-        # AC (039 #4) should be residual judgment.
-        residual = 0
-        total = 0
-        for body in (SPEC_039, SPEC_046, SPEC_047):
-            for c in op.classify_acs(op.extract_acs(body)):
-                total += 1
-                if c["family"] == "residual_judgment":
-                    residual += 1
-        self.assertEqual(residual, 1, f"{residual}/{total} residual; expected 1")
 
     def test_classify_subcommand_writes_nothing(self):
         # The dry `classify` path must not create a target dir.
@@ -639,10 +573,6 @@ class MultilineRegressionTests(unittest.TestCase):
     collapse into residual_judgment. Before the multi-line fix, extract_acs
     captured only the first physical line of each AC."""
 
-    def test_keyword_only_on_continuation_line_still_classifies(self):
-        fams = _families(op.classify_acs(op.extract_acs(MULTILINE_SPEC)))
-        # AC1's deterministic signal ("valid JSON") is on its third line.
-        self.assertEqual(fams["AC-200-01-1"], "json_contract")
 
     def test_real_spec_006_yields_deterministic_checks(self):
         # Dogfood smoke against this repo's own (multi-line) 006-01 slice file.

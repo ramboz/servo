@@ -59,7 +59,7 @@ class ReleaseZipTests(unittest.TestCase):
             names = set(zf.namelist())
         self.assertIn(".plugin/plugin.json", names)
         self.assertIn(".github/skills/spec-oracle/SKILL.md", names)
-        self.assertIn(".github/agents/runner.agent.md", names)
+        self.assertIn(".github/skills/ready/SKILL.md", names)
         self.assertFalse(any(name.startswith("hosts/") for name in names))
         self.assertFalse(
             any(

@@ -43,7 +43,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 OVERLAY_PY = REPO_ROOT / "skills" / "spec-oracle" / "oracle_overlay.py"
 CHECKS_PY = REPO_ROOT / "skills" / "spec-oracle" / "checks.py"
 GATE_PY = REPO_ROOT / "skills" / "quality-gate" / "gate.py"
-SCAFFOLD_PY = REPO_ROOT / "skills" / "scaffold-init" / "scaffold.py"
+SCAFFOLD_PY = REPO_ROOT / "skills" / "init" / "init.py"
 
 
 def _load(name: str, path: Path):
@@ -390,7 +390,7 @@ class VendorCopyOptInTests(unittest.TestCase):
 
 def _seed_placeholder(oracle: Path) -> None:
     """Inject a controllable `placeholder` baseline component (mirrors
-    test_scaffold.py) so install can be shown not to disturb it."""
+    test_init.py) so install can be shown not to disturb it."""
     text = oracle.read_text()
     text, n = re.subn(r"COMPONENTS=\(\s*\n",
                       'COMPONENTS=(\n  "placeholder:1.0"\n', text, count=1)
@@ -794,7 +794,7 @@ class SingleToMultiComponentUpgradeTests(unittest.TestCase):
         self.spec_dir = self.target / "docs" / "specs" / "099-demo"
         self.spec_dir.mkdir(parents=True)
         scaffold.install(self.target, force=True)
-        # Seed a single real component (mirrors test_scaffold.py's
+        # Seed a single real component (mirrors test_init.py's
         # placeholder-seeding convention) so the target starts with exactly
         # one COMPONENTS entry before the overlay adds a second.
         oracle = self.target / "oracle.sh"

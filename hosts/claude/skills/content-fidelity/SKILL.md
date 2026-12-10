@@ -9,7 +9,7 @@ description: >-
   test (file read or generator command), judges fidelity with a pinned
   text-capable model (n-sampled, lower-bound), freezes the definition, and
   installs a `score_content_fidelity` component into the project's
-  `oracle.sh`. Do not use for deterministic checks (use scaffold-init /
+  `oracle.sh`. Do not use for deterministic checks (use init /
   spec-oracle), for visual/UI fidelity (use design-eval), or for the
   per-iteration judge agent.
 ---
@@ -21,7 +21,7 @@ description: >-
 score wobbles run-to-run. This skill turns that into a **frozen eval
 component** (servo ADR-0005 / ADR-0024): a project-authored
 `score_content_fidelity` that drops into the existing `oracle.sh` + 0/1/2
-contract unchanged, so the agent-loop can iterate generated text toward its
+contract unchanged, so the unattended run can iterate generated text toward its
 target and the quality-gate can attest the result.
 
 **Ownership.** servo owns the *mechanism* (gather + judge + freeze + the
@@ -34,7 +34,7 @@ rubric/dataset/model refuses as stale.
 ## Prerequisites
 
 - A servo-scaffolded target (`oracle.sh` + `.servo/install.json` present — run
-  `/servo:scaffold-init` first).
+  `/servo:init` first).
 - A **text-capable** judge model id (no vision/multimodal requirement —
   unlike design-eval, this skill never sends image content).
 - A judge transport for live scoring (the freeze + install steps need
@@ -84,7 +84,7 @@ rubric/dataset/model refuses as stale.
    COMPONENTS + `.servo/install.json`, and copies the runtime into the
    target.
 
-5. **Run** — `/servo:quality-gate` (or `/servo:agent-loop`) now includes the
+5. **Run** — `/servo:quality-gate` (or `/servo:ready`) now includes the
    fidelity component in the weighted composite. The component, per run:
    validates the freeze → gathers the generated text once per case → judges
    it against the reference `n`× under the rubric → reports a conservative
@@ -93,7 +93,7 @@ rubric/dataset/model refuses as stale.
    `ledger.jsonl`.
 
    **Pair with the loop's plateau noise floor**: pass
-   `/servo:agent-loop --plateau-noise-floor <δ>` (ADR-0005 clause 4) so the
+   `/servo:ready --plateau-noise-floor <δ>` (ADR-0005 clause 4) so the
    wobbling eval cannot fake progress or fake a plateau.
 
 ## Files (in `<target>/.servo/content-fidelity/`)
@@ -124,7 +124,7 @@ ADR-0005 clause 4's plateau noise floor `δ` was never sized to absorb — `δ`
 is calibrated to *judge* stderr, not *generator* output drift. The
 noise-floor mechanism itself is not broken; it works correctly on whatever
 delta it is given. The gap is that a `command` case can hand it a delta
-outside what it was sized for, and `loop.py` may then read generator drift
+outside what it was sized for, and `the Stop hook` may then read generator drift
 as false progress or a false plateau, with **zero servo-side mitigation for
 that input class** today.
 

@@ -6,9 +6,9 @@ description: >-
   frozen n/δ/threshold/judge parameters, ADR-0024 freeze/install, and advisory
   judge audit. Use to author an eval, turn a goal into acceptance criteria,
   shape a rubric or reference set, freeze/install an eval, or audit judge
-  trust. Do NOT use to run evals (`quality-gate`/`agent-loop`), classify
+  trust. Do NOT use to run evals (`quality-gate`/`unattended run`), classify
   deterministic checks (`spec-oracle`), decide EDD suitability
-  (`edd-suitability`), or build design/content fidelity evals (use the
+  (`ready`), or build design/content fidelity evals (use the
   `design-eval` / `content-fidelity` presets). This is the generic surface for
   other text-judged criteria.
 ---
@@ -42,7 +42,7 @@ installs the resulting component into `oracle.sh` exactly as the two presets
 self-install — `/servo:spec-oracle` has no "eval-family compile step" that does
 this for you (an earlier spec draft implied one; it doesn't exist). Running the
 installed component is `gate.py`'s job, via `/servo:quality-gate` or
-`/servo:agent-loop`.
+`/servo:ready`.
 
 ## Prerequisites
 
@@ -81,7 +81,7 @@ GOAL (free text, opt-in)                                   human-only ACs
   → params + emit (freeze)                                    │
   → eval definition (human-approved, config.json)              │
   → emit --target  (install: splice score_<name> into oracle.sh)
-  → [/servo:quality-gate | /servo:agent-loop runs it]
+  → [/servo:quality-gate | /servo:ready runs it]
   → audit  (advisory judge-trust: auto vs confirmed-only)
 ```
 
@@ -165,7 +165,7 @@ python3 ".../eval_authoring.py" uninstall <plan> --ac <AC-id> --target <dir>
 
 # 6. Run it — not this skill's job:
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/quality-gate/gate.py" <target> --json
-#    or `/servo:agent-loop`.
+#    or `/servo:ready`.
 
 # 7. (Advisory, any time after at least one scoring run) Light judge-trust
 #    audit: samples a mixed pass/fail set for human spot-checking, computes
@@ -196,13 +196,13 @@ plugin/target state.
 ## Do NOT fire on
 
 - "run this eval" / "score this code" / "what's the oracle composite?" —
-  that's `/servo:quality-gate` (or `/servo:agent-loop`). This skill authors,
+  that's `/servo:quality-gate` (or `/servo:ready`). This skill authors,
   freezes, and installs `score_<name>`; it never runs it.
 - "classify this spec's ACs" / "map ACs to check families" / "generate a spec
   oracle" — that's `/servo:spec-oracle` (006), the deterministic classifier
   this skill's `triage` *consumes* (its `residual_judgment` bucket) but never
   re-implements.
-- "is this spec suitable for EDD?" — that's `/servo:edd-suitability` (015),
+- "is this spec suitable for EDD?" — that's `/servo:ready` (015),
   which issues the full `suitable | needs_evidence | unsuitable` verdict.
   `criteria-split` here only forwards 015's evaluable-vs-human-residual
   *classification* half over a freshly-expanded goal, deliberately not a full
@@ -211,7 +211,7 @@ plugin/target state.
   are the two bespoke presets (`design-eval` / `content-fidelity`); each
   already ships its own modality-specific capture + tuned judge. This skill
   is the generic surface for text-judged ACs outside those two shapes.
-- "scaffold the oracle" / "install servo" — that's `/servo:scaffold-init`,
+- "scaffold the oracle" / "install servo" — that's `/servo:init`,
   which produces the baseline `oracle.sh` an emitted component splices into.
 
 ## Human is the sole gate
@@ -314,7 +314,7 @@ lower-bound scoring and approval policy remain unchanged.
 
 Native judged components have **unknown USD spend**, recorded as `cost_usd:
 null`, never zero. Installation records their component names in
-`.servo/install.json`'s `unpriced_components` list. An outer loop/heartbeat
+`.servo/install.json`'s `unpriced_components` list. An outer loop/scheduled
 promising a USD ceiling must refuse incompatible unpriced oracle work before
 running it. Standalone attended scoring remains available; the marker is removed
 when a component is uninstalled or deliberately reinstalled as non-native.

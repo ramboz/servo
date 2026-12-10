@@ -921,7 +921,7 @@ def score(base_dir: Path) -> float:
         # (oracle.sh reads its stdout float). A `subagent` transport is advisory-only
         # and its model cannot be verified, so it must NEVER produce a gating score —
         # refuse here, regardless of whether a session is present. The discriminator
-        # is the entrypoint, not attendance: even the attended /servo:agent-loop gate
+        # is the entrypoint, not attendance: even the attended /servo:ready gate
         # calls score() and so gets env_error, never a subagent number. The advisory
         # read is reached ONLY via `advisory_read()` (design_eval.py advisory).
         if transport == "subagent":

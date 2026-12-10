@@ -96,7 +96,7 @@ class CopilotInstalledRuntimeTests(unittest.TestCase):
 
     def _scaffold(self, *, env=None, script=None):
         return self._run(
-            script or self.runtime / "skills/scaffold-init/scaffold.py",
+            script or self.runtime / "skills/init/init.py",
             self.target,
             env=env,
         )
@@ -141,7 +141,7 @@ class CopilotInstalledRuntimeTests(unittest.TestCase):
         os.utime(newest, (200, 200))
         self._install("foreign", "servo", "99.0.0", name="not-servo")
         broken = self._install("broken", "servo", "100.0.0")
-        (broken / ".github/skills/agent-loop/loop.py").unlink()
+        (broken / ".github/skills/quality-gate/gate.py").unlink()
         malformed = self._install("malformed", "servo", "101.0.0")
         (malformed / ".plugin/plugin.json").write_text("[]")
         result = self._locator()
@@ -211,7 +211,7 @@ class CopilotInstalledRuntimeTests(unittest.TestCase):
         marker = self._marker()
         self.assertEqual(marker["schema_version"], 1)
         self.assertEqual(marker["plugin_name"], "servo")
-        self.assertEqual(marker["source_kind"], "scaffold-init")
+        self.assertEqual(marker["source_kind"], "init")
         self.assertEqual(marker["source_path"], str(self.runtime))
         self.assertEqual(marker["source_version"], "7.12.3")
         self.assertRegex(marker["updated_at"], r"^\d{4}-\d{2}-\d{2}T.*Z$")
@@ -248,7 +248,7 @@ class CopilotInstalledRuntimeTests(unittest.TestCase):
         shutil.copytree(self.runtime, owned)
         env = dict(self.env, CLAUDE_PLUGIN_ROOT=str(self.hosts / "claude"))
         result = self._scaffold(
-            script=owned / "skills/scaffold-init/scaffold.py", env=env,
+            script=owned / "skills/init/init.py", env=env,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         marker = Path(self.env["XDG_STATE_HOME"]) / "servo/available.json"
@@ -262,7 +262,7 @@ class CopilotInstalledRuntimeTests(unittest.TestCase):
             with self.subTest(host=host):
                 env = dict(self.env, XDG_STATE_HOME=str(self.tmp / host))
                 result = self._scaffold(
-                    script=package / "skills/scaffold-init/scaffold.py", env=env,
+                    script=package / "skills/init/init.py", env=env,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 (self.target / "oracle.sh").unlink()
@@ -339,7 +339,7 @@ class CopilotInstalledRuntimeTests(unittest.TestCase):
     # AC5: no mandatory Jig, Claude or pre-rendered consumer tree.
     def test_packaged_helpers_work_without_claude_or_jig(self):
         audit = self._run(
-            self.runtime / "skills/scaffold-init/scaffold.py", "detect", self.target,
+            self.runtime / "skills/init/init.py", "detect", self.target,
         )
         self.assertEqual(audit.returncode, 0, audit.stderr)
         self.assertEqual(json.loads(audit.stdout)["detector"], "built-in")
