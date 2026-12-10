@@ -25,7 +25,7 @@ Two commands, both in `ready.py`.
 
 ```
 python3 skills/ready/ready.py check --target T --goal G --prompt "<objective>" \
-  [--budget-usd B | --credits C] [--mutation-perimeter F]
+  [--budget-usd B | --credits C] [--mutation-perimeter F] [--host H]
 ```
 
 Writes `.servo/ready/G.json` with `approval_status: proposed`. Exit `0` ready,
@@ -33,8 +33,11 @@ Writes `.servo/ready/G.json` with `approval_status: proposed`. Exit `0` ready,
 
 Deterministic checks: executable `oracle.sh`, at least one approved
 component, a finite cap, a clean git tree (tracked files), a valid mutation
-perimeter. Judged check: one fresh `claude -p` call scores precision, scope,
-stop conditions, safety surface and contradiction. A missing, failed or
+perimeter. Judged check: one fresh `claude -p` call (no tools, run from a temp
+dir outside the target) scores precision, scope, stop conditions, safety surface and
+contradiction. The judge is given the deterministic context (approved components as
+the stop condition, cap, perimeter, `--host`) and judges the objective given it, so a
+short goal whose stop condition is the oracle is not penalized. A missing, failed or
 malformed judge reply is a concern, never `ready` (ADR-0029). Tests override the
 binary with `SERVO_READY_CLAUDE_BIN`.
 
