@@ -236,6 +236,23 @@ consumer.
 | Skill tests (~49.4K) | regression protection for every kept outcome | **Remove with their modules; keep and port the rest** | Delete tests for removed modules. Port the tests that pin O1-O9: the exit contract, refusals, freeze hash, required veto, and design-eval anti-gaming. Target ≤15K test lines, hard stop 20K (**assumption**). | — | repo (`test_loop.py` alone is 12,881) | medium: porting must keep the anti-gaming regressions |
 | Slice process (5-8 critique rounds per slice, ~380 review files, 1,790-line `refinement-todo.md`) | design quality | **Reduce** | One frame review plus the CI required check per slice, matching jig v3. Archive the review files and `refinement-todo.md` rather than keep them as living process. | Native `/review`, `/rubber-duck`, `codex review` | repo (`docs/specs/README.md`) | low: the history stays in git |
 
+**Map amendments from the v1-poc build (2026-12-09).** W2's audit found that
+the judge combine also removes the following. None of them is anti-gaming
+protection, and each now fails closed (an unknown transport or provider is an
+env error). They are recorded here so the removals are decisions, not drift:
+
+| Removed in `judge` | Why it is acceptable | What still guards it |
+|---|---|---|
+| Android/iOS/adb/xcrun capture, manual capture and pngcrop | Capture modes, not scoring integrity | Unknown capture mode is an env error |
+| Subagent judge transport | The oracle entrypoint already refused it; advisory-only use | A frozen legacy `transport: "subagent"` config exits 2 |
+| eval-authoring constraint DSL | The live path never extracted actual values, so it only ran on fake actuals | — |
+| eval-authoring triage ordering, params and audit machinery | Authoring convenience; the human-curation gate itself is kept | Freeze refuses residual or taste cases and self-approval |
+
+Two limits are new: one judged eval per target (documented in the judge
+SKILL.md), and judge product code is 3,724 lines, over the ≤3,000 target here,
+because the static CSS contract producer (ADR-0046) is kept whole. Repo product
+code is 8,994 lines, inside the 14K hard stop.
+
 **Rough kernel size after the change (assumption):** about 10K product lines,
 down from ~34K, with a **hard stop at 14K**. The remainder is mostly judged-eval
 code that no host replaces. That is still much larger than jig v3's ~1.2K, and
