@@ -1,6 +1,7 @@
 # servo v1 field trial: run it next to main
 
-v1 installs as **`servo-v1`** (version `1.0.0-poc.1`), pinned to the `v1-poc`
+v1 is in **beta**. It installs as **`servo-v1`** (version `1.0.0-beta.1`, tag
+`v1.0.0-beta.1`), pinned to the `v1-poc`
 branch. The main plugin stays `servo`. Different plugin, marketplace, skill and
 state-directory names mean neither shadows the other: skills are `/servo-v1:init`
 vs `/servo:init`, and the availability marker lives in `~/.local/state/servo-v1/`.
@@ -25,24 +26,28 @@ Remove: `/plugin uninstall servo-v1@servo-v1` then
 
 ### GitHub Copilot CLI
 
-Copilot has no documented way to pin a marketplace ref, so use a clone of the branch:
+Copilot has no documented way to pin a marketplace ref, so use a clone pinned to
+the beta tag:
 
 ```bash
-git clone -b v1-poc https://github.com/ramboz/servo.git ~/servo-v1
+git clone -b v1.0.0-beta.1 https://github.com/ramboz/servo.git ~/servo-v1
 copilot plugin marketplace add ~/servo-v1
 copilot plugin install servo-v1@servo-v1
 ```
 
 Remove: `copilot plugin uninstall servo-v1` then
-`copilot plugin marketplace remove servo-v1`. Update with `git -C ~/servo-v1 pull`.
+`copilot plugin marketplace remove servo-v1`. To move to a later beta, run
+`git -C ~/servo-v1 fetch --tags && git -C ~/servo-v1 checkout <tag>`, then
+`copilot plugin update servo-v1@servo-v1`.
 
 ### Loading status (what was actually tried)
 
 | Host | Status | Check |
 |---|---|---|
 | Claude Code 2.1.339 | **probed** | `claude plugin validate hosts/claude` passes; `claude --plugin-dir hosts/claude plugin list` shows `servo-v1@inline` loaded beside the installed `servo@ai-pegboard`; `plugin details servo-v1` lists the 5 skills. |
-| Copilot CLI 1.0.125 | **probed** | `copilot --plugin-dir hosts/copilot plugin list` shows `servo-v1 (v1.0.0-poc.1)` under External Plugins beside installed `servo@ai-pegboard`. |
-| Marketplace install (both hosts) | **doc-only** | Not run: it changes global plugin settings. |
+| Copilot CLI 1.0.125 | **probed** | `copilot --plugin-dir hosts/copilot plugin list` showed `servo-v1 (v1.0.0-poc.1)` under External Plugins beside installed `servo@ai-pegboard`. |
+| Marketplace install, Claude | **doc-only** | Not run. |
+| Marketplace install, Copilot | **probed** | 1.0.0-beta.1 installed from a local clone at the tag (owner-approved); `copilot plugin list` shows it beside `servo@ai-pegboard`. |
 | Copilot ref pinning | **doc-only** | Handled by cloning the branch. |
 | Codex | **not covered** | Manifests are renamed (`servo-v1`) but not probed. |
 
