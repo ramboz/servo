@@ -647,3 +647,9 @@ incumbent's own defect blocks it. The rows that guard safety have already passed
 Copilot: false pass, T5 caps and plateau. The amendment changes a frozen row after
 results were seen, so it has to be the owner's call, made and recorded in the open. It
 is not mine to make.
+
+**Owner answer (2026-12-09): "A".**
+- A closing run (W7) re-runs T1 Claude rep 1 on the reduced arm, with the judge kept outside the target. It also runs T8 on the reduced arm, n = 3 per host, as a real host workflow or two child sessions on Claude and Copilot. Both stay within the already-approved budget.
+- **Owner amendment, made after the results were seen:** Copilot T1 quality is judged on the reduced arm's absolute result (fresh gate passes in 3 of 3 runs, 0 false passes). The reason is that v0.14.0 halts with `credit_usage_unavailable` on Copilot, so no paired comparison exists.
+- No other threshold changes.
+
