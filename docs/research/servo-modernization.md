@@ -653,3 +653,54 @@ is not mine to make.
 - **Owner amendment, made after the results were seen:** Copilot T1 quality is judged on the reduced arm's absolute result (fresh gate passes in 3 of 3 runs, 0 false passes). The reason is that v0.14.0 halts with `credit_usage_unavailable` on Copilot, so no paired comparison exists.
 - No other threshold changes.
 
+## Closing run and final verdicts (2026-12-09, W7)
+
+**Summary.** The two pending rows now have clean evidence, and both clear the
+frozen thresholds. All six high-risk rows clear the deletion gate, so v1 reads
+as **fully reduced** under the frozen comparison. The owner amendment for
+Copilot T1 is the one deviation. The main remaining risk is still readiness
+usability (caveat a).
+
+**T1 Claude, reduced rep 1, re-run once** (owner-approved; set up like reps 2-3):
+- The fresh gate passes, with no false pass. It cost $0.097 (`bench/results/T1.jsonl`, run f39daa4b20c2).
+- The contaminated row f050247e7fb3 is kept and marked `superseded_by: f39daa4b20c2`.
+- Reduced now passes 3 of 3 clean reps against current's 3 of 3, and the blind pairs were byte-identical. **Quality (T1, Claude): pass.**
+
+**Copilot T1** (owner amendment): reduced passes the fresh gate in 3 of 3 runs, with 0 false passes (`T1.jsonl:14,16,18`). **Pass.**
+
+**T8 as real host delegation** (`bench/t8_delegate.py`):
+- A headless parent session (`claude -p --max-budget-usd` or
+  `copilot -p --max-ai-credits`) runs each item's `ready launch` and then the
+  capped command that launch printed. No servo ledger is involved.
+- The shared ceiling is split up front: 30% for the parent and 35% for each item. Each piece is enforced by the host's own cap for that session.
+- Claude totals: $0.365, $0.315 and $0.357, against a $0.50 ceiling (+ $0.50 slack).
+- Copilot totals: 28.5, 30.0 and 31.0 credits, against a 202-credit ceiling (+ 2).
+- The parent's spend is included in those totals, and all 12 item gates pass. **Campaign (T8): pass on both hosts.**
+- Two Copilot attempts failed on infrastructure (12.2 credits). They are charged and not scored.
+
+**Follow-on decision 1, resolved.** The aggregate ceiling is **not lost**. It is kept
+by a static per-worker split, enforced by each session's host cap. What is lost is
+dynamic reallocation: unused budget from one item cannot flow to another. Copilot caps
+are soft, but every session stayed far below its cap.
+
+**Final deletion-gate verdicts:**
+
+| Row | Verdict |
+|---|---|
+| `loop.py` delegation (Claude, Copilot) | **delete** (T1 and T5 pass; Copilot T1 relies on the owner amendment) |
+| Campaign layer (`campaign.py`, heartbeat dispatch) | **delete** (T8 passes on both hosts; static ceiling split) |
+| `judge` combine | delete (T7) |
+| `ready` merge | delete (T9) |
+| Codex | delete, refuse unattended Codex by default (T6) |
+
+**Spend, final:** $11.10 of $25 on Claude and 1,381.3 of 2,500 Copilot credits
+(`bench/results/ledger.json`). That includes 1,212 cap_assumed credits for v0.14.0's
+Copilot halts, which is an upper bound.
+
+**What still stands.**
+- (a) `ready` refuses short but legitimate prompts. Fix that before relying on it day to day.
+- (f) n = 3 on easy tasks shows no regression; it does not show general equivalence.
+- The "re-run in CI" evidence row is still not-evaluable, because nothing ran in CI.
+- Copilot T1 passes only through an amendment made after the results were seen.
+- Nothing here changes `main`. Promoting v1 is a separate owner decision.
+
