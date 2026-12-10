@@ -1,0 +1,99 @@
+# servo v1 POC: campaign plan
+
+> Integration branch: `v1-poc`. **`main` is not touched.** This mirrors jig's
+> `v3-poc`. Source note: `docs/research/servo-modernization.md`, especially
+> "Proposed comparison" and the owner decisions.
+> Owner decisions (2026-12-09):
+> - Headline: **"test"**. Host-cap delegation is a hypothesis.
+> - Spend: **full**, up to **$25 Claude + 400 Copilot credits**, both arms
+>   combined. This figure is pre-registered.
+>
+> A fresh coordinator resumes from this file, not from chat history.
+
+## Rules for every work item
+
+- **Arms.** The *current* arm is `v0.14.0` (`b13e6e8`, equal to `origin/main` on
+  2026-12-09). The *reduced* arm is `v1-poc` once W1 and W2 have merged.
+- **Branches.** Each child branches off `v1-poc` and commits there
+  (conventional commits plus the `Co-authored-by: Copilot App …` trailer). The
+  coordinator merges finished items into `v1-poc` and pushes it. No PRs and no
+  pushes to `main`.
+- **Deletion gate.** On `v1-poc`, removed code *is* deleted, because that is what
+  the comparison tests. Whether any high-risk deletion (judge combine, campaign
+  delegation, `loop.py` delegation) ever reaches `main` depends on T7, T8 and
+  T1/T5 passing, and on a later owner decision.
+- **Thresholds.** The thresholds, task set, K = 3, N = 20 and the spend caps are
+  frozen in the source note. **Nobody tunes them after seeing results.**
+- **Retry rule.** Diagnose and retry failures yourself. Report `stuck` only
+  after the same issue fails three times in a row.
+- **Report.** One line to the coordinator: `passed|stuck|blocked — <full SHA> —
+  <one sentence>`. Details go in commits and in this file's status table.
+
+## Reduced-arm interface contract
+
+W1 implements this contract and W3 codes against it. Changing it requires a
+coordinator decision.
+
+| Surface | Contract |
+|---|---|
+| `python3 skills/init/init.py --target T` | Replaces scaffold-init. Writes `.servo/oracle.sh`, `.servo/stop-hook.sh` and `.github/workflows/servo-gate.yml` (from `templates/`). |
+| `python3 skills/quality-gate/gate.py …` | Exit contract unchanged (0 / 1 / 2). `required_runtime` and `gate_consumer` are folded in. |
+| `python3 skills/ready/ready.py check --target T --goal G` | Exit 0 ready, 1 needs_tightening, 2 refuse (unsafe_for_autonomy or a missing prerequisite). Writes `.servo/ready/G.json`, which must say `approval_status: approved` before launch. |
+| `python3 skills/ready/ready.py launch --target T --goal G --host claude\|copilot\|codex [--budget-usd B] [--credits C]` | Exit 0 prints exactly one capped host command on stdout. Exit 2 prints a named refusal on stderr. Every T6 case must refuse. |
+| `.servo/stop-hook.sh` | At most ~80 lines. Env vars `SERVO_STOP_K=3` and `SERVO_STOP_N=20`. Appends one JSON line per turn to `.servo/runs/<id>.jsonl` (`turn`, `exit`, `composite`, `decision`). Blocks stop on gate exit 1, except after K flat turns or N turns. |
+
+## Work items
+
+| ID | Item | Model | Depends on | Check command (must exit 0) | Status |
+|---|---|---|---|---|---|
+| W1 | **reduce-core.** Delete `skills/{agent-loop,heartbeat,oracle-hook,execution-planner,edd-suitability,autonomy-readiness}`, `agents/{runner,judge}.md` and their tests. Add `skills/ready` (merges suitability, readiness and planner; keeps the one-shot fail-closed judged three-state verdict from ADR-0029:55-60; adds `launch`). Add `templates/stop-hook.sh` and `templates/servo-gate.yml`. Rename scaffold-init to `init`. Fold `required_runtime.py` and `gate_consumer.py` into `gate.py`. Trim spec-oracle to ≤1,500 lines. Port the tests that pin O1-O9. Update manifests and host packages so CI passes. | Sonnet | — | `CHECK-W1` | pending |
+| W2 | **reduce-judge.** Combine `design-eval`, `content-fidelity` and `eval-authoring` into `skills/judge` (≤3,000 product lines) on the `_common` freeze harness, with modality as a parameter. Keep the static CSS contract, ADR-0033/0050 policy and **every** anti-gaming regression test. | Sonnet | W1 | `CHECK-W2` plus the size check | pending |
+| W3 | **bench.** Under `bench/` (excluded from the size gate): fixtures T1-T9 per the note; `bench/run.py`, which runs arm × host × task × n = 3 and interleaves arms per task, so a budget stop leaves both arms equal; a **cumulative spend ledger** that refuses the next run if `spent + per-run cap > remaining` and drops tasks in the order T8, T4, T2; pinned models recorded per run; results written to `bench/results/*.jsonl`. Human approvals are pre-set in the fixtures and labeled as such. `--dry-run` makes no model calls. The current arm runs `v0.14.0`'s `loop.py` from a separate worktree. | Sonnet | — (contract above) | `python3 -m pytest bench -q && python3 bench/run.py --dry-run` | pending |
+| W4 | **free runs.** T6 (all three hosts) and T7 on both arms. Cost $0. **If any 100% threshold fails, stop here and report:** the comparison has already failed, and paid runs would be waste. | Sonnet | W1, W2, W3 | `python3 bench/run.py --tasks T6,T7 --arms current,reduced` exits 0 and writes results | pending |
+| W5 | **paid runs.** T1-T5, T8 and T9 within the ledger. The per-run cap is $0.50 on Claude. On Copilot it is the smallest cap the *current* arm accepts for the pinned model (see risk R1). | Sonnet | W4 passed | Ledger shows total ≤ $25 / 400 cr; every planned run is recorded or logged as dropped | pending |
+| W6 | **judge and report.** Blind A/B review of paired diffs (T1, T2), the threshold table filled from results, deletion-gate verdict per high-risk row, and a "Results" section appended to the source note. | Opus | W5 | Every threshold row has a pass or fail with a pointer to the result line | pending |
+
+### Check commands
+
+```
+# CHECK-W1
+python3 scripts/run_tests.py && python3 scripts/validate_manifests.py \
+  && python3 scripts/build_host_packages.py --check \
+  && bash scripts/verify_install_surfaces.sh \
+  && ! git grep -nE 'agent-loop|loop\.py|heartbeat|oracle-hook|execution-planner|edd-suitability|autonomy-readiness' \
+       -- skills scripts hooks templates agents .claude-plugin .codex-plugin hosts
+
+# CHECK-W2 = CHECK-W1 with the guard pattern extended by
+#   |design-eval|content-fidelity|eval-authoring
+```
+
+### Size check
+
+This feeds the size thresholds in the source note. Run it on `v1-poc` after W2:
+
+```
+git grep -c '^' -- 'skills/**' ':!skills/**/test_*' ':!skills/**/tests/**' ':!skills/**/*.md' | awk -F: '{s+=$2} END {print "product", s}'   # ≤ 14000
+git grep -c '^' -- 'skills/*/SKILL.md' | awk -F: '{s+=$2; n++} END {print "skill_md", s, "skills", n}'   # ≤ 1200, ≤ 5
+git grep -c '^' -- 'skills/**/test_*' 'skills/**/tests/**' | awk -F: '{s+=$2} END {print "tests", s}'   # ≤ 20000
+```
+
+## Known risks to resolve inside items, not by changing thresholds
+
+- **R1, Copilot spend floor.** The current arm refuses Copilot ceilings below the
+  per-model overrun bound. For gpt-6.1-sol that bound is about 202 credits
+  (spec 041-02). At that bound, 400 credits fund about one current-arm Copilot
+  run. W3 must find, in dry-run, a pinned Copilot model whose bound fits n = 3
+  for T1 and T5 on both arms within 400 credits. If none fits, Copilot paid runs
+  are dropped and recorded. The coordinator then asks the owner; the cap is not
+  raised silently.
+- **R2, Copilot `agentStop` blocking is unverified.** Record per run whether the
+  hook fired and blocked. Do not treat a non-blocking hook as a reduced-arm bug;
+  the note already scores O6 on Copilot as caps-only.
+- **R3, Claude Stop-hook continuation in `-p` mode is doc-only.** T5's Claude
+  runs must show the hook firing on every turn. If it does not, that is a T5
+  failure.
+
+## Log
+
+- 2026-12-09: plan written; `v1-poc` created from `origin/main` plus the
+  research commits. Spend approved in full.

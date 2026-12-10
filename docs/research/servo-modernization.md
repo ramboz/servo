@@ -41,6 +41,11 @@ deletion gate passes for the rows it covers: T1/T5 for `loop.py` delegation and
 T8 for campaign delegation. Running the comparison still needs its own spend
 approval from the owner. This answer does not authorize any run.
 
+**Owner answer on spend (2026-12-09): "full".** The comparison may spend up to
+$25 on Claude and 400 Copilot credits, both arms combined. That is exactly the
+pre-registered cap. The work runs on the `v1-poc` branch, and `main` is not
+touched. Plan: `docs/research/servo-v1-poc-plan.md`.
+
 **Follow-on owner decisions.** Each one degrades a named outcome. They are
 listed so that the headline answer does not silently accept them:
 1. **Campaigns lose the aggregate spend ceiling (O5, gap 3).** Only the
