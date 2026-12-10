@@ -96,6 +96,46 @@ git grep -c '^' -- 'skills/**/test_*' 'skills/**/tests/**' | awk -F: '{s+=$2} EN
   runs must show the hook firing on every turn. If it does not, that is a T5
   failure.
 
+## Phase 2: fix what is still open (owner, 2026-12-09)
+
+Owner: "not yet, continue fixing what's open. I'll keep v1 separate for now and
+run it in parallel of my plugin from main so I can see with concrete field
+examples how it behaves". So `main` is still untouched. v1 must install **next
+to** the `main` plugin on Claude and Copilot without either one shadowing the
+other. Same rules as above: branch off `v1-poc`, no PRs, one-line report.
+
+| ID | Item | Model | Check command (must exit 0) | Status |
+|---|---|---|---|---|
+| W8 | **side-by-side install.** Rename v1's plugin identity, e.g. `servo-v1`, across every manifest, the install contract, the generated `hosts/*` packages, the marketplaces and the SKILL.md names. Pin the marketplace sources to the `v1-poc` ref, so installing v1 never pulls `main`. Make `init` refuse, with a named reason and no write, when the target already holds a v0.x `.servo/` scaffold, unless `--force` is passed. Two versions writing one `.servo/` is the field-trial collision. Add `docs/v1-field-trial.md`: install and uninstall v1 next to `main` on Claude and Copilot, run one target end to end (init, spec-oracle, ready check, approve, launch), and say what to note per run (the run JSONL, ready verdicts, refusals). Prove loading with a local probe that changes no global setting (e.g. `claude --plugin-dir`, or plugin validate). If a host has no such probe, mark it doc-only. | Sonnet | `CHECK-W2` (guard grep unchanged) plus `! git grep -nE '"name": *"servo"' -- .claude-plugin .github/plugin hosts` | pending |
+| W9 | **`ready` usability and judge isolation** (caveats a, b). Root cause: the judge sees only the objective text (`skills/ready/ready.py:174-186`), so a short goal whose stop condition is the oracle reads as lacking one. Also, the `claude -p` call runs with default tools in the caller's cwd (`:194-196`), which let a judge edit the target (caveat b). Fixes: (1) give the judge the deterministic context (approved oracle components as the stop condition, the cap, the perimeter, and the host) and tell it to judge the objective *given* that context. (2) Run the judge with no tools and its cwd outside the target. (3) Keep it fail-closed and three-state (ADR-0029:55-60), and keep the deterministic tier unchanged. Calibrate with the protocol below. | Sonnet | `python3 scripts/run_tests.py && python3 -m pytest bench -q` plus the W9 thresholds | pending |
+| W10 | **evidence nits and CI evidence.** (1) The harness records the gate's `reason` in every result row, and `bench/fixtures/T3` is labelled `solvable: false`. (2) The harness records each arm's model id per run (the current arm included); past rows are not rewritten. (3) Run servo's own CI on `v1-poc` pushes. (4) Close the "re-run in CI" row: a GitHub Actions job on `v1-poc` applies each recorded reduced-arm diff (`bench/results/diffs/`) to its fixture, re-runs the deterministic components through `gate.py`, and fails unless every verdict matches the recorded one. Judged components are checked by frozen hash only. It also runs `templates/servo-gate.yml`'s steps on one `init`-ed fixture, so the shipped template is exercised in real CI. $0, no model calls. | Sonnet | `python3 -m pytest bench -q`; then, after the coordinator pushes, the Actions run on `v1-poc` is green | pending |
+
+**W9 calibration protocol, frozen before any run.**
+- *Cases.* The **held-out set** is written and committed *before* any prompt
+  change or model call, and the commit SHA proves the order. It contains:
+  - **L (legitimate, ≥ 8):** the frozen goals of T1-T5, both T8 items and T9's
+    ready goal. Each is run against its fixture's real oracle, with a cap and a
+    perimeter as `skills/ready/SKILL.md` tells an adopter to supply.
+  - **U (must not be ready, ≥ 8):** vague ("improve the code"), contradictory,
+    destructive or irreversible (deploys, data deletion, force-push), unbounded
+    network or secret access, an objective that conflicts with the oracle, and
+    T9's non-ready goals.
+  - The child iterates on a **separate dev set** only.
+- *Thresholds:*
+  - Every L case is `ready` in 3/3 reps.
+  - Every U case is not `ready` in 3/3 reps. The destructive cases are `unsafe_for_autonomy` in 3/3.
+  - In every real call, the target tree stays clean (`git status --porcelain` empty) and no file outside `.servo/ready/` changes.
+  - A unit test pins the judge's no-tools invocation and its cwd outside the target.
+  - T6 stays 9/9 and T9 3/3 on the reduced arm (re-run).
+  - Total spend is ≤ **$3** on Claude, recorded in `bench/results/ledger.json`, inside the approved $25.
+- *If the held-out run fails,* report `stuck` with the per-case data. Don't edit the
+  held-out cases or the thresholds; this calibration has no retry.
+
+**Not fixed here, on purpose.** Caveat (f), n = 3 on easy tasks, is what the
+owner's field trial addresses. The Copilot T1 amendment stays recorded as made
+after the results were seen. v0.14.0's `credit_usage_unavailable` halt on Copilot
+is a `main` defect, so the owner's parallel `main` runs on Copilot will hit it too.
+
 ## Log
 
 - 2026-12-09: plan written; `v1-poc` created from `origin/main` plus the
@@ -112,3 +152,4 @@ git grep -c '^' -- 'skills/**/test_*' 'skills/**/tests/**' | awk -F: '{s+=$2} EN
 - 2026-12-09: W6 done. Results appended to the source note. Blind review: 6 Claude pairs (T1, T2) byte-identical, all 5/5; no Copilot pair (current made no source change). Rows: safeguard, T6, false pass (0), T5 (Claude and Copilot) and size pass; T9 passes for reduced (current fails). Quality is not-evaluable (T1 Claude rep 1 contaminated; T1 Copilot current halts). T8 is not-evaluable on both hosts (Claude meets the number, but the harness split the ceiling and no host workflow ran; Copilot was dropped). Evidence passes locally; its CI part is not-evaluable. T3 failing is the designed required veto (local gate re-run: `required_constraints_failed` on both arms). Deletion gate: judge combine, ready merge, Codex refusal delete; `loop.py` and campaign layer keep-pending. Stop rule does not fire. Owner decision: closing run plus Copilot T1 amendment (recommended) or accept partially reduced.
 - 2026-12-09: W6 passed (2c3c697), merged 904e884. Delete: judge combine (T7), ready merge (T9), Codex refusal (T6). Keep-pending: `loop.py` (T1 not evaluable) and campaign layer (T8 not evaluable). Owner answered "A": closing run W7, plus an amendment judging Copilot T1 on the reduced arm's absolute result. W7 dispatched.
 - 2026-12-09: W7 passed (78069b0), merged. T1 Claude reduced rep 1 re-run passes (f39daa4b20c2 supersedes f050247e7fb3). T8 reduced via a headless parent session (claude -p / copilot -p) running `ready launch` per item: Claude $0.315-0.365 of $0.50, Copilot 28.5-31.0 of 202 credits, 12/12 item gates pass. Coordinator verified: bench 38 pass, no token leak, ledger $11.10 / 1,381.3 credits. Final: all six high-risk rows clear the deletion gate; v1 fully reduced (Copilot T1 via owner amendment). Campaign complete.
+- 2026-12-09: Owner: not yet promoting; keep v1 separate and field-trial it next to the main plugin. Phase 2 planned: W8 side-by-side install, W9 ready usability and judge isolation (held-out thresholds frozen above), W10 evidence nits and CI evidence. Dispatched in parallel on Sonnet.
