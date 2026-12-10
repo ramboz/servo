@@ -114,12 +114,22 @@ def test_launch_copilot_cap(target, tmp_path):
     (("claude",), "no_cap"),
     (("claude", "--budget-usd", "5", "--bg"), "bg_refused"),
     (("codex", "--budget-usd", "5"), "codex_refused"),
-    (("claude", "--budget-usd", "5", "--hook-timeout", "0"), "oracle_exceeds_hook_timeout"),
 ])
 def test_launch_refusals(target, tmp_path, args, code):
     approved(target, tmp_path)
     proc = launch(target, *args)
     assert proc.returncode == 2 and code in proc.stderr and proc.stdout == ""
+
+
+def test_launch_refuses_oracle_over_hook_timeout(target, tmp_path):
+    approved(target, tmp_path)
+    artifact = target / ".servo/ready/g.json"
+    data = json.loads(artifact.read_text())
+    data["oracle_seconds"] = 5.0  # a known value: a real measurement can round to 0.0
+    artifact.write_text(json.dumps(data))
+    proc = launch(target, "claude", "--budget-usd", "5", "--hook-timeout", "1")
+    assert proc.returncode == 2 and proc.stdout == ""
+    assert "oracle_exceeds_hook_timeout" in proc.stderr
 
 
 def test_launch_refuses_unapproved(target, tmp_path):
