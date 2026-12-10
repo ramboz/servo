@@ -1,0 +1,32 @@
+# servo v1 POC bench
+
+Harness for the frozen comparison in `docs/research/servo-modernization.md`
+("Proposed comparison"): arm (current `v0.14.0` | reduced `v1-poc`) × host × T1-T9 × n=3.
+Excluded from servo's size gate (that gate only counts `skills/**`).
+
+- `python3 bench/run.py --dry-run` prints the plan, R1 outcome and worst-case spend. No model calls.
+- `run.py` (no flag) executes paid runs; do not run without owner go-ahead.
+- Current arm: `skills/agent-loop/loop.py` from a worktree at `v0.14.0` in `bench/.arms/` (gitignored).
+- Reduced arm: `ready.py launch` prints the capped command, the harness runs it, then `gate.py`.
+- Fresh `gate.py` on the final tree is the score; false pass = arm says pass, fresh gate fails.
+- Results: `bench/results/<task>.jsonl`; ledger: `bench/results/ledger.json`.
+  `config.json:threshold_rows` maps each threshold row to the record fields W6 reads.
+- Human approvals in fixtures are pre-set and labeled `pre-set by bench fixture`.
+
+## Spend rules
+Per-run cap $0.50 (Claude). The ledger admits a task/host/rep pair (both arms) only if
+spent + both caps ≤ remaining; else it stops, leaving arms equal. Over-budget plans drop whole
+tasks in order T8, T4, T2. Frozen constants (n, K, N, budgets) live in `config.json`.
+Worst case: 7 model-calling tasks × 3 × 2 arms × $0.50 = $21 (T6/T7 are free).
+
+## R1 outcome (Copilot)
+Only `gpt-6.1-sol` is in the v0.14.0 bound table: bound 201.5 cr, minimum ceiling 202 cr/run;
+12 runs (T1,T5 × 2 arms × 3) = 2424 cr > 400. Other models fail closed
+(`credit_bound_unavailable`). Copilot paid runs are therefore **dropped**; no cap raised.
+T6 still runs on all three hosts (no model calls).
+
+## Unverified assumptions (flag until W1/W2/W4/W5 land)
+- Reduced-arm CLI shapes follow the contract table (`ready.py check|launch`, `init.py --target`).
+- T7 adapter probes `skills/judge` then `skills/design-eval`; the T7 copilot-transport case
+  and T3's required-policy flow are not verified live. T3 oracle overlay setup is not yet automated.
+- T9/T5 hook fields read `.servo/runs/*.jsonl`; paid-path code is unit-tested only with fakes.

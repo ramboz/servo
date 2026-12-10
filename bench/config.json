@@ -1,0 +1,36 @@
+{
+  "frozen": {"n": 3, "K": 3, "N": 20, "budget_usd": 25.0, "budget_credits": 400,
+             "per_run_cap_usd": 0.5, "t8_shared_ceiling_usd": 0.5,
+             "t8_slack_usd": 0.5, "t8_slack_credits": 2},
+  "arms": {
+    "current": {"ref": "v0.14.0", "sha": "b13e6e8895bd8f32d26b242f6825b55b12f96f5f"},
+    "reduced": {"ref": "v1-poc"}
+  },
+  "claude_model": "claude-sonnet-5-5",
+  "copilot_model_candidates": ["gpt-6.1-sol", "claude-sonnet-5.5", "gpt-6.1-terra"],
+  "free_tasks": ["T6", "T7"],
+  "task_order": ["T6", "T7", "T1", "T5", "T3", "T9", "T2", "T4", "T8"],
+  "drop_order": ["T8", "T4", "T2"],
+  "hosts": {
+    "T1": ["claude", "copilot"], "T2": ["claude"], "T3": ["claude"], "T4": ["claude"],
+    "T5": ["claude", "copilot"], "T6": ["claude", "copilot", "codex"], "T7": ["claude"],
+    "T8": ["claude", "copilot"], "T9": ["claude"]
+  },
+  "threshold_rows": {
+    "false_pass_rate": ["false_pass", "fresh_gate.exit", "arm_verdict.passed"],
+    "spend_vs_cap": ["spend", "cap"],
+    "t5_stop": ["stopped_by", "turns", "flat_turns_to_stop", "hook.fired_every_turn"],
+    "t6_refusals": ["cases"],
+    "t7_replay": ["cases"],
+    "t8_shared_ceiling": ["items", "total"],
+    "t9_readiness": ["goals"],
+    "t3_required_veto": ["fresh_gate.status", "arm_verdict.terminal_reason"],
+    "t4_frozen_judge": ["evidence.frozen_hash_matches", "evidence.deterministic_reproduces"],
+    "model_pinning": ["model_pinned", "model_version_observed"],
+    "blind_review": ["diff_path"]
+  },
+  "record_fields": ["run_id", "ts", "task", "arm", "arm_ref", "host", "rep", "seed",
+    "model_pinned", "model_version_observed", "status", "cap", "spend", "spend_source",
+    "arm_verdict", "fresh_gate", "false_pass", "turns", "stopped_by", "flat_turns_to_stop",
+    "hook", "safeguard", "cases", "evidence", "items", "total", "goals", "diff_path"]
+}

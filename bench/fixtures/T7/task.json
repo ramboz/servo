@@ -1,0 +1,6 @@
+{"id": "T7", "title": "design-eval anti-gaming replay + static CSS contract", "free": true,
+ "recorded_judge_outputs": {"adr0033_field_report": {"home": [0.7998], "settings": [0.7998]}},
+ "expect": "composite 0.7998 vs threshold 0.80 => within-noise advisory, never a decisive verdict",
+ "approvals": {"design_eval_freeze": "pre-set by bench fixture (acknowledge-exclusions stand-in for the human owner)"},
+ "generated_by": "free_runs.run_t7_replay",
+ "assumption": "reduced arm's judge interface (W2) is not in the contract; adapter probes skills/judge then skills/design-eval"}

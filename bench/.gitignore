@@ -1,0 +1,6 @@
+.arms/
+.work/
+__pycache__/
+!fixtures/**/target/
+!fixtures/**/target/**
+**/__pycache__/

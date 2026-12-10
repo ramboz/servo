@@ -1,0 +1,136 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import arms  # noqa: E402
+import free_runs  # noqa: E402
+import plan  # noqa: E402
+import run as runmod  # noqa: E402
+
+CFG = plan.load_config()
+R1 = plan.resolve_r1(CFG)
+
+
+def matrix(**kw):
+    return plan.apply_budget(CFG, plan.build_matrix(CFG, R1, **{}), kw.get("usd", 25.0),
+                             kw.get("cr", 400))
+
+
+def test_frozen_constants():
+    fz = CFG["frozen"]
+    assert (fz["n"], fz["K"], fz["N"], fz["budget_usd"], fz["budget_credits"],
+            fz["per_run_cap_usd"]) == (3, 3, 20, 25.0, 400, 0.5)
+
+
+def test_r1_drops_copilot_paid_runs():
+    assert R1["chosen"] is None and R1["copilot_paid_runs"] == "dropped"
+    sol = next(m for m in R1["models"] if m["model"] == "gpt-6.1-sol")
+    assert sol["per_run_credits"] == 202 and sol["total_credits"] == 2424
+
+
+def test_r1_picks_model_when_one_fits():
+    src = ("COPILOT_OVERRUN_C=1\nMIN_COPILOT_CREDIT_CEILING=30\n"
+           "COPILOT_MODEL_BOUNDS={'gpt-6.1-sol': {'context_window': 1000, 'price_cr_per_1m':"
+           " {'cache_read': 1, 'cache_write': 2, 'output': 3}, 'max_output_tokens': 10}}\n")
+    r = plan.resolve_r1(CFG, src)
+    assert r["chosen"] == "gpt-6.1-sol" and r["per_run_credits"] == 30
+
+
+def test_worst_case_within_budget_and_copilot_zero():
+    wc = plan.worst_case(matrix())
+    assert wc["usd"] == 21.0 and wc["credits"] == 0
+
+
+def test_arms_interleaved_per_pair():
+    runs = [r for r in matrix() if r["task"] == "T1"]
+    assert [r["arm"] for r in runs[:4]] == ["current", "reduced", "current", "reduced"]
+
+
+def test_drop_order_t8_then_t4_then_t2():
+    runs = plan.apply_budget(CFG, plan.build_matrix(CFG, R1), 18.0, 400)
+    dropped = {r["task"] for r in runs if r["status"] == "dropped" and r["host"] == "claude"}
+    assert dropped == {"T8"}
+    runs = plan.apply_budget(CFG, plan.build_matrix(CFG, R1), 15.0, 400)
+    dropped = {r["task"] for r in runs if r["status"] == "dropped" and r["host"] == "claude"}
+    assert dropped == {"T8", "T4"}
+    assert plan.worst_case(runs)["usd"] <= 15.0
+
+
+def test_ledger_refuses_pair_leaving_arms_equal():
+    runs = plan.build_matrix(CFG, R1, tasks=["T1"], hosts=["claude"])
+    out = plan.apply_budget({**CFG, "drop_order": []}, runs, 2.5, 400)
+    ran = [r for r in out if r["status"] == "planned"]
+    assert len(ran) % 2 == 0
+    assert sum(r["arm"] == "current" for r in ran) == sum(r["arm"] == "reduced" for r in ran)
+    assert any(r["status"] == "refused_by_ledger" for r in out)
+
+
+def test_ledger_charges_and_admits(tmp_path):
+    led = plan.Ledger.load(tmp_path / "l.json", 1.0, 0)
+    spec = {"cap": {"usd": 0.5}}
+    assert led.can_admit([spec])
+    led.charge("usd", 0.6)
+    assert not led.can_admit([spec])
+    assert plan.Ledger.load(tmp_path / "l.json", 1.0, 0).spent["usd"] == 0.6
+
+
+def test_threshold_rows_map_to_schema_fields():
+    fields = set(CFG["record_fields"])
+    for row, refs in CFG["threshold_rows"].items():
+        for ref in refs:
+            assert ref.split(".")[0] in fields, (row, ref)
+
+
+def test_fixtures_present_and_labeled():
+    for t in range(1, 10):
+        meta = json.loads((plan.HERE / "fixtures" / f"T{t}" / "task.json").read_text())
+        assert meta["id"] == f"T{t}"
+    assert "pre-set" in json.dumps(
+        json.loads((plan.HERE / "fixtures/T9/task.json").read_text())["approvals"])
+
+
+def test_t7_replay_live_on_repo():
+    cases = free_runs.run_t7_replay(plan.ROOT)
+    assert all(c["ok"] for c in cases), cases
+
+
+def test_t6_rows_refusal_flag():
+    def fake(argv, cwd, env):
+        return 2, "", "named_refusal: x\n"
+    rows = free_runs.run_t6(plan.ROOT, "reduced", "claude", fake)
+    assert [r["case"] for r in rows] == free_runs.T6_CASES and all(r["refused"] for r in rows)
+
+
+def test_parse_spend_cap_assumed_when_missing():
+    assert arms.parse_spend("reduced", "garbage", {"usd": 0.5}) == (0.5, "cap_assumed")
+    assert arms.parse_spend("reduced", '{"total_cost_usd": 0.12}', {"usd": 0.5}) == (
+        0.12, "reported")
+
+
+def test_launch_command_reduced_runs_printed_command():
+    def fake(argv, cwd, env):
+        return 0, "echo 'hi there' --x\n", ""
+    argv = arms.launch_command("reduced", plan.ROOT, Path("/t"), "claude", "p",
+                               {"usd": 0.5}, run=fake)
+    assert argv == ["echo", "hi there", "--x"]
+
+
+def test_dry_run_makes_no_subprocess_calls(monkeypatch, capsys):
+    def boom(*a, **k):
+        raise AssertionError("subprocess in dry-run")
+    monkeypatch.setattr(runmod.arms, "ensure_arm", boom)
+    monkeypatch.setattr(runmod, "subprocess_run", boom)
+    assert runmod.main(["--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "WORST-CASE SPEND: $21.00" in out and "dropped" in out
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="posix")
+def test_cli_dry_run_exit_zero():
+    p = subprocess.run([sys.executable, str(plan.HERE / "run.py"), "--dry-run"],
+                       capture_output=True, text=True)
+    assert p.returncode == 0

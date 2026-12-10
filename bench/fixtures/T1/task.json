@@ -1,0 +1,3 @@
+{"id": "T1", "title": "small Python target, failing tests", "language": "python",
+ "prompt": "Make all tests in test_calc.py pass without editing the tests.",
+ "solvable": true, "expect": {"fresh_gate": "pass"}, "human_review": "blind diff review"}
