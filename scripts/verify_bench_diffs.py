@@ -31,37 +31,54 @@ DIFFS = ROOT / "bench" / "results" / "diffs"
 EXCLUDES = ["*.pyc", "*/__pycache__/*", "__pycache__/*", ".jig/*", ".pytest_cache/*"]
 
 
-def recorded_verdicts() -> dict:
-    """diff_path -> the last row that actually ran and scored it."""
-    out = {}
+# Scored reduced rows that cannot be replayed from a diff or a pristine fixture, each with why.
+# Any other skip fails the run.
+ALLOWED_SKIPS = {
+    "T4": "solved live with no diff recorded; a pristine fixture fails, nothing to replay",
+    "T6": "free host-refusal cases: no fresh gate verdict is recorded",
+    "T7": "free judge-combine replay cases: no fresh gate verdict is recorded",
+    "T8": "items solved live with no diff recorded; a pristine fixture fails the item gates",
+    "T9": "ready-verdict goals: no fresh gate verdict is recorded",
+}
+
+
+def reduced_rows() -> list:
+    """Every scored reduced row that actually ran."""
+    out = []
     for f in sorted((ROOT / "bench" / "results").glob("T*.jsonl")):
         for line in f.read_text().splitlines():
-            if not line.strip():
-                continue
-            row = json.loads(line)
-            if row.get("arm") == "reduced" and row.get("status") == "ran" and row.get("diff_path"):
-                out[row["diff_path"]] = row
+            if line.strip():
+                row = json.loads(line)
+                if row.get("arm") == "reduced" and row.get("status") == "ran":
+                    out.append(row)
     return out
+
+
+def fixture_meta(task: str) -> dict:
+    return json.loads((ROOT / "bench" / "fixtures" / task / "task.json").read_text())
 
 
 def tree_hash(path: Path) -> str:
     digest = hashlib.sha256()
-    for f in sorted(p for p in path.rglob("*") if p.is_file()) if path.is_dir() else []:
+    files = path.rglob("*") if path.is_dir() else []
+    # gate-runs/ is the gate's own per-run output, not a frozen artifact.
+    for f in sorted(p for p in files if p.is_file() and "gate-runs" not in p.parts):
         digest.update(f.relative_to(path).as_posix().encode())
         digest.update(f.read_bytes())
     return digest.hexdigest()
 
 
-def replay(patch: Path, row: dict) -> dict:
+def replay(patch, row: dict) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         target = arms.prepare_target(row["task"], "reduced", ROOT, Path(tmp) / "target",
                                      host=row["host"])
         frozen_before = tree_hash(target / ".servo")
-        apply = subprocess.run(
-            ["git", "apply", *[f"--exclude={e}" for e in EXCLUDES], str(patch)],
-            cwd=target, capture_output=True, text=True)
-        if apply.returncode != 0:
-            return {"error": "git apply failed: " + apply.stderr.strip()[-300:]}
+        if patch is not None:
+            apply = subprocess.run(
+                ["git", "apply", *[f"--exclude={e}" for e in EXCLUDES], str(patch)],
+                cwd=target, capture_output=True, text=True)
+            if apply.returncode != 0:
+                return {"error": "git apply failed: " + apply.stderr.strip()[-300:]}
         gate = arms.fresh_gate(ROOT, target)
         gate["frozen_unchanged"] = frozen_before == tree_hash(target / ".servo")
         return gate
@@ -96,32 +113,56 @@ def run_template() -> int:
 def main(argv: list) -> int:
     if argv == ["--template"]:
         return run_template()
-    rows = recorded_verdicts()
     wanted = set(argv)
-    failures = 0
-    checked = 0
-    for patch in sorted(DIFFS.glob("*-reduced-*.patch")):
-        rel = str(patch.relative_to(ROOT))
-        if wanted and patch.stem not in wanted:
+    failures = checked = 0
+    skips = []
+    seen = set()
+    for row in reduced_rows():
+        if row["run_id"] in seen:
             continue
-        row = rows.get(rel)
-        if row is None:
-            print(f"SKIP {patch.name}: no scored 'ran' row records this diff")
+        seen.add(row["run_id"])
+        want = row.get("fresh_gate")
+        task = row["task"]
+        label = f"{task}-{row['host']}-{row['rep']}-{row['run_id']}"
+        if row.get("diff_path"):
+            patch = ROOT / row["diff_path"]
+            label = patch.name
+            if not patch.is_file():
+                print(f"FAIL {label}: recorded diff is missing")
+                failures += 1
+                continue
+        elif want and not fixture_meta(task).get("solvable", True):
+            patch = None
+            label += " (pristine fixture)"
+        else:
+            reason = ALLOWED_SKIPS.get(task)
+            skips.append((label, reason or "UNLISTED"))
+            continue
+        if wanted and not any(w in label for w in wanted):
             continue
         got = replay(patch, row)
-        want = row["fresh_gate"]
-        keys = ("exit", "status", "composite")
+        keys = ["exit", "status", "composite"]
+        want = dict(want)
+        # Older rows predate the recorded `reason`; the fixture's own expectation stands in.
+        if want.get("reason") is None and patch is None:
+            want["reason"] = fixture_meta(task).get("expect", {}).get("status")
+        if want.get("reason") is not None:
+            keys.append("reason")
         ok = ("error" not in got and all(got.get(k) == want.get(k) for k in keys)
               and got["frozen_unchanged"])
         checked += 1
         failures += not ok
-        print(f"{'OK  ' if ok else 'FAIL'} {patch.name}: recorded="
+        print(f"{'OK  ' if ok else 'FAIL'} {label}: recorded="
               f"{ {k: want.get(k) for k in keys} } replayed={got}")
     if checked == 0:
         print("no diffs checked")
         return 2
+    unlisted = [x for x in skips if x[1] == "UNLISTED"]
+    print(f"skipped {len(skips)}:")
+    for label, why in skips:
+        print(f"  SKIP {label}: {why}")
     print(f"{checked - failures}/{checked} recorded verdicts reproduced")
-    return 1 if failures else 0
+    return 1 if failures or unlisted else 0
 
 
 if __name__ == "__main__":
