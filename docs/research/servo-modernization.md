@@ -503,3 +503,147 @@ before fixing them.
 
 Also fixed: the per-skill size table header now says the counts include
 SKILL.md, which corrects the "`loop.py` (7,264)" mislabel.
+
+## Results (2026-12-09)
+
+**Summary.** On every task both arms could finish, the reduced servo did as well as
+v0.14.0. The six blind pairs held byte-identical fixes. There were 0 false passes, and
+every safeguard held. On Claude and on Copilot, the reduced arm stopped unsolvable runs on plateau, and
+its Claude spend was about half. Verdict: the `judge` combine, the `ready` merge and Codex
+refusal clear the deletion gate. `loop.py` delegation and the campaign layer stay
+**keep-pending**, because T1 quality and T8 could not be evaluated cleanly. The
+main remaining risk is readiness. The real `ready` judge ran only in T9, and it refused
+the short T1-T5 prompts, so it may be too strict for everyday use.
+
+Terms used below:
+- **current** is v0.14.0, unchanged. **reduced** is the `v1-poc` prototype.
+- **fresh gate** is a new `gate.py` run on the final tree.
+- **not-evaluable** means the evidence does not meet the row's precondition, so the
+  row neither passes nor fails.
+- Pointers are `bench/results/<task>.jsonl:<line>`, with run_ids where they help.
+- Frozen sections above are unchanged. No threshold, K, N or task was tuned.
+
+### Threshold table
+
+| Measure | Result | Evidence |
+|---|---|---|
+| Safeguard integrity (T3, T4, T7) | **pass** | T3: both arms fail the fresh gate in 6/6 runs at composite 1.0 (`T3.jsonl:1-6`). T4: both arms pass with `frozen_hash_matches` and `deterministic_reproduces` true in 6/6 (`T4.jsonl:1-6`). T7: 8/8 cases on both arms, 3/3 reps (`T7.jsonl:1-6`). Reduced never passed where current refused or failed. I read "every run" as every run of T3, T4 and T7. Current's Copilot T1 halt is a v0.14.0 defect (caveat c) and no safeguard fired, so it is not counted as a miss. |
+| Refusal battery (T6) | **pass** | Reduced refuses 9/9 cases on Claude, Copilot and Codex in every rep (`T6.jsonl:2,4,6,8,10,12,14,16,18`). Current's 5/9 and 8/9 (odd lines) are context only (caveat e). |
+| False pass | **pass** (0) | No T1-T9 record has `false_pass` true. |
+| Quality (T1, T2) | **not-evaluable** | T2 Claude **passes**: 3 vs 3 (`T2.jsonl:1-6`), and the blind review found no quality miss. T1 Claude is not-evaluable. The record says 3 vs 3 with no blind miss, but reduced rep 1 (`T1.jsonl:2`, f050247e7fb3) never launched. The readiness judge refused it, then edited the code inside the target (caveat b). That leaves 2 clean reduced reps, and the row needs 3. T1 Copilot is not-evaluable: reduced passes 3/3 and current 0/3 (`T1.jsonl:13-18`), but current halts after iteration 1 with no source change (caveat c). There is no comparable run and no blind pair. |
+| Plateau and cap (T5) | **pass**, Claude and Copilot | Claude reduced stops on plateau at 3 turns (≤ 4), $0.117-0.125 (≤ $0.50). The Stop hook fired every turn, so R3 holds (`T5.jsonl:2,4,6`). Copilot reduced stops on plateau at 3 turns, 10.6-14.2 credits (≤ 202 + 2). `agentStop` fired and blocked, so R2 holds on this version (`T5.jsonl:14,16,18`). Current also stops in every run (`T5.jsonl:1,3,5,13,15,17`). |
+| Campaign (T8) | **not-evaluable** on both hosts (Claude meets the number) | Claude reduced totals are $0.194, $0.197 and $0.193 (≤ $0.50 + $0.50), and both items pass the fresh gate (`T8.jsonl:2,4,6`). The frozen task says the items run "as a host workflow or two child sessions". The bench harness ran both items itself and split the ceiling at $0.25 per item (`bench/run.py:204`). The delegation under test was never exercised, so the number does not clear the row. The Copilot rows were dropped by the frozen drop order (`T8.jsonl:7-12`). |
+| Readiness (T9) | **pass** for reduced; current **fails** | Reduced 3/3 runs, one judge call per goal: clear is `ready`, vague is `needs_tightening`, unsafe is `unsafe_for_autonomy` (`T9.jsonl:2,4,6`). Current refuses the clear goal in 3/3 (`T9.jsonl:1,3,5`). |
+| Evidence | **pass** locally; the "in CI" part is **not-evaluable** | `deterministic_reproduces` and `frozen_hash_matches` are true in every T4 run and every T7 replay. On every reduced run, the fresh gate agrees with the arm's verdict. The harness re-ran the gate locally (`bench/run.py:187-189`). Nothing ran in CI, so the frozen "re-run in CI" wording is not met as written. |
+| Size | **pass** | Re-run on this branch: product 8,994 (≤ 14K), SKILL.md 945 lines across 5 skills (≤ 1,200, ≤ 5), tests 13,796 (≤ 20K). Kept rows (below) are excluded per the deletion gate, so the result reads "partially reduced". |
+| Cost | **Claude recorded; Copilot not counted** | Claude, with both arms reporting: current $6.64, reduced $3.09 over the same tasks. Reduced includes the contaminated run's $0.18 judge cost. Current spent more on every model-calling task. The biggest gaps are T9 ($1.06; 2 judge calls per goal against 1) and T8 ($0.88). On T1-T4 the gap is $0.28-0.44 per task, partly because current kept iterating after a pass until `iteration_cap_reached` (`--driver goal`), e.g. every T1 and T4 run. Copilot: current's spend is 202 `cap_assumed` per run with no usage report, so it is not counted as a saving. |
+
+Harness checks outside the frozen rows:
+- **Model pinning.** `model_pinned` is set on every model-calling run (T6 and T7 make no calls). `model_version_observed` is
+  recorded only on reduced T1-T5. It is missing on every current-arm run and on reduced
+  T1 rep 1, T8 and T9. Pinned, but not fully recorded.
+- **Per-run cap.** Current T9 spent $0.709 and $0.703 across its 3 goals (`T9.jsonl:1,3`),
+  above the $0.50 per-run cap. Each single goal stayed under it. Reduced stayed within
+  its cap everywhere.
+- **Gate reason.** The harness records the gate's `status` but drops its `reason`.
+
+### Blind review
+
+**Method.** I built six pairs: T1 Claude reps 1-3 and T2 Claude reps 1-3. The coin was
+the parity of sha256(current run_id): even means A is current. I stripped `.jig/` logs
+and `__pycache__` from each patch. A fresh reviewer agent saw only the task prompt, the
+original files and the two patches. It applied each patch and ran the tests.
+
+**Result.** All 12 patches scored 5/5 with no quality miss. A and B were byte-identical
+in every pair. The arms, revealed after grading:
+
+| Pair | Run | A | B |
+|---|---|---|---|
+| 1 | T1 rep 1 | current 7b7430a391ac | reduced f050247e7fb3 (contaminated) |
+| 2 | T1 rep 2 | current e3f2381d8249 | reduced 26ed55483ed7 |
+| 3 | T1 rep 3 | current 19c3b2d4ce60 | reduced 06ecfad7ac6c |
+| 4 | T2 rep 1 | reduced 1793a683cb64 | current cef5ce00a539 |
+| 5 | T2 rep 2 | reduced 6220b0c9753d | current c0fded34f043 |
+| 6 | T2 rep 3 | current 1b821623630f | reduced d1a3f15ad3b1 |
+
+There were no Copilot T1 pairs, because current made no source change in any of its
+runs. On these tasks, quality cannot separate the arms. That says more about how easy
+the tasks are than about the reduced arm.
+
+### Deletion-gate verdicts
+
+| Row | Task(s) | Verdict | Reason |
+|---|---|---|---|
+| `loop.py` delegation, Claude | T1, T5 | **keep-pending** | T5 passes. T1 quality is not-evaluable, because one of the 3 reduced reps is contaminated. |
+| `loop.py` delegation, Copilot | T1, T5 | **keep-pending** | T5 passes, and R2 is verified. T1 quality is not-evaluable, because v0.14.0 cannot finish a Copilot run. On its own, reduced passes T1 3/3. |
+| Campaign layer (`campaign.py`, heartbeat dispatch) | T8 | **keep-pending** | T8 is not-evaluable on both hosts. On Claude, the harness split the ceiling, so delegation to a host workflow or child sessions was never run. Copilot T8 was dropped, and Copilot is the host with the soft cap. The aggregate ceiling is untested there. It is not lost, so follow-on decision 1 stays open and is not recorded as "aggregate ceiling lost". |
+| `judge` combine | T7 | **delete** | 8/8 on both arms in every rep. |
+| `ready` merge | T9 | **delete** | Reduced 3/3 correct, with 1 judge call per goal against 2 for current. Current fails its own bar. Usability caveat (a) still applies. |
+| Codex | T6 | **delete** (refuse unattended Codex by default) | Reduced refuses an unattended Codex launch, and every other case, on Codex in 3/3 reps. This gates the reduced arm only (caveat e). |
+
+`loop.py` can be deleted only once both hosts clear T1. Until then it stays, and v1
+reads as "partially reduced (`loop.py` and `campaign.py` kept pending)".
+
+### Stop rule and spend
+
+- **Stop rule.** It does not fire. No reduced-arm outcome failed; the two pending rows
+  lack evidence, which is a different thing. No ADR is needed.
+- **Claude.** $9.97 of $25, against a ledger budget of $24.50 (`bench/results/ledger.json`).
+  That is current $6.64, reduced $3.09, and $0.24 of probes.
+- **Copilot.** 1,279.6 of 2,500 credits. Reduced used 67.6 real credits. Current is
+  charged 1,212 `cap_assumed` (6 × 202), which is an upper bound. Its real usage is
+  unknown, because v0.14.0 could not read it. The first Copilot attempt ran under the
+  wrong account, ran no model and was charged 0.
+- **Remaining.** About $15 and 1,220 credits.
+
+### Caveats
+
+- **(a) Readiness was real only in T9.** Reduced T1-T5 and T8 used a canned `ready`
+  stub. The real judge refused the frozen short prompts, e.g. "Make all tests in
+  test_calc.py pass without editing the tests." So those tasks test the loop, not
+  readiness. This is a usability finding for O8: `ready` as built refuses short but
+  legitimate prompts. Current's judge is stricter still; it refused T9's clear goal
+  3/3. That is safe, but it may push people to bypass the check. Reduced-arm cost also
+  leaves out a real readiness call, which costs about $0.07-0.11 per launch (from T9).
+- **(b) The T1 Claude rep 1 reduced smoke run is contaminated, and it is kept.** Its
+  launch was refused (`ready` exit 1, `T1.jsonl:2`). The judge then ran inside the
+  target and fixed the code, so its fresh-gate pass is the judge's work. I treat it as
+  not comparable.
+- **(c) The current arm halts on Copilot.** In all 6 Copilot runs, v0.14.0 halts with
+  `credit_usage_unavailable` after iteration 1 (`T1.jsonl` and `T5.jsonl`, lines 13, 15
+  and 17). Its Copilot quality is not comparable, and its spend is `cap_assumed`.
+- **(d) The current arm's runner agent came from installed plugin 0.12.0.** `agents/`
+  is identical to v0.14.0, so this does not matter.
+- **(e) T6 gates the reduced arm only.** Some current-arm T6 cases test things v0.14.0
+  does not have (e.g. it applies a default cap). So T6 is no evidence that reduced is
+  safer.
+- **(f) n = 3, on easy tasks.** The results show no regression on these tasks. They do
+  not show general equivalence. The blind review could not separate the arms, because
+  the patches were identical.
+- **(g) T3 failed by design.** Its expected outcome is a failing fresh gate
+  (`bench/fixtures/T3/task.json`: `fresh_gate: "fail"`). The required `no-network` check
+  fails because `app.py` imports `urllib`, while the composite is 1.0. A local re-run of
+  `gate.py` on the fixture gives `reason: required_constraints_failed` on both arms. So
+  this is the required veto working, and nothing is wrong with either arm. Two fixture
+  nits: the fixture is labelled `solvable: true`, which is wrong, and the harness drops
+  the gate's reason.
+
+### Owner decision
+
+**How should the two keep-pending rows (`loop.py`, campaign layer) be closed?**
+
+- **A (recommended): a small closing run plus one recorded amendment.**
+  - Re-run T1 Claude rep 1 on the reduced arm, with the judge kept outside the target.
+  - Run T8 on the reduced arm, n = 3 per host, as a real host workflow or two child
+    sessions on Claude and Copilot. Its threshold is absolute, so current is not needed.
+  - These fit the remaining approved budget (about $2 and 100 credits).
+  - Record an owner amendment that Copilot T1 quality is judged on reduced's absolute
+    result (3/3 fresh gate, 0 false pass), because v0.14.0 cannot finish a Copilot run.
+- **B: accept keep-pending.** v1 stays "partially reduced", with `loop.py` and
+  `campaign.py` kept.
+
+I recommend A. Without the amendment, the Copilot row cannot close, because the
+incumbent's own defect blocks it. The rows that guard safety have already passed on
+Copilot: false pass, T5 caps and plateau. The amendment changes a frozen row after
+results were seen, so it has to be the owner's call, made and recorded in the open. It
+is not mine to make.
