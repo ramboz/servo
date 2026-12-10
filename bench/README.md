@@ -27,8 +27,13 @@ the frozen order. R1 uses the effective budget (`--budget-credits` override, els
 at 400 it still reports Copilot dropped. Other models fail closed (`credit_bound_unavailable`).
 T6 runs on all three hosts (no model calls).
 
-## Unverified assumptions (flag until W1/W2/W4/W5 land)
-- Reduced-arm CLI shapes follow the contract table (`ready.py check|launch`, `init.py --target`).
-- T7 adapter probes `skills/judge`, then `skills/design-eval` (the v0.14.0 arm), with the matching script, fake-scores env var and eval dir (visual modality); the T7 copilot-transport case
-  and T3's required-policy flow are not verified live. T3 oracle overlay setup is not yet automated.
-- T9/T5 hook fields read `.servo/runs/*.jsonl`; paid-path code is unit-tested only with fakes.
+## Unverified assumptions (W5 paid path)
+- Paid-path code was exercised with fake CLIs only before the first live run; the smoke pair is the first real check.
+- Both arms get the same committed `.claude/settings.json` (acceptEdits plus a Bash allow-list); the reduced arm adds the Stop hook
+  (Claude `settings.json`; Copilot `.github/hooks/servo-stop.json` `agentStop`, a best-guess format, so whether it fires is the R2 finding).
+- The reduced arm's readiness judge is a real, metered, model-pinned claude call (wrapper in `arms.py`); its cost is charged to the ledger on top of the launch.
+  A `needs_tightening` verdict means the arm refuses to launch and the run records `launched: false`.
+- The current arm's `--agent runner` resolves to the globally installed servo plugin, not the v0.14.0 tree (plugins are not changed here).
+- Current arm on Copilot refuses before dispatch (ADR-0043 `native_capability_unavailable`); recorded as a finding at spend 0.
+- T3 required-policy overlay is automated in `arms.install_required_overlay` (both arms); T9 judge spend is metered, not assumed.
+- `run.py --reps 2,3 --paid-only` runs a subset; a paid run already recorded as `ran` is never repeated.

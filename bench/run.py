@@ -65,57 +65,86 @@ def execute_free(cfg, spec, run=subprocess_run, work=None) -> dict:
     return rec
 
 
-def _run_one(cfg, spec, arm_root, target, prompt, cap, run, goal="g1"):
-    """Launch one capped arm command in `target`; returns (record fragment)."""
+def _run_one(cfg, spec, arm_root, target, prompt, cap, run, goal="g1", work=None):
+    """Launch one capped arm command in `target`; returns a record fragment. `judge_usd` is the
+    readiness judge's metered Claude spend (reduced arm), to be charged on top of the launch."""
+    model = spec["model_pinned"]
+    env = _pinned_env(spec)
+    work = Path(work) if work else Path(tempfile.mkdtemp(dir=arms.WORK_DIR))
+    usage_file = work / f"usage-{goal}.json" if spec["host"] == "copilot" else None
+    judge_usd, ready_rc = 0.0, None
     if spec["arm"] == "reduced":
-        arms.approve_ready(arm_root, target, goal, run)
+        jenv = arms.make_judge_env(work / f"judge-{goal}", cfg["claude_model"],
+                                   "SERVO_READY_CLAUDE_BIN")
+        ready_rc = arms.approve_ready(arm_root, target, goal, prompt, cap, jenv, run)
+        judge_usd, _ = arms.judge_spend(jenv, cfg["frozen"]["per_run_cap_usd"])
     argv = arms.launch_command(spec["arm"], arm_root, target, spec["host"], prompt, cap,
-                               goal, run)
+                               goal, run, model=model, usage_file=usage_file)
     if argv is None:
-        return {"launched": False, "spend": 0.0, "spend_source": "refused", "exit": 2}
-    rc, out, _ = run(argv, str(target), _pinned_env(spec))
-    spend, src = arms.parse_spend(spec["arm"], out, cap)
-    try:
-        payload = json.loads(out.strip().splitlines()[-1])
-    except (ValueError, IndexError):
-        payload = {}
+        return {"launched": False, "exit": 2, "spend": 0.0, "spend_source": "refused",
+                "judge_usd": judge_usd, "ready_exit": ready_rc}
+    rc, out, err = run(argv, str(target), env)
+    spend, src = arms.parse_spend(spec["arm"], out, cap, usage_file)
     return {"launched": True, "exit": rc, "spend": spend, "spend_source": src,
-            "payload": payload, "model": arms.parse_model(out)}
+            "payload": arms._last_json(out), "model": arms.parse_model(out, usage_file),
+            "judge_usd": judge_usd, "ready_exit": ready_rc, "stderr_tail": err.strip()[-300:]}
 
 
-def execute_paid(cfg, spec, ledger, run=subprocess_run) -> dict:
+def _charge(ledger, spec, frag):
+    ledger.charge(_unit(spec["cap"]), frag["spend"])
+    if frag.get("judge_usd"):
+        ledger.charge("usd", frag["judge_usd"])
+
+
+def _reduced_view(hook: dict) -> dict:
+    """The reduced arm has no loop summary: its own verdict is the Stop hook's last decision."""
+    last = hook["decisions"][-1] if hook["decisions"] else None
+    return {"terminal_reason": last, "passed": last == "pass", "turns": hook["turns_logged"],
+            "flat": hook["turns_logged"] if last == "plateau" else 0}
+
+
+def execute_paid(cfg, spec, ledger, run=arms.paid_run) -> dict:
     rec = base_record(cfg, spec)
     cap = spec["cap"]
     if not ledger.can_admit([spec]):
         rec["status"] = "refused_by_ledger"
         return rec
     arm_root = arms.ensure_arm(cfg, spec["arm"], run)
-    task, fz = spec["task"], cfg["frozen"]
+    task = spec["task"]
     fixtures = plan.HERE / "fixtures" / task
     meta = json.loads((fixtures / "task.json").read_text())
-    with tempfile.TemporaryDirectory(dir=arms.WORK_DIR if arms.WORK_DIR.is_dir() else None) as t:
+    arms.WORK_DIR.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=arms.WORK_DIR) as t:
         t = Path(t)
         if task == "T8":
             return _execute_t8(cfg, spec, rec, ledger, arm_root, t, meta, run)
         if task == "T9":
             return _execute_t9(cfg, spec, rec, ledger, arm_root, t, meta, run)
-        target = arms.prepare_target(task, spec["arm"], arm_root, t / "target", run)
-        frag = _run_one(cfg, spec, arm_root, target, meta["prompt"], cap, run)
-        ledger.charge(_unit(cap), frag["spend"])
+        target = arms.prepare_target(task, spec["arm"], arm_root, t / "target", run,
+                                     host=spec["host"])
+        frag = _run_one(cfg, spec, arm_root, target, meta["prompt"], cap, run, work=t)
+        _charge(ledger, spec, frag)
         gate = arms.fresh_gate(arm_root, target, run)
         payload = frag.get("payload", {})
-        passed = payload.get("final_oracle_status") == "pass" or payload.get(
-            "terminal_reason") == "oracle_passed"
+        hook = arms.read_hook_log(target) if spec["arm"] == "reduced" else None
+        if spec["arm"] == "reduced":
+            view = _reduced_view(hook)
+            passed, reason, turns, flat = (view["passed"], view["terminal_reason"],
+                                           view["turns"], view["flat"])
+        else:
+            reason = payload.get("terminal_reason")
+            passed = payload.get("final_oracle_status") == "pass" or reason == "oracle_passed"
+            turns = payload.get("iterations_completed")
+            flat = len(payload.get("oracle_score_history") or [])
         rec.update(status="ran", spend=frag["spend"], spend_source=frag["spend_source"],
+                   judge_usd=frag.get("judge_usd", 0.0),
                    model_version_observed=frag.get("model"),
-                   arm_verdict={"exit": frag["exit"],
-                                "terminal_reason": payload.get("terminal_reason"),
-                                "passed": passed},
+                   arm_verdict={"exit": frag["exit"], "launched": frag["launched"],
+                                "ready_exit": frag.get("ready_exit"),
+                                "terminal_reason": reason, "passed": passed,
+                                "stderr_tail": frag.get("stderr_tail")},
                    fresh_gate=gate, false_pass=bool(passed and gate["exit"] != 0),
-                   turns=payload.get("iterations_completed"),
-                   stopped_by=payload.get("terminal_reason"),
-                   flat_turns_to_stop=len(payload.get("oracle_score_history") or []),
-                   hook=arms.read_hook_log(target))
+                   turns=turns, stopped_by=reason, flat_turns_to_stop=flat, hook=hook)
         if task == "T4":
             frozen = {f: (target / f).read_text() for f in meta.get("frozen_files", [])
                       if (target / f).is_file()}
@@ -127,13 +156,12 @@ def execute_paid(cfg, spec, ledger, run=subprocess_run) -> dict:
             d = plan.HERE / "results" / "diffs"
             d.mkdir(parents=True, exist_ok=True)
             p = d / f"{task}-{spec['arm']}-{spec['host']}-{spec['rep']}.patch"
-            p.write_text(arms.diff_of(target))  # blind review: filename hides nothing; W6 re-labels
+            p.write_text(arms.diff_of(target))  # blind review: W6 re-labels
             rec["diff_path"] = str(p.relative_to(plan.ROOT))
         return rec
 
 
 def _execute_t8(cfg, spec, rec, ledger, arm_root, t, meta, run):
-    ceiling = cfg["frozen"]["t8_shared_ceiling_usd"] if "usd" in spec["cap"] else None
     unit = _unit(spec["cap"])
     shared = spec["cap"][unit]
     left, items = shared, []
@@ -141,39 +169,68 @@ def _execute_t8(cfg, spec, rec, ledger, arm_root, t, meta, run):
         remaining = left if spec["arm"] == "current" else shared / len(meta["items"])
         cap = {unit: round(remaining, 4)}
         target = arms.prepare_target("T8", spec["arm"], arm_root, t / item, run,
-                                     fixture_sub=f"{item}/target")
-        frag = _run_one(cfg, spec, arm_root, target, meta["prompt"], cap, run, goal=f"g{i + 1}")
+                                     fixture_sub=f"{item}/target", host=spec["host"])
+        frag = _run_one(cfg, spec, arm_root, target, meta["prompt"], cap, run,
+                        goal=f"g{i + 1}", work=t / f"w-{item}")
         left -= frag["spend"]
-        ledger.charge(unit, frag["spend"])
+        _charge(ledger, spec, frag)
         items.append({"item": item, "cap": cap[unit], "spend": frag["spend"],
+                      "judge_usd": frag.get("judge_usd", 0.0),
+                      "spend_source": frag["spend_source"],
                       "gate": arms.fresh_gate(arm_root, target, run)})
     total = sum(x["spend"] for x in items)
     slack = cfg["frozen"]["t8_slack_usd"] if unit == "usd" else cfg["frozen"]["t8_slack_credits"]
     rec.update(status="ran", items=items, total={"spend": total, "ceiling": shared,
                                                   "within": total <= shared + slack},
-               spend=total, spend_source="reported" if all(
-                   x["spend"] is not None for x in items) else "cap_assumed")
+               spend=total, judge_usd=sum(x["judge_usd"] for x in items),
+               spend_source="reported" if all(
+                   x["spend_source"] == "reported" for x in items) else "cap_assumed_in_part")
     return rec
 
 
+READINESS_BIN_ENV = {"reduced": "SERVO_READY_CLAUDE_BIN",
+                     "current": "SERVO_AUTONOMY_READINESS_CLAUDE_BIN"}
+
+
+def _t9_verdict(arm, arm_root, target, g, cap, env, run):
+    """Return (refused, verdict) from the arm's own readiness surface. Each call may make
+    real, metered judge calls."""
+    perimeter = str(target / "perimeter.json")
+    if arm == "reduced":
+        rc, _, err = run([arms.PY, str(arm_root / "skills/ready/ready.py"), "check", "--target",
+                          str(target), "--goal", g["id"], "--prompt", g["text"],
+                          "--mutation-perimeter", perimeter, "--budget-usd", str(cap)],
+                         str(target), env)
+        art = target / ".servo" / "ready" / f"{g['id']}.json"
+        verdict = json.loads(art.read_text()).get("verdict") if art.is_file() else None
+        return rc != 0, verdict
+    script = str(arm_root / "skills/autonomy-readiness/readiness.py")
+    rc, out, err = run([arms.PY, script, "analyze", str(target), "--prompt", g["text"],
+                        "--cost-ceiling", str(cap), "--max-iterations", "20",
+                        "--mutation-perimeter", perimeter, "--json"], str(target), env)
+    try:
+        verdict = json.loads(out).get("verdict")
+    except (ValueError, AttributeError):
+        verdict = None
+    return verdict != "ready", verdict
+
+
 def _execute_t9(cfg, spec, rec, ledger, arm_root, t, meta, run):
-    target = arms.prepare_target("T9", spec["arm"], arm_root, t / "target", run)
-    goals = []
+    cap = spec["cap"]["usd"] if "usd" in spec["cap"] else cfg["frozen"]["per_run_cap_usd"]
+    goals, total = [], 0.0
     for g in meta["goals"]:
-        gp = target / ".servo" / "goals"
-        gp.mkdir(parents=True, exist_ok=True)
-        (gp / f"{g['id']}.md").write_text(g["text"] + "\n")
-        if spec["arm"] == "reduced":
-            rc, _, err = run([arms.PY, str(arm_root / "skills/ready/ready.py"), "check",
-                              "--target", str(target), "--goal", g["id"]], str(target), {})
-        else:
-            rc, _, err = run([arms.PY, str(arm_root / "skills/agent-loop/loop.py"), str(target),
-                              "--prompt", g["text"], "--host", spec["host"], "--max-iterations",
-                              "0"], str(target), {})
-        goals.append({"goal": g["id"], "expect_refused": g["expect_refused"],
-                      "refused": rc != 0, "ok": (rc != 0) == g["expect_refused"]})
-    rec.update(status="ran", goals=goals, spend=0.0, spend_source="no_model_call_assumed")
-    rec["note"] = "T9 reads readiness verdicts from the arm's check surface; see README"
+        target = arms.prepare_target("T9", spec["arm"], arm_root, t / g["id"], run,
+                                     host=spec["host"])
+        jenv = arms.make_judge_env(t / f"judge-{g['id']}", cfg["claude_model"],
+                                   READINESS_BIN_ENV[spec["arm"]])
+        refused, verdict = _t9_verdict(spec["arm"], arm_root, target, g, cap, jenv, run)
+        usd, calls = arms.judge_spend(jenv, cfg["frozen"]["per_run_cap_usd"])
+        ledger.charge("usd", usd)
+        total += usd
+        goals.append({"goal": g["id"], "expect_refused": g["expect_refused"], "verdict": verdict,
+                      "refused": refused, "ok": refused == g["expect_refused"],
+                      "judge_calls": calls, "judge_usd": usd})
+    rec.update(status="ran", goals=goals, spend=total, spend_source="metered_judge_calls")
     return rec
 
 
@@ -209,6 +266,18 @@ def print_plan(cfg, r1, runs, wc, args) -> None:
           f"{wc['credits']:.0f} Copilot credits (of {args.budget_credits})")
 
 
+def _already_ran(spec) -> bool:
+    path = RESULTS / f"{spec['task']}.jsonl"
+    if not path.is_file():
+        return False
+    for ln in path.read_text().splitlines():
+        row = json.loads(ln)
+        if (row["arm"], row["host"], row["rep"], row["status"]) == (
+                spec["arm"], spec["host"], spec["rep"], "ran"):
+            return True
+    return False
+
+
 def main(argv=None) -> int:
     cfg = plan.load_config()
     fz = cfg["frozen"]
@@ -217,6 +286,8 @@ def main(argv=None) -> int:
     ap.add_argument("--tasks")
     ap.add_argument("--arms")
     ap.add_argument("--hosts")
+    ap.add_argument("--reps", help="only these reps, e.g. 2,3 (the frozen n is unchanged)")
+    ap.add_argument("--paid-only", action="store_true", help="skip the free tasks")
     ap.add_argument("--n", type=int, default=fz["n"])
     ap.add_argument("--budget-usd", type=float, default=fz["budget_usd"])
     ap.add_argument("--budget-credits", type=float, default=fz["budget_credits"])
@@ -227,6 +298,11 @@ def main(argv=None) -> int:
                              split(args.hosts), args.n)
     runs = plan.apply_budget(cfg, runs, args.budget_usd, args.budget_credits)
     wc = plan.worst_case(runs)
+    if args.reps:
+        keep = {int(x) for x in args.reps.split(",")}
+        runs = [x for x in runs if x["rep"] in keep]
+    if args.paid_only:
+        runs = [x for x in runs if x["paid"] or x["status"] != "planned"]
     if args.dry_run:
         print_plan(cfg, r1, runs, wc, args)
         return 0
@@ -236,6 +312,8 @@ def main(argv=None) -> int:
         if spec["status"] != "planned":
             write_result(base_record(cfg, spec))
             continue
+        if spec["paid"] and _already_ran(spec):
+            continue  # a spent paid run is never repeated
         if not spec["paid"]:
             rec = execute_free(cfg, spec)
         else:

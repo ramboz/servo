@@ -182,3 +182,63 @@ def test_r1_uses_effective_credit_budget():
     assert plan.resolve_r1(CFG, credit_budget=400)["chosen"] is None
     assert plan.resolve_r1(CFG, credit_budget=2500)["chosen"] == "gpt-6.1-sol"
     assert plan.resolve_r1(CFG)["chosen"] == "gpt-6.1-sol"  # config default is 2500
+
+
+def test_parse_spend_copilot_usage_file_and_refusal(tmp_path):
+    uf = tmp_path / "u.json"
+    uf.write_text(json.dumps({"totalNanoAiu": 12_500_000_000, "currentModel": "gpt-6.1-sol"}))
+    assert arms.parse_spend("reduced", "{}", {"credits": 202}, uf) == (12.5, "reported")
+    assert arms.parse_model("{}", uf) == "gpt-6.1-sol"
+    out = json.dumps({"terminal_reason": "native_capability_unavailable"})
+    assert arms.parse_spend("current", out, {"credits": 202}) == (0.0, "refused_before_dispatch")
+
+
+def test_host_flags_pin_model_and_meter_copilot(tmp_path):
+    assert "--model" in arms.host_flags("claude", "m", None)
+    flags = arms.host_flags("copilot", "m", tmp_path / "u.json")
+    assert "--usage-output-file" in flags and "--allow-all-tools" in flags
+
+
+def test_read_hook_log_fired_every_turn(tmp_path):
+    runs = tmp_path / ".servo" / "runs"
+    runs.mkdir(parents=True)
+    rows = [{"turn": 1, "decision": "block"}, {"turn": 2, "decision": "block"},
+            {"turn": 3, "decision": "pass"}]
+    (runs / "s.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    log = arms.read_hook_log(tmp_path)
+    assert log["fired_every_turn"] and log["block_then_continued"]
+    assert arms.read_hook_log(tmp_path / "none")["fired_every_turn"] is False
+
+
+def test_judge_spend_never_counts_a_missing_cost_as_free(tmp_path):
+    env = arms.make_judge_env(tmp_path / "w", "m", "X")
+    Path(env["_cost_log"]).write_text('{"cost": 0.04}\n{"cost": null}\n')
+    assert arms.judge_spend(env, 0.5) == (0.54, 2)
+
+
+def test_judge_wrapper_is_valid_python():
+    compile(arms.JUDGE_WRAPPER, "judge", "exec")
+
+
+def test_write_host_config_registers_stop_hook_for_reduced_only(tmp_path):
+    for arm, host in (("reduced", "claude"), ("current", "claude"), ("reduced", "copilot")):
+        d = tmp_path / f"{arm}-{host}"
+        d.mkdir()
+        arms.write_host_config(d, arm, host)
+    assert "Stop" in json.loads((tmp_path / "reduced-claude/.claude/settings.json").read_text())["hooks"]
+    assert "hooks" not in json.loads((tmp_path / "current-claude/.claude/settings.json").read_text())
+    assert (tmp_path / "reduced-copilot/.github/hooks/servo-stop.json").is_file()
+
+
+def test_charge_adds_judge_cost_to_usd(tmp_path):
+    led = plan.Ledger(25, 2500)
+    runmod._charge(led, {"cap": {"credits": 202}}, {"spend": 50.0, "judge_usd": 0.04})
+    assert led.spent == {"usd": 0.04, "credits": 50.0}
+
+
+def test_already_ran_skips_spent_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(runmod, "RESULTS", tmp_path)
+    spec = {"task": "T1", "arm": "reduced", "host": "claude", "rep": 1}
+    assert not runmod._already_ran(spec)
+    (tmp_path / "T1.jsonl").write_text(json.dumps({**spec, "status": "ran"}) + "\n")
+    assert runmod._already_ran(spec)
