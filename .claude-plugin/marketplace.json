@@ -11,7 +11,7 @@
         "url": "https://github.com/ramboz/servo.git",
         "path": "hosts/claude"
       },
-      "description": "Closed-loop scaffolder for unattended agent operations: oracle scoring, headless agent loops, hooks, and worktree races — tailored to each project's signals."
+      "description": "Oracle-gated unattended agent runs: a compiled oracle, a Stop-hook gate, a CI required check, and a fail-closed readiness check before a capped launch."
     }
   ]
 }

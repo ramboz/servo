@@ -9,7 +9,7 @@ description: >-
   lower-bound), freezes the definition, and installs a `score_design_fidelity`
   component into the project's `oracle.sh`. Also provides a separate bounded
   static-source-contract observer without a model judge. Do not use for ordinary
-  deterministic checks (use scaffold-init / spec-oracle) or the per-iteration judge agent.
+  deterministic checks (use init / spec-oracle) or the per-iteration judge agent.
 ---
 
 # /servo:design-eval — UI design-fidelity eval recipe
@@ -18,7 +18,7 @@ description: >-
 needs a judge, not an assertion, and the judge's score wobbles run-to-run. This
 skill turns that into a **frozen eval component** (servo ADR-0005 / ADR-0006):
 a project-authored `score_design_fidelity` that drops into the existing
-`oracle.sh` + 0/1/2 contract unchanged, so the agent-loop can iterate a UI
+`oracle.sh` + 0/1/2 contract unchanged, so the unattended run can iterate a UI
 toward its mockup and the quality-gate can attest the result.
 
 **Ownership.** servo owns the *mechanism* (capture + judge + freeze + the
@@ -30,7 +30,7 @@ silent `0.0`; a changed policy/dataset/model refuses as stale.
 ## Prerequisites
 
 - A servo-scaffolded target (`oracle.sh` + `.servo/install.json` present — run
-  `/servo:scaffold-init` first).
+  `/servo:init` first).
 - The project can screenshot its UI with **Playwright** (a project
   devDependency; `npx playwright install chromium` once). servo ships no browser.
   **If it is missing, you do not have to remember this:** the scoring run
@@ -53,7 +53,7 @@ silent `0.0`; a changed policy/dataset/model refuses as stale.
     session runs the vision judge itself. **It is not a gating score.** The oracle
     path (`score.py`, the `score_design_fidelity` component) **refuses** `subagent`
     transport with `env_error` regardless of attendance — the discriminator is the
-    *entrypoint*, so even the attended `/servo:agent-loop` gate can never consume a
+    *entrypoint*, so even the attended `/servo:ready` gate can never consume a
     subagent number. Reach the read **only** via `python3 design_eval.py advisory
     <target>`: it captures each screen (any capture provider — pairs naturally with
     `manual` for a non-automatable target), writes a judge request to
@@ -258,7 +258,7 @@ delivery identity or lifecycle completion.
    splices `score_design_fidelity` into `oracle.sh`, registers it in COMPONENTS
    + `.servo/install.json`, and copies the runtime into the target.
 
-6. **Run** — `/servo:quality-gate` (or `/servo:agent-loop`) now includes the
+6. **Run** — `/servo:quality-gate` (or `/servo:ready`) now includes the
    fidelity component in the weighted composite. The component, per run:
    validates the freeze → screenshots the app at each seeded state → judges
    app-vs-reference `n`× under the structured policy → reports a conservative lower bound
@@ -266,7 +266,7 @@ delivery identity or lifecycle completion.
    the sampled + aggregated scores + hashes to `ledger.jsonl`.
 
    **Pair with the loop's plateau noise floor**: pass
-   `/servo:agent-loop --plateau-noise-floor <δ>` (ADR-0005 clause 4) so the
+   `/servo:ready --plateau-noise-floor <δ>` (ADR-0005 clause 4) so the
    wobbling eval cannot fake progress or fake a plateau.
 
 ## Files (in `<target>/.servo/design-eval/`)

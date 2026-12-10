@@ -77,9 +77,6 @@ def _make_valid_plugin_copy(tmpdir: Path) -> Path:
         for file_name in skill["files"]:
             rel = Path("skills") / skill["name"] / file_name
             _copy_required_file(REPO_ROOT / rel, root / rel)
-    for agent in contract["required"]["agents"]:
-        rel = Path("agents") / f"{agent}.md"
-        _copy_required_file(REPO_ROOT / rel, root / rel)
     for template in contract["required"]["templates"]:
         rel = Path("templates") / template
         _copy_required_file(REPO_ROOT / rel, root / rel)
@@ -221,18 +218,18 @@ class ArtifactFailureTests(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_missing_skill_helper_reports_artifact_missing(self):
-        (self.root / "skills" / "scaffold-init" / "scaffold.py").unlink()
+        (self.root / "skills" / "init" / "init.py").unlink()
         result = verify_install.verify_plugin(self.root)
         self.assertFalse(result.ok)
         self.assertIn("artifact_missing", _failure_reasons(result))
-        self.assertIn("skills/scaffold-init/scaffold.py", _failure_paths(result))
+        self.assertIn("skills/init/init.py", _failure_paths(result))
 
     def test_missing_agent_reports_artifact_missing(self):
-        (self.root / "agents" / "judge.md").unlink()
+        (self.root / "skills" / "ready" / "ready.py").unlink()
         result = verify_install.verify_plugin(self.root)
         self.assertFalse(result.ok)
         self.assertIn("artifact_missing", _failure_reasons(result))
-        self.assertIn("agents/judge.md", _failure_paths(result))
+        self.assertIn("skills/ready/ready.py", _failure_paths(result))
 
     def test_missing_template_reports_artifact_missing(self):
         (self.root / "templates" / "components" / "pytest.sh.fragment").unlink()
@@ -320,14 +317,14 @@ class CliTests(unittest.TestCase):
         tmpdir = Path(tempfile.mkdtemp(prefix="servo-verify-install-"))
         try:
             root = _make_valid_plugin_copy(tmpdir)
-            (root / "agents" / "runner.md").unlink()
+            (root / "skills" / "ready" / "ready.py").unlink()
             out = io.StringIO()
             rc = verify_install.run_plugin(root, json_output=True, out=out)
             self.assertEqual(rc, 1)
             payload = json.loads(out.getvalue())
             self.assertEqual(payload["status"], "fail")
             self.assertEqual(payload["failures"][0]["reason"], "artifact_missing")
-            self.assertEqual(payload["failures"][0]["path"], "agents/runner.md")
+            self.assertEqual(payload["failures"][0]["path"], "skills/ready/ready.py")
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
@@ -389,24 +386,24 @@ class ScaffoldVerifierFailureTests(unittest.TestCase):
 
     def test_missing_skill_helper_reports_artifact_missing(self):
         scaffold_py = (
-            self.target / ".claude" / "skills" / f"{SKILL_PREFIX}scaffold-init" / "scaffold.py"
+            self.target / ".claude" / "skills" / f"{SKILL_PREFIX}init" / "init.py"
         )
         scaffold_py.unlink()
         result = verify_install.verify_scaffold(self.target)
         self.assertFalse(result.ok)
         self.assertIn("artifact_missing", _failure_reasons(result))
         self.assertTrue(
-            any("scaffold.py" in path for path in _failure_paths(result)),
+            any("init.py" in path for path in _failure_paths(result)),
             _failure_paths(result),
         )
 
     def test_missing_agent_reports_artifact_missing(self):
-        (self.target / ".claude" / "agents" / f"{AGENT_PREFIX}judge.md").unlink()
+        (self.target / ".claude" / "skills" / f"{SKILL_PREFIX}ready" / "ready.py").unlink()
         result = verify_install.verify_scaffold(self.target)
         self.assertFalse(result.ok)
         self.assertIn("artifact_missing", _failure_reasons(result))
         self.assertTrue(
-            any(f"{AGENT_PREFIX}judge.md" in path for path in _failure_paths(result)),
+            any(f"{SKILL_PREFIX}ready" in path for path in _failure_paths(result)),
             _failure_paths(result),
         )
 
@@ -431,16 +428,16 @@ class ScaffoldVerifierFailureTests(unittest.TestCase):
         )
 
     def test_distinct_failures_when_multiple_artifacts_missing(self):
-        (self.target / ".claude" / "agents" / f"{AGENT_PREFIX}runner.md").unlink()
+        (self.target / ".claude" / "skills" / f"{SKILL_PREFIX}ready" / "ready.py").unlink()
         (self.target / RUNTIME_ROOT / "templates" / "oracle.sh.template").unlink()
         result = verify_install.verify_scaffold(self.target)
         self.assertFalse(result.ok)
         paths = _failure_paths(result)
-        self.assertTrue(any(f"{AGENT_PREFIX}runner.md" in p for p in paths), paths)
+        self.assertTrue(any(f"{SKILL_PREFIX}ready" in p for p in paths), paths)
         self.assertTrue(any("oracle.sh.template" in p for p in paths), paths)
 
     def test_cli_subprocess_failure_exit(self):
-        (self.target / ".claude" / "agents" / f"{AGENT_PREFIX}runner.md").unlink()
+        (self.target / ".claude" / "skills" / f"{SKILL_PREFIX}ready" / "ready.py").unlink()
         result = subprocess.run(
             [
                 sys.executable,
@@ -482,11 +479,11 @@ class ScaffoldStaleSourceReferenceTests(unittest.TestCase):
     def test_plugin_root_reference_in_skill_md_is_flagged(self):
         skill_md = (
             self.target / ".claude" / "skills"
-            / f"{SKILL_PREFIX}scaffold-init" / "SKILL.md"
+            / f"{SKILL_PREFIX}init" / "SKILL.md"
         )
         skill_md.write_text(
             skill_md.read_text()
-            + '\npython3 "${CLAUDE_PLUGIN_ROOT}/skills/scaffold-init/scaffold.py" x\n'
+            + '\npython3 "${CLAUDE_PLUGIN_ROOT}/skills/init/init.py" x\n'
         )
         result = verify_install.verify_scaffold(self.target)
         self.assertFalse(result.ok)
@@ -497,7 +494,7 @@ class ScaffoldStaleSourceReferenceTests(unittest.TestCase):
         )
 
     def test_unresolved_repo_relative_link_in_agent_is_flagged(self):
-        agent = self.target / ".claude" / "agents" / f"{AGENT_PREFIX}judge.md"
+        agent = self.target / ".claude" / "skills" / f"{SKILL_PREFIX}ready" / "SKILL.md"
         agent.write_text(
             agent.read_text()
             + "\nSee [ADR](../docs/decisions/adr-0003-fresh-subagent-roster.md).\n"
@@ -511,10 +508,10 @@ class ScaffoldStaleSourceReferenceTests(unittest.TestCase):
         # so the verifier distinguishes "missing" from "wrong source".
         skill_md = (
             self.target / ".claude" / "skills"
-            / f"{SKILL_PREFIX}agent-loop" / "SKILL.md"
+            / f"{SKILL_PREFIX}quality-gate" / "SKILL.md"
         )
         skill_md.write_text(skill_md.read_text() + "\n${CLAUDE_PLUGIN_ROOT}/x\n")
-        (self.target / ".claude" / "agents" / f"{AGENT_PREFIX}runner.md").unlink()
+        (self.target / ".claude" / "skills" / f"{SKILL_PREFIX}ready" / "ready.py").unlink()
         result = verify_install.verify_scaffold(self.target)
         reasons = _failure_reasons(result)
         self.assertIn("stale_source_reference", reasons)

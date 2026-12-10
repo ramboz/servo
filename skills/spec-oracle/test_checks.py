@@ -56,11 +56,7 @@ DETERMINISTIC_FAMILIES = (
     "command",
     "file_presence",
     "text_invariant",
-    "json_contract",
-    "archive_inventory",
-    "markdown_links",
     "generated_artifact_command",
-    "runtime_reference_scan",
 )
 
 VALID_STATUSES = {"pass", "fail", "env_error", "not_applicable"}
@@ -370,58 +366,6 @@ class TextInvariantTests(_TmpBase):
 # ===========================================================================
 
 
-class JsonContractTests(_TmpBase):
-    def test_required_key_pass(self):
-        self.write("install.json", json.dumps({"servo_version": "0.1.0"}))
-        ev = self.run_check(
-            {"id": "J", "family": "json_contract", "path": "install.json",
-             "required_keys": ["servo_version"]})
-        self.assertEqual(ev["status"], "pass")
-
-    def test_missing_key_fail_names_key(self):
-        self.write("install.json", json.dumps({"other": 1}))
-        ev = self.run_check(
-            {"id": "J", "family": "json_contract", "path": "install.json",
-             "required_keys": ["servo_version"]})
-        self.assertEqual(ev["status"], "fail")
-        self.assertIn("servo_version", ev["message"])
-
-    def test_nested_dotted_key_pass(self):
-        self.write("c.json", json.dumps({"a": {"b": {"c": 1}}}))
-        ev = self.run_check(
-            {"id": "J", "family": "json_contract", "path": "c.json",
-             "required_keys": ["a.b.c"]})
-        self.assertEqual(ev["status"], "pass")
-
-    def test_equals_pass(self):
-        self.write("c.json", json.dumps({"schema_version": 1}))
-        ev = self.run_check(
-            {"id": "J", "family": "json_contract", "path": "c.json",
-             "equals": {"schema_version": 1}})
-        self.assertEqual(ev["status"], "pass")
-
-    def test_equals_mismatch_fail(self):
-        self.write("c.json", json.dumps({"schema_version": 2}))
-        ev = self.run_check(
-            {"id": "J", "family": "json_contract", "path": "c.json",
-             "equals": {"schema_version": 1}})
-        self.assertEqual(ev["status"], "fail")
-        self.assertIn("schema_version", ev["message"])
-
-    def test_invalid_json_is_fail(self):
-        # "is valid JSON" is itself an assertable contract: an existing but
-        # unparseable file fails the contract rather than env-erroring.
-        self.write("bad.json", "{not json,,,}")
-        ev = self.run_check(
-            {"id": "J", "family": "json_contract", "path": "bad.json",
-             "required_keys": ["x"]})
-        self.assertEqual(ev["status"], "fail")
-
-    def test_missing_file_is_env_error(self):
-        ev = self.run_check(
-            {"id": "J", "family": "json_contract", "path": "gone.json",
-             "required_keys": ["x"]})
-        self.assertEqual(ev["status"], "env_error")
 
 
 # ===========================================================================
@@ -429,66 +373,6 @@ class JsonContractTests(_TmpBase):
 # ===========================================================================
 
 
-class ArchiveInventoryTests(_TmpBase):
-    def _make_zip(self, rel: str, names) -> Path:
-        p = self.base / rel
-        with zipfile.ZipFile(p, "w") as zf:
-            for n in names:
-                zf.writestr(n, "x")
-        return p
-
-    def _make_tar(self, rel: str, names) -> Path:
-        p = self.base / rel
-        with tarfile.open(p, "w:gz") as tf:
-            for n in names:
-                data = b"x"
-                info = tarfile.TarInfo(name=n)
-                info.size = len(data)
-                tf.addfile(info, io.BytesIO(data))
-        return p
-
-    def test_zip_contains_pass(self):
-        self._make_zip("rel.zip", ["a/b.txt", "c.txt"])
-        ev = self.run_check(
-            {"id": "A", "family": "archive_inventory", "path": "rel.zip",
-             "contains": ["a/b.txt"]})
-        self.assertEqual(ev["status"], "pass")
-
-    def test_zip_missing_entry_fail_names_entry(self):
-        self._make_zip("rel.zip", ["c.txt"])
-        ev = self.run_check(
-            {"id": "A", "family": "archive_inventory", "path": "rel.zip",
-             "contains": ["a/b.txt"]})
-        self.assertEqual(ev["status"], "fail")
-        self.assertIn("a/b.txt", ev["message"])
-
-    def test_zip_forbidden_entry_fail(self):
-        self._make_zip("rel.zip", ["c.txt", "secret.key"])
-        ev = self.run_check(
-            {"id": "A", "family": "archive_inventory", "path": "rel.zip",
-             "excludes": ["secret.key"]})
-        self.assertEqual(ev["status"], "fail")
-        self.assertIn("secret.key", ev["message"])
-
-    def test_tar_contains_pass(self):
-        self._make_tar("rel.tar.gz", ["x/y.txt"])
-        ev = self.run_check(
-            {"id": "A", "family": "archive_inventory", "path": "rel.tar.gz",
-             "contains": ["x/y.txt"]})
-        self.assertEqual(ev["status"], "pass")
-
-    def test_missing_archive_is_env_error(self):
-        ev = self.run_check(
-            {"id": "A", "family": "archive_inventory", "path": "gone.zip",
-             "contains": ["a"]})
-        self.assertEqual(ev["status"], "env_error")
-
-    def test_not_an_archive_is_env_error(self):
-        self.write("plain.txt", "not an archive")
-        ev = self.run_check(
-            {"id": "A", "family": "archive_inventory", "path": "plain.txt",
-             "contains": ["a"]})
-        self.assertEqual(ev["status"], "env_error")
 
 
 # ===========================================================================
@@ -496,60 +380,6 @@ class ArchiveInventoryTests(_TmpBase):
 # ===========================================================================
 
 
-class MarkdownLinksTests(_TmpBase):
-    def test_local_links_resolve_pass(self):
-        self.write("docs/target.md", "# target\n")
-        self.write("docs/index.md", "See [target](target.md).\n")
-        ev = self.run_check(
-            {"id": "M", "family": "markdown_links", "path": "docs/index.md"})
-        self.assertEqual(ev["status"], "pass")
-
-    def test_broken_link_fail_names_target(self):
-        self.write("docs/index.md", "See [gone](missing.md).\n")
-        ev = self.run_check(
-            {"id": "M", "family": "markdown_links", "path": "docs/index.md"})
-        self.assertEqual(ev["status"], "fail")
-        self.assertIn("missing.md", ev["message"])
-
-    def test_external_links_skipped(self):
-        self.write("docs/index.md",
-                   "[ext](https://example.com) and [mail](mailto:a@b.c)\n")
-        ev = self.run_check(
-            {"id": "M", "family": "markdown_links", "path": "docs/index.md"})
-        self.assertEqual(ev["status"], "pass")
-
-    def test_anchor_fragment_stripped(self):
-        self.write("docs/target.md", "# H\n")
-        self.write("docs/index.md", "[sec](target.md#heading)\n")
-        ev = self.run_check(
-            {"id": "M", "family": "markdown_links", "path": "docs/index.md"})
-        self.assertEqual(ev["status"], "pass")
-
-    def test_missing_markdown_file_is_env_error(self):
-        ev = self.run_check(
-            {"id": "M", "family": "markdown_links", "path": "docs/gone.md"})
-        self.assertEqual(ev["status"], "env_error")
-
-    def test_root_mode_pass(self):
-        # `root` walks every *.md under a directory.
-        self.write("docs/a.md", "# a\n")
-        self.write("docs/b.md", "see [a](a.md)\n")
-        ev = self.run_check(
-            {"id": "M", "family": "markdown_links", "root": "docs"})
-        self.assertEqual(ev["status"], "pass")
-
-    def test_root_mode_broken_fail(self):
-        self.write("docs/a.md", "# a\n")
-        self.write("docs/b.md", "see [gone](missing.md)\n")
-        ev = self.run_check(
-            {"id": "M", "family": "markdown_links", "root": "docs"})
-        self.assertEqual(ev["status"], "fail")
-        self.assertIn("missing.md", ev["message"])
-
-    def test_missing_root_is_env_error(self):
-        ev = self.run_check(
-            {"id": "M", "family": "markdown_links", "root": "no-such-dir"})
-        self.assertEqual(ev["status"], "env_error")
 
 
 # ===========================================================================
@@ -635,50 +465,6 @@ class GeneratedArtifactCommandTests(_TmpBase):
 # ===========================================================================
 
 
-class RuntimeReferenceScanTests(_TmpBase):
-    def test_no_references_pass(self):
-        self.write("src/a.py", "import os\n")
-        ev = self.run_check(
-            {"id": "R", "family": "runtime_reference_scan",
-             "needle": "dead_module", "roots": ["src"]})
-        self.assertEqual(ev["status"], "pass")
-
-    def test_reference_present_fail_names_location(self):
-        self.write("src/a.py", "x = 1\nimport dead_module\n")
-        ev = self.run_check(
-            {"id": "R", "family": "runtime_reference_scan",
-             "needle": "dead_module", "roots": ["src"]})
-        self.assertEqual(ev["status"], "fail")
-        self.assertIn("a.py", ev["message"])
-        self.assertIn("2", ev["message"])  # line number of the hit
-
-    def test_excluded_path_not_scanned(self):
-        # Historical docs are excluded, so a reference there does not fail.
-        self.write("docs/history.md", "we removed dead_module\n")
-        ev = self.run_check(
-            {"id": "R", "family": "runtime_reference_scan",
-             "needle": "dead_module", "roots": ["docs"],
-             "exclude": ["docs/history.md"]})
-        self.assertEqual(ev["status"], "pass")
-
-    def test_regex_needle(self):
-        self.write("src/a.py", "call_old_api()\n")
-        ev = self.run_check(
-            {"id": "R", "family": "runtime_reference_scan",
-             "regex": r"old_\w+", "roots": ["src"]})
-        self.assertEqual(ev["status"], "fail")
-
-    def test_missing_root_is_env_error(self):
-        ev = self.run_check(
-            {"id": "R", "family": "runtime_reference_scan",
-             "needle": "x", "roots": ["does-not-exist"]})
-        self.assertEqual(ev["status"], "env_error")
-
-    def test_no_pattern_is_env_error(self):
-        self.write("src/a.py", "x\n")
-        ev = self.run_check(
-            {"id": "R", "family": "runtime_reference_scan", "roots": ["src"]})
-        self.assertEqual(ev["status"], "env_error")
 
 
 # ===========================================================================

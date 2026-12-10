@@ -128,7 +128,7 @@ Usage:
         set as curated.
 
     python3 eval_authoring.py criteria-split <criteria.md>
-        (Slice 008-05, ADR-0027 Decision #4.) Run ONLY `edd-suitability`
+        (Slice 008-05, ADR-0027 Decision #4.) Run ONLY `ready`
         (015)'s criteria-classification half — the evaluable-vs-human-residual
         split — over a `from-goal`-emitted (or any spec-shaped) AC artifact,
         via the same `oracle_plan.py classify` subprocess `suitability.py`
@@ -174,7 +174,7 @@ over the AC statement text — no LLM, no network call — so a re-run over the
 same plan is reproducible and diffs cleanly (AC5). Cross-skill data exchange
 with spec-006 is the on-disk plan JSON only; servo's established idiom for
 skill-to-skill data is subprocess/JSON, never a Python import across skill
-directories (see `skills/edd-suitability/suitability.py`'s module docstring),
+directories (see the retired suitability module module docstring),
 so the two `residual_judgment` `reason` strings are mirrored here as
 literals rather than imported.
 
@@ -216,7 +216,7 @@ CLASSIFICATION_HUMAN_RESIDUAL = "human-residual"
 class EnvError(Exception):
     """An environment problem (bad/missing path, malformed JSON, malformed
     plan shape) — mapped to a clean exit(2), never a stack trace (mirrors
-    `skills/edd-suitability/suitability.py`'s `EnvError`)."""
+    the retired suitability module `EnvError`)."""
 
     def __init__(self, reason: str, message: str):
         super().__init__(message)
@@ -1807,7 +1807,7 @@ REVIEWER_SOURCE_BUILT_IN = "built-in"
 # Fixed per-invocation wall-clock cap for the two one-shot `claude -p` calls
 # (expansion + review) — mirrors `score.py::_judge_cli`'s fixed 300s bound.
 # Attended authoring (a human is waiting on the result either way), so no
-# separate env-var override knob is offered here (unlike loop.py's unattended
+# separate env-var override knob is offered here (unlike the Stop hook's unattended
 # `SERVO_CLAUDE_TIMEOUT`); a mock claude in tests returns near-instantly.
 CLAUDE_PROMPT_TIMEOUT_SECONDS = 300
 
@@ -2184,7 +2184,7 @@ def criteria_check(criteria_md_path: Path) -> dict:
 def _render_criteria_md(payload: dict) -> str:
     """Render `criteria.md` (AC4): frontmatter + a human-curation surface +
     a plain `## Acceptance criteria` numbered list that `spec-oracle
-    classify` (006) — and, via it, `edd-suitability` (015) — parses
+    classify` (006) — and, via it, `ready` (015) — parses
     unchanged, exactly like a hand-written spec's AC section. The tag /
     rationale / reviewer-flags / approval-status metadata lives in a
     SEPARATE table above that section (never mixed into a numbered item's
@@ -2220,7 +2220,7 @@ def _render_criteria_md(payload: dict) -> str:
         "per-AC approval** (flip `approval_status` to `\"approved\"` in "
         "`criteria.json` once you agree) — the `## Acceptance criteria` "
         "section below feeds `spec-oracle classify` (006) and "
-        "`edd-suitability` (015) exactly like a hand-written spec's AC "
+        "`ready` (015) exactly like a hand-written spec's AC "
         "section. **Once every AC above is approved, run** "
         "`eval_authoring.py criteria-check criteria.md` **before proceeding** "
         "— it reports each AC's approval status and exits non-zero until "
@@ -2377,13 +2377,13 @@ def from_goal_target(
 # --- criteria split (AC5) ----------------------------------------------------
 
 # spec-006's classifier lives at this fixed sibling-skill path (mirrors
-# `skills/edd-suitability/suitability.py`'s own `DEFAULT_ORACLE_PLAN`).
+# the retired suitability module own `DEFAULT_ORACLE_PLAN`).
 ORACLE_PLAN_PATH = Path(__file__).resolve().parent.parent / "spec-oracle" / "oracle_plan.py"
 
 
 def criteria_split(criteria_md_path: Path) -> dict:
     """AC5: run ONLY 015's criteria-classification half over an emitted
-    artifact — the evaluable-vs-human-residual split — NOT edd-suitability's
+    artifact — the evaluable-vs-human-residual split — NOT ready
     full `suitable | needs_evidence | unsuitable` verdict (ADR-0027 Decision
     #4 / ADR-0018): at goal-expansion time there is no target signal or
     reference set yet, so a full verdict would resolve `needs_evidence`
@@ -2396,7 +2396,13 @@ def criteria_split(criteria_md_path: Path) -> dict:
     if not criteria_md_path.is_file():
         raise EnvError(
             "criteria_missing", f"criteria artifact not found: {criteria_md_path}")
-    cmd = [sys.executable, str(ORACLE_PLAN_PATH), "classify", str(criteria_md_path)]
+    cmd = [
+        sys.executable, "-c",
+        "import sys,json;sys.path.insert(0,sys.argv[1]);import oracle_plan as o;"
+        "from pathlib import Path;"
+        "print(json.dumps(o.classify_only(Path(sys.argv[2]),None)))",
+        str(Path(ORACLE_PLAN_PATH).parent), str(criteria_md_path),
+    ]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True)
     except OSError as exc:
@@ -2727,7 +2733,7 @@ def _criteria_split_main(argv: list) -> int:
     parser = argparse.ArgumentParser(
         prog="eval_authoring.py criteria-split",
         description=(
-            "Run only edd-suitability's criteria-classification half (evaluable vs "
+            "Run only ready criteria-classification half (evaluable vs "
             "human-residual) over a spec-shaped AC artifact -- not a full verdict."
         ),
     )

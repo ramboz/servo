@@ -44,7 +44,7 @@ class NeutralClosureTests(unittest.TestCase):
         for name in HELPERS:
             text = (HERE / name).read_text()
             self.assertNotIn("card_", text)
-        for name in ("required_runtime.py", "gate_consumer.py"):
+        for name in ("gate.py", "gate.py"):
             self.assertNotIn("card_", (ROOT / "skills/quality-gate" / name).read_text())
         self.assertNotIn("card_", (ROOT / "skills/spec-oracle/checks.py").read_text())
 

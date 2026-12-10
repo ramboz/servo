@@ -1,0 +1,15 @@
+# servo CI required check. Mark the "servo-gate" job as a required status
+# check in branch protection: an agent can edit its own oracle, CI re-runs it.
+# Deterministic components are re-run here; judged components are not
+# re-judged, only verified against their frozen hash in .servo/.
+name: servo-gate
+on: [pull_request]
+jobs:
+  servo-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Re-run the oracle and verify frozen judged components
+        run: python3 .servo/gate.py . --json --timeout 600

@@ -38,12 +38,12 @@ import sys
 from pathlib import Path
 
 PLUGIN_NAME = "servo"
-_SENTINEL = Path(".github") / "skills" / "agent-loop" / "loop.py"
+_SENTINEL = Path(".github") / "skills" / "quality-gate" / "gate.py"
 
 
 def _is_runtime(root: Path) -> bool:
     """A servo runtime root is one that actually carries the helpers."""
-    return (root / "skills" / "agent-loop" / "loop.py").is_file()
+    return (root / "skills" / "quality-gate" / "gate.py").is_file()
 
 
 def _in_repo_root(start: Path) -> Path | None:

@@ -5,7 +5,7 @@ Use the **current package's** helper paths, not another global Servo install.
 Start with an ordinary scaffolded project and its scalar components:
 
 ```sh
-python3 "$SERVO_ROOT/skills/scaffold-init/scaffold.py" "$TARGET"
+python3 "$SERVO_ROOT/skills/init/init.py" "$TARGET"
 python3 "$SERVO_ROOT/skills/spec-oracle/oracle_plan.py" \
   "$TARGET" "$TARGET/spec/spec.md" --spec-id demo
 ```
@@ -290,7 +290,7 @@ the oracle. That pre-invocation refusal has `run_id: null` and no preserved
 invocation; it cannot attest completion. Repair the installed gate package
 and rerun to obtain bound evidence. A false-only `required: false` annotation
 without policy remains an ordinary scalar overlay.
-Supported loop/goal, hook advice and heartbeat consumers now preserve the
+Supported loop/goal, hook advice and scheduled consumers now preserve the
 overall payload and exact gate path/hash. Inspect required IDs/reasons
 and raw evidence, repair implementation on contradiction, or acquisition/bindings
 on refusal, then rerun. Policy changes require reviewed reapproval; customized

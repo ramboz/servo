@@ -1,7 +1,7 @@
 """
 Surface tests for `skills/quality-gate/SKILL.md` — slice 002-05 (qa-wizard).
 
-Mirrors `skills/scaffold-init/test_skill_surface.py`'s anti-greediness
+Mirrors `skills/init/test_skill_surface.py`'s anti-greediness
 pattern: the SKILL.md description lists both the phrases that *should* fire
 the skill and the phrases that should *not*, so the LLM's trigger-matching
 stays narrow.
@@ -97,11 +97,11 @@ class DescriptionBoundsTests(unittest.TestCase):
             )
 
     def test_excludes_sibling_scaffold_init(self):
-        # AC #1: explicit pointer to scaffold-init as the right skill for
+        # AC #1: explicit pointer to init as the right skill for
         # "set up servo" / "scaffold oracle" so the LLM doesn't grab the wrong one.
         self.assertIn(
-            "/servo:scaffold-init", self.text,
-            "SKILL.md should point users at /servo:scaffold-init for scaffolding requests",
+            "/servo:init", self.text,
+            "SKILL.md should point users at /servo:init for scaffolding requests",
         )
 
 
@@ -181,8 +181,8 @@ class RefusalHandlingTests(unittest.TestCase):
         )
 
     def test_recovery_pointers_present(self):
-        # AC #3: missing-oracle/missing-manifest → suggest scaffold-init.
-        self.assertIn("/servo:scaffold-init", self.text)
+        # AC #3: missing-oracle/missing-manifest → suggest init.
+        self.assertIn("/servo:init", self.text)
         # Timeout → offer longer --timeout.
         self.assertIn("longer", self.body)
         # chmod hint for non-executable oracle.
@@ -231,9 +231,9 @@ class AuditExampleTests(unittest.TestCase):
 class ExternalDriverDocsTests(unittest.TestCase):
     """`gate.py` documents that it can be invoked standalone by an external
     driver (CI pipeline, another agent, a human) as the pass/fail authority
-    over a Compiled oracle, independent of agent-loop — pointing at the
+    over a Compiled oracle, independent of unattended run — pointing at the
     already-shipped stateless / `--json` / closed-exit-code properties as
-    *why*, and cross-linking back to agent-loop's SKILL.md and ADR-0021."""
+    *why*, and citing ADR-0021."""
 
     def setUp(self):
         self.text = _skill_text()
@@ -271,17 +271,8 @@ class ExternalDriverDocsTests(unittest.TestCase):
             "SKILL.md should cite the closed exit-code contract as a reason this works today",
         )
 
-    def test_links_to_agent_loop_skill(self):
-        self.assertIn(
-            "../agent-loop/SKILL.md", self.text,
-            "SKILL.md should cross-link to skills/agent-loop/SKILL.md",
-        )
-
-    def test_links_to_adr_0021(self):
-        self.assertIn(
-            "adr-0021-oracle-first-agent-loop-optional-consumer.md", self.text,
-            "SKILL.md should cross-link to ADR-0021",
-        )
+    def test_cites_adr_0021(self):
+        self.assertIn("ADR-0021", self.text)
 
 
 if __name__ == "__main__":

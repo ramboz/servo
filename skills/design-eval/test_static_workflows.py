@@ -119,7 +119,7 @@ class PublicWorkflowTests(unittest.TestCase):
         if not (sys.flags.isolated and sys.dont_write_bytecode):
             raise AssertionError("run the selected isolated Python with -I -B")
         cls.consumer = load_module(
-            "static_workflow_consumer", ROOT / "skills/quality-gate/gate_consumer.py",
+            "static_workflow_consumer", ROOT / "skills/quality-gate/gate.py",
         )
 
     def setUp(self):
@@ -186,7 +186,7 @@ class PublicWorkflowTests(unittest.TestCase):
                         "source-check/{run_id}/input")
         self.target = self.work / "target"
         self.target.mkdir()
-        self.cli(ROOT / "skills/scaffold-init/scaffold.py", self.target)
+        self.cli(ROOT / "skills/init/init.py", self.target)
         oracle = self.target / "oracle.sh"
         text = oracle.read_text().replace(
             "COMPONENTS=(\n", 'COMPONENTS=(\n  "quality:1"\n',
@@ -254,7 +254,7 @@ class PublicWorkflowTests(unittest.TestCase):
         self.assertEqual(oracle.read_bytes(), driver)
         if self.shape["vendor_engine"]:
             self.assertTrue((self.policy_path.parent / "checks.py").is_file())
-            self.assertTrue((self.policy_path.parent / "required_runtime.py").is_file())
+            self.assertTrue((self.policy_path.parent / "gate.py").is_file())
         self.assertFalse((self.target / ".servo/gate-runs").exists())
         self.select_snapshot(shape["files"])
         return document
@@ -417,7 +417,7 @@ class PublicWorkflowTests(unittest.TestCase):
         self.source_cli("verify", "--package", package, producer=tools)
         target = self.work / "alternate-epoch-target"
         target.mkdir()
-        self.cli(ROOT / "skills/scaffold-init/scaffold.py", target)
+        self.cli(ROOT / "skills/init/init.py", target)
         result = self.cli(
             HERE / "static_contract.py", "prepare", "--target", target,
             "--package", package, "--producer-root", self.producer,

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def load_runtime():
     spec = importlib.util.spec_from_file_location(
-        "required_contract", ROOT / "skills/quality-gate/required_runtime.py")
+        "required_contract", ROOT / "skills/quality-gate/gate.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -29,7 +29,7 @@ class InstalledRequiredGateTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.target = Path(self.tmp.name)
         self.runtime = getattr(self, "package", ROOT)
-        self.cli("scaffold-init/scaffold.py", str(self.target))
+        self.cli("init/init.py", str(self.target))
         oracle = self.target / "oracle.sh"
         text = oracle.read_text().replace(
             "COMPONENTS=(\n", 'COMPONENTS=(\n  "baseline:1"\n')
@@ -261,7 +261,7 @@ weighted_sum="0" """.rstrip())
 
                 output = io.StringIO()
                 with redirect_stdout(output):
-                    code = runtime.run_gate(self.target, intercepted, 30, True, False)
+                    code = runtime.run_required_gate(self.target, intercepted, 30, True, False)
                 payload = json.loads(output.getvalue())
                 self.assertEqual(code, 2, payload)
                 self.assertIn("assertion", payload["required"]["unknown"])
@@ -462,7 +462,7 @@ weighted_sum="0" """.rstrip())
                              str(self.target), "demo")
         self.assertEqual(uninstall.returncode, 2)
         self.assertEqual(snapshot, (self.target / "oracle.sh").read_bytes())
-        force = self.cli("scaffold-init/scaffold.py", str(self.target), "--force")
+        force = self.cli("init/init.py", str(self.target), "--force")
         self.assertNotEqual(force.returncode, 0)
         self.assertEqual(snapshot, (self.target / "oracle.sh").read_bytes())
         self.plan["required_policy"]["enabled"] = False
@@ -529,7 +529,7 @@ weighted_sum="0" """.rstrip())
             extra = ["--vendor-engine"] if operation != "approve" else []
             result = self.overlay(operation, *extra)
             self.assertEqual(result.returncode, 0, result.stderr)
-        (self.out / "required_runtime.py").unlink()
+        (self.out / "gate.py").unlink()
         result, payload = self.gate(THRESHOLD="0")
         self.assertEqual(result.returncode, 0, (result.stderr, payload))
         self.assertEqual(payload["schema_version"], 1)
@@ -549,7 +549,7 @@ weighted_sum="0" """.rstrip())
         self.assertEqual(payload["status"], "pass")
         manifest = self.target / ".servo/install.json"
         manifest.write_bytes(manifest.read_bytes() + b"\n\xff")
-        force = self.cli("scaffold-init/scaffold.py", str(self.target), "--force")
+        force = self.cli("init/init.py", str(self.target), "--force")
         self.assertEqual(force.returncode, 0, force.stderr)
         self.assertNotIn(b"\xff", oracle.read_bytes())
         self.assertNotIn("required_policy", json.loads(manifest.read_text()))
@@ -569,47 +569,11 @@ weighted_sum="0" """.rstrip())
                                  ("install", ["--vendor-engine", "--enable-required"])):
             result = self.overlay(operation, *extra)
             self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.out / "required_runtime.py").is_file())
+        self.assertTrue((self.out / "gate.py").is_file())
         result, payload = self.gate()
         self.assertEqual(result.returncode, 0, payload)
         script.write_text("raise SystemExit(0)\n")
         self.assertEqual(self.gate()[0].returncode, 2)
-
-    def test_ac6_supported_gate_vendor_carries_runtime(self):
-        spec = importlib.util.spec_from_file_location(
-            "loop_vendor", ROOT / "skills/agent-loop/loop.py")
-        loop = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = loop
-        spec.loader.exec_module(loop)
-        path, error = loop._ensure_vendored_gate(self.target)
-        self.assertIsNone(error)
-        self.assertTrue(path.with_name("required_runtime.py").is_file())
-        self.install_required()
-        result = subprocess.run([sys.executable, str(path), str(self.target), "--json"],
-                                capture_output=True, text=True, timeout=30)
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(json.loads(result.stdout)["schema_version"], 2)
-
-    def test_ac6_missing_vendored_runtime_refuses_instead_of_downgrading(self):
-        self.install_required()
-        vendor = self.target / "vendor"
-        vendor.mkdir()
-        gate = vendor / "gate.py"
-        shutil.copyfile(ROOT / "skills/quality-gate/gate.py", gate)
-        for present in (False, True):
-            if present:
-                (self.target / "subject").touch()
-            result = subprocess.run(
-                [sys.executable, str(gate), str(self.target), "--json"],
-                capture_output=True, text=True, timeout=30)
-            payload = json.loads(result.stdout)
-            self.assertEqual(result.returncode, 2, payload)
-            self.assertEqual(payload["schema_version"], 2)
-            self.assertEqual(payload["status"], "env_error")
-            self.assertEqual(payload["reason"], "required_evidence_unavailable")
-            self.assertIn("required_runtime.py", str(payload["required"]))
-            self.assertFalse((self.target / "calls").exists())
-            self.assertFalse((self.target / "quality-calls").exists())
 
     def test_ac6_vendored_checks_and_policy_survive_target_relocation(self):
         for operation, extra in (("generate", ["--vendor-engine"]), ("approve", []),
@@ -655,7 +619,7 @@ weighted_sum="0" """.rstrip())
         from io import StringIO
         output = StringIO()
         with redirect_stdout(output):
-            code = runtime.run_gate(self.target, intercepted, 30, True, False)
+            code = runtime.run_required_gate(self.target, intercepted, 30, True, False)
         self.assertEqual(code, 2)
         self.assertIn("quality composite mismatch",
                       str(json.loads(output.getvalue())["required"]))
@@ -663,7 +627,7 @@ weighted_sum="0" """.rstrip())
     def test_ac6_runtime_vendor_contract_includes_carrier(self):
         contract = json.loads((ROOT / ".claude-plugin/install-contract.json").read_text())
         gate = next(s for s in contract["required"]["skills"] if s["name"] == "quality-gate")
-        self.assertIn("required_runtime.py", gate["files"])
+        self.assertIn("gate.py", gate["files"])
 
     def test_ac6_unsupported_enabled_driver_refuses_reinstall_without_writes(self):
         self.install_required()
@@ -721,7 +685,7 @@ weighted_sum="0" """.rstrip())
         from io import StringIO
         output = StringIO()
         with redirect_stdout(output):
-            code = runtime.run_gate(self.target, intercepted, 30, True, False)
+            code = runtime.run_required_gate(self.target, intercepted, 30, True, False)
         payload = json.loads(output.getvalue())
         self.assertEqual(code, 2)
         self.assertIn("assertion", payload["required"]["failed"])
@@ -786,7 +750,7 @@ weighted_sum="0" """.rstrip())
                     return result.stdout, result.stderr, result.returncode, False
                 output = StringIO()
                 with redirect_stdout(output):
-                    code = runtime.run_gate(self.target, intercepted, 30, True, False)
+                    code = runtime.run_required_gate(self.target, intercepted, 30, True, False)
                 self.assertEqual(code, 2, output.getvalue())
         _, payload = self.gate()
         policy, policy_hash = runtime.installed_policy(self.target)
@@ -825,7 +789,7 @@ weighted_sum="0" """.rstrip())
                     return result.stdout, result.stderr, result.returncode, False
                 output = StringIO()
                 with redirect_stdout(output):
-                    code = runtime.run_gate(self.target, intercepted, 30, True, False)
+                    code = runtime.run_required_gate(self.target, intercepted, 30, True, False)
                 self.assertEqual(code, 2, output.getvalue())
 
     def test_ac6_required_opt_in_preserves_usd_budget_preflight(self):
@@ -849,7 +813,7 @@ weighted_sum="0" """.rstrip())
             shutil.copytree(ROOT / "templates", package / "templates")
             self.runtime = package
             self.install_required()
-            runtime = package / "skills/quality-gate/required_runtime.py"
+            runtime = package / "skills/quality-gate/gate.py"
             runtime.write_text(runtime.read_text() + "\n# reviewed new runtime epoch\n")
             self.install_required()
             result, payload = self.gate()
@@ -869,7 +833,7 @@ weighted_sum="0" """.rstrip())
         from io import StringIO
         output = StringIO()
         with redirect_stdout(output):
-            code = runtime.run_gate(self.target, intercepted, 30, True, False)
+            code = runtime.run_required_gate(self.target, intercepted, 30, True, False)
         payload = json.loads(output.getvalue())
         self.assertEqual(code, 2)
         self.assertIn("assertion", payload["required"]["failed"])

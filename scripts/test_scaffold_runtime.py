@@ -7,7 +7,7 @@ or with pytest:
     uvx pytest -q scripts/test_scaffold_runtime.py
 
 These tests intentionally exercise the project-local scaffold mode without
-touching `scaffold.py`'s default oracle-install behavior (regression below).
+touching `init.py`'s default oracle-install behavior (regression below).
 """
 
 import io
@@ -24,7 +24,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
-SCAFFOLD_INIT_DIR = REPO_ROOT / "skills" / "scaffold-init"
+SCAFFOLD_INIT_DIR = REPO_ROOT / "skills" / "init"
 OLD_XDG_STATE_HOME = None
 TEST_STATE_HOME = None
 sys.path.insert(0, str(SCRIPTS_DIR))
@@ -263,14 +263,14 @@ class IdempotencyTests(unittest.TestCase):
         scaffold_runtime.scaffold_runtime(target)
         helper = (
             target / ".claude" / "skills"
-            / f"{SKILL_PREFIX}scaffold-init" / "scaffold.py"
+            / f"{SKILL_PREFIX}init" / "init.py"
         )
         helper.write_text("# tampered\n")
         scaffold_runtime.scaffold_runtime(target)
         self.assertNotEqual(helper.read_text(), "# tampered\n")
         self.assertEqual(
             helper.read_text(),
-            (SCAFFOLD_INIT_DIR / "scaffold.py").read_text(),
+            (SCAFFOLD_INIT_DIR / "init.py").read_text(),
         )
 
 
@@ -296,7 +296,7 @@ class SelfContainedSmokeTests(unittest.TestCase):
     ) -> subprocess.CompletedProcess:
         vendored = (
             target / ".claude" / "skills"
-            / f"{SKILL_PREFIX}scaffold-init" / "scaffold.py"
+            / f"{SKILL_PREFIX}init" / "init.py"
         )
         return subprocess.run(
             [sys.executable, str(vendored), "detect", str(target)],
@@ -329,7 +329,7 @@ class SelfContainedSmokeTests(unittest.TestCase):
 
 
 class OracleInstallRegressionTests(unittest.TestCase):
-    """Regression: scaffold.py <target> oracle-install is unchanged."""
+    """Regression: init.py <target> oracle-install is unchanged."""
 
     def test_oracle_install_still_writes_expected_shape(self):
         target = _new_target()
@@ -337,7 +337,7 @@ class OracleInstallRegressionTests(unittest.TestCase):
         env = dict(os.environ)
         env["CLAUDE_PLUGIN_ROOT"] = str(REPO_ROOT)
         result = subprocess.run(
-            [sys.executable, str(SCAFFOLD_INIT_DIR / "scaffold.py"), str(target)],
+            [sys.executable, str(SCAFFOLD_INIT_DIR / "init.py"), str(target)],
             capture_output=True,
             text=True,
             env=env,
@@ -373,7 +373,7 @@ class CliTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(
-            (target / ".claude" / "agents" / f"{AGENT_PREFIX}runner.md").is_file()
+            (target / ".claude" / "skills" / f"{SKILL_PREFIX}ready" / "ready.py").is_file()
         )
 
 
@@ -420,10 +420,10 @@ class StalePluginRootRewriteTests(unittest.TestCase):
         # `.claude/skills/servo-<name>/` location instead of the plugin root.
         scaffold_md = (
             self.target / ".claude" / "skills"
-            / f"{SKILL_PREFIX}scaffold-init" / "SKILL.md"
+            / f"{SKILL_PREFIX}init" / "SKILL.md"
         ).read_text()
         self.assertIn(
-            f".claude/skills/{SKILL_PREFIX}scaffold-init/scaffold.py", scaffold_md
+            f".claude/skills/{SKILL_PREFIX}init/init.py", scaffold_md
         )
 
     def test_source_skill_md_unchanged(self):
@@ -437,7 +437,7 @@ class VendoredOracleInstallSelfContainedTests(unittest.TestCase):
     """AC6: the vendored oracle-install runs with CLAUDE_PLUGIN_ROOT unset.
 
     Closes the concrete 007-03 gap: templates are vendored to
-    `<target>/.claude/servo/templates`, and `scaffold.py` must resolve them
+    `<target>/.claude/servo/templates`, and `init.py` must resolve them
     there rather than the stale `plugin_root()/templates` fallback.
     """
 
@@ -447,7 +447,7 @@ class VendoredOracleInstallSelfContainedTests(unittest.TestCase):
         scaffold_runtime.scaffold_runtime(self.target)
         self.vendored_scaffold = (
             self.target / ".claude" / "skills"
-            / f"{SKILL_PREFIX}scaffold-init" / "scaffold.py"
+            / f"{SKILL_PREFIX}init" / "init.py"
         )
 
     def _run(self, args, env):
@@ -490,17 +490,13 @@ class VendoredOracleInstallSelfContainedTests(unittest.TestCase):
 # (regex on the captured command tail after `<helper>.py`) -> reason
 ILLUSTRATIVE_COMMANDS = {
     "gate.py": "needs an already-scaffolded, runnable oracle.sh",
-    "loop.py": "needs a live `claude` binary and burns real cost per iteration",
-    "hook.py": "install/uninstall mutate settings.json against an already-scaffolded "
-    "oracle.sh + .servo/install.json; not a bare-scaffold smoke command",
-    "heartbeat.py": "needs scheduler credentials and an already-scaffolded oracle for "
-    "dispatch/run; not a bare-scaffold smoke command",
+    "ready.py": "check calls a live `claude` binary; launch needs an approved ready artifact",
     "campaign.py": "needs a validated plan file (init) or an existing campaign dir "
     "(record/status); not a bare-scaffold smoke command",
 }
 # helper basename -> list of (argv-after-helper) that the test executes
 RUNNABLE_COMMAND_ARGS = {
-    "scaffold.py": [
+    "init.py": [
         ["<target>"],
         ["<target>", "--force"],
         ["detect", "<target>"],
@@ -552,7 +548,7 @@ class ScaffoldCommandClassificationTests(unittest.TestCase):
         env.pop("CLAUDE_PLUGIN_ROOT", None)
         skills_root = self.target / ".claude" / "skills"
         helper_dir = {
-            "scaffold.py": skills_root / f"{SKILL_PREFIX}scaffold-init",
+            "init.py": skills_root / f"{SKILL_PREFIX}init",
         }
         for helper, arg_sets in RUNNABLE_COMMAND_ARGS.items():
             vendored = helper_dir[helper] / helper
@@ -606,10 +602,10 @@ class LinkResolutionTests(unittest.TestCase):
     def test_adr_link_text_preserved_after_strip(self):
         # The agents linked `[ADR-0003](../docs/decisions/adr-0003-...)` which
         # cannot resolve inside the target; the visible text must survive.
-        judge = self.target / ".claude" / "agents" / f"{AGENT_PREFIX}judge.md"
-        text = judge.read_text()
-        self.assertIn("ADR-0003", text)
-        self.assertNotIn("../docs/decisions/adr-0003", text)
+        gate = self.target / ".claude" / "skills" / f"{SKILL_PREFIX}quality-gate" / "SKILL.md"
+        text = gate.read_text()
+        self.assertIn("ADR-0021", text)
+        self.assertNotIn("../docs/decisions/adr-0021", text)
 
     def test_resolving_link_is_kept(self):
         # A vendored markdown file with a link that resolves inside the target
@@ -618,7 +614,7 @@ class LinkResolutionTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, src, True)
         scaffold_runtime.scaffold_runtime(src)
         skill_md = (
-            src / ".claude" / "skills" / f"{SKILL_PREFIX}scaffold-init" / "SKILL.md"
+            src / ".claude" / "skills" / f"{SKILL_PREFIX}init" / "SKILL.md"
         )
         # Sanity: rewriting must not have stripped ordinary prose links that
         # happen to resolve (there are none required, so this just asserts the
@@ -681,6 +677,7 @@ class IdempotentUpgradePreservesUnmanagedTests(unittest.TestCase):
         settings = claude_root / "settings.json"
         settings.write_text('{"hooks": {}}\n')
         extra_agent = claude_root / "agents" / "my-agent.md"
+        extra_agent.parent.mkdir(parents=True, exist_ok=True)
         extra_agent.write_text("# custom agent\n")
 
         scaffold_runtime.scaffold_runtime(self.target)
@@ -695,7 +692,7 @@ class IdempotentUpgradePreservesUnmanagedTests(unittest.TestCase):
     def test_managed_files_and_manifest_refreshed_on_rerun(self):
         helper = (
             self.target / ".claude" / "skills"
-            / f"{SKILL_PREFIX}scaffold-init" / "scaffold.py"
+            / f"{SKILL_PREFIX}init" / "init.py"
         )
         helper.write_text("# tampered\n")
         manifest_path = self.target / RUNTIME_ROOT / "scaffold-install.json"

@@ -37,7 +37,7 @@ def harness():
 
 
 def reader():
-    return module("output_gate_consumer", "skills/quality-gate/gate_consumer.py")
+    return module("output_gate_consumer", "skills/quality-gate/gate.py")
 
 
 def published(harness, family="command", code=0, *, claim=True, required=True):
@@ -143,7 +143,7 @@ def test_complete_frozen_arguments_and_repeated_reads_are_pure(harness, monkeypa
     raw = rt.load(component["path"])["evidence"][0]
     before = {p: p.read_bytes() for p in harness.target.rglob("*") if p.is_file()}
     calls = []
-    validate = consumer.pins.validate_output_references
+    validate = consumer.validate_output_references
 
     def capture(check, evidence, run_id, base):
         calls.append((check, evidence, run_id, base))
@@ -152,8 +152,8 @@ def test_complete_frozen_arguments_and_repeated_reads_are_pure(harness, monkeypa
     def forbidden(*args, **kwargs):
         pytest.fail("readback must not execute or grade")
 
-    monkeypatch.setattr(consumer.pins, "validate_output_references", capture)
-    monkeypatch.setattr(consumer.pins, "validate_component", forbidden)
+    monkeypatch.setattr(consumer, "validate_output_references", capture)
+    monkeypatch.setattr(consumer, "validate_component", forbidden)
     monkeypatch.setattr(subprocess, "run", forbidden)
     for _ in range(2):
         assert consumer.read(harness.target, accepted)["exit_code"] == 0
@@ -208,7 +208,7 @@ def test_native_read_uses_verified_source_without_cache_io(harness, monkeypatch,
 
     monkeypatch.setattr(subprocess, "run", forbidden)
     monkeypatch.setattr(subprocess, "Popen", forbidden)
-    monkeypatch.setattr(consumer.pins, "validate_component", forbidden)
+    monkeypatch.setattr(consumer, "validate_component", forbidden)
     for _ in range(2):
         assert consumer.read(harness.target, accepted)["exit_code"] == 0
     assert sys.dont_write_bytecode is False
@@ -217,16 +217,16 @@ def test_native_read_uses_verified_source_without_cache_io(harness, monkeypatch,
 
 @pytest.mark.parametrize("cache_mode", ["cold", "forged"])
 def test_consumer_carrier_bootstrap_ignores_bytecode_cache(tmp_path, monkeypatch, cache_mode):
-    for name in ("gate_consumer.py", "required_runtime.py"):
+    for name in ("gate.py", "gate.py"):
         (tmp_path / name).write_bytes((ROOT / "skills/quality-gate" / name).read_bytes())
     if cache_mode == "forged":
-        poison_cache(tmp_path / "required_runtime.py")
+        poison_cache(tmp_path / "gate.py")
     before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
     monkeypatch.setattr(sys, "dont_write_bytecode", False)
-    namespace = {"__name__": "cold_consumer", "__file__": str(tmp_path / "gate_consumer.py")}
-    exec(compile((tmp_path / "gate_consumer.py").read_bytes(), namespace["__file__"], "exec"),
+    namespace = {"__name__": "cold_consumer", "__file__": str(tmp_path / "gate.py")}
+    exec(compile((tmp_path / "gate.py").read_bytes(), namespace["__file__"], "exec"),
          namespace)
-    assert namespace["pins"].finite(1) == 1
+    assert namespace["finite"](1) == 1
     assert before == {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
 
 
@@ -329,62 +329,13 @@ def test_missing_output_on_honest_acquisition_refusal_is_not_fabricated(harness)
         "{run_id}", payload["run_id"])).exists()
 
 
-def test_triage_reports_refuse_mutated_capture_without_erasing_overall(harness):
-    consumer, accepted, root, component = published(harness)
-    heartbeat = module("output_heartbeat", "skills/heartbeat/heartbeat.py")
-    summary = {**accepted, "final_oracle_status": "pass", "cumulative_cost_usd": 0.25}
-    outcome = heartbeat._outcome_from_summary(summary, target=harness.target)
-    assert outcome["oracle_status"] == "pass"
-    inbox = harness.target / ".servo/triage/inbox.jsonl"
-    inbox.parent.mkdir()
-    entry = {"schema_version": heartbeat.SCHEMA_VERSION, "finding_id": "capture",
-             "title": "bound output", "status": "passed", "outcome": outcome}
-    inbox.write_text(json.dumps(entry) + "\n")
-    original_inbox = inbox.read_bytes()
-    original_component = Path(component["path"]).read_bytes()
-    (root / "capture.png").write_bytes(b"changed after passing final handoff")
-    for _ in range(2):
-        records, cause = heartbeat._read_inbox_for_status(inbox)
-        assert cause is None
-        report = records[0]
-        assert report["status"] == "tried"
-        assert report["outcome"]["oracle_status"] == "env_error"
-        assert report["outcome"]["oracle_composite"] is None
-        assert report["outcome"]["oracle"] == accepted["oracle"]
-        assert report["outcome"]["gate_ref"] == accepted["gate_ref"]
-        assert report["outcome"]["oracle_reason"] == "required_evidence_unavailable"
-        assert report["outcome"]["cost_usd"] == 0.25
-        assert report["outcome"]["dispatched_at"] == outcome["dispatched_at"]
-    assert inbox.read_bytes() == original_inbox
-    assert Path(component["path"]).read_bytes() == original_component
-    assert consumer.read(harness.target, accepted)["exit_code"] == 2
-
-
-def test_valid_earlier_output_cannot_clear_later_final_unavailability(harness):
-    _, accepted, _, _ = published(harness)
-    heartbeat = module("unavailable_output_heartbeat", "skills/heartbeat/heartbeat.py")
-    for status in ("env_error", "unknown_interrupted"):
-        outcome = heartbeat._outcome_from_summary(
-            {**accepted, "final_oracle_status": status}, target=harness.target)
-        assert outcome["oracle_status"] == status
-        assert outcome["oracle_composite"] is None
-        assert outcome["oracle"] == accepted["oracle"]
-        assert outcome["gate_ref"] == accepted["gate_ref"]
-
-
 @pytest.mark.parametrize("package", [
-    "hosts/claude", "hosts/codex/plugins/servo", "hosts/copilot/.github", "vendor",
+    "hosts/claude", "hosts/codex/plugins/servo", "hosts/copilot/.github",
 ])
 def test_generated_and_vendored_readers_close_same_output(harness, package):
     _, accepted, root, _ = published(harness)
-    if package == "vendor":
-        loop = module("output_vendor_loop", "skills/agent-loop/loop.py")
-        gate, error = loop._ensure_vendored_gate(harness.target)
-        assert error is None
-        path = gate.with_name("gate_consumer.py")
-    else:
-        path = ROOT / package / "skills/quality-gate/gate_consumer.py"
-    assert path.read_bytes() == (ROOT / "skills/quality-gate/gate_consumer.py").read_bytes()
+    path = ROOT / package / "skills/quality-gate/gate.py"
+    assert path.read_bytes() == (ROOT / "skills/quality-gate/gate.py").read_bytes()
     consumer = module("packaged_output_consumer", path)
     assert consumer.read(harness.target, accepted)["exit_code"] == 0
     (root / "capture.png").write_bytes(b"postpublication package readback mutation")
@@ -404,7 +355,7 @@ def test_output_contract_config_drift_is_rejected_before_using_validator(harness
     def forbidden(*args):
         pytest.fail("unapproved check must not reach output validator")
 
-    monkeypatch.setattr(consumer.pins, "validate_output_references", forbidden)
+    monkeypatch.setattr(consumer, "validate_output_references", forbidden)
     result = consumer.read(harness.target, accepted)
     assert result["exit_code"] == 2
     assert "config content differs" in result["consumer_error"]

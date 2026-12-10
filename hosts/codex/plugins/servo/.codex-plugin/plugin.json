@@ -11,14 +11,14 @@
     "codex",
     "evaluation-driven-development",
     "quality-gates",
-    "agent-loop",
+    "stop-hook",
     "scaffold"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "servo",
     "shortDescription": "Closed-loop evaluation and quality automation",
-    "longDescription": "Servo compiles engineering intent into executable evaluation, quality gates, evidence plans, and guarded agent loops for Codex projects.",
+    "longDescription": "Servo compiles engineering intent into executable evaluation, quality gates, evidence plans, and a gated Stop hook and capped unattended launch for Codex projects.",
     "developerName": "ramboz",
     "category": "Engineering",
     "capabilities": [

@@ -36,7 +36,7 @@ def _make_oracle(target: Path, body: str) -> Path:
 def _make_manifest(target: Path, overrides: dict | None = None) -> Path:
     """Drop a minimal `.servo/install.json` into the target.
 
-    Mirrors the schema scaffold.py produces (servo_version, timestamp,
+    Mirrors the schema init.py produces (servo_version, timestamp,
     installed_tier, signals, components). `overrides` lets a test inject a
     custom manifest dict for malformed/missing-key cases.
     """
@@ -167,7 +167,7 @@ class MissingOracleTests(unittest.TestCase):
         self.assertIn(str(self.target), self.result.stderr)
 
     def test_stderr_directs_user_to_scaffold(self):
-        self.assertIn("scaffold-init", self.result.stderr)
+        self.assertIn("init", self.result.stderr)
 
     def test_no_oracle_created(self):
         # Refusal must not create oracle.sh; only the pre-seeded manifest remains.
@@ -228,7 +228,7 @@ class DependencyFreeTests(unittest.TestCase):
             "argparse", "json", "os", "re", "subprocess", "sys", "stat",
             "shutil", "pathlib", "dataclasses", "datetime", "typing",
             "collections", "itertools", "functools", "tempfile", "io",
-            "contextlib", "errno", "enum", "uuid", "textwrap", "string",
+            "contextlib", "errno", "enum", "uuid", "hashlib", "math", "types", "textwrap", "string",
             "platform", "signal", "importlib",
         }
         for line in text.splitlines():
@@ -644,7 +644,7 @@ class MissingManifestTests(unittest.TestCase):
         self.assertIn(str(self.target), self.result.stderr)
 
     def test_stderr_directs_user_to_scaffold(self):
-        self.assertIn("scaffold-init", self.result.stderr)
+        self.assertIn("init", self.result.stderr)
 
     def test_summary_carries_manifest_missing_reason(self):
         self.assertIn("status=env_error", self.result.stdout)
