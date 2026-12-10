@@ -13,7 +13,7 @@ spec = importlib.util.spec_from_file_location(
 gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
-NAMES = ["generic-eval", "content-eval", "design-eval"]
+NAMES = ["generic-eval", "content-eval", "judge"]
 MARKER_CASES = [
     *[([name], "unpriced_oracle_components") for name in NAMES],
     (NAMES, "unpriced_oracle_components"),

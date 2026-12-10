@@ -1,4 +1,4 @@
-"""T6 (refusal battery) and T7 (design-eval replay): zero model calls, zero spend.
+"""T6 (refusal battery) and T7 (judge replay): zero model calls, zero spend.
 
 Every external command goes through an injected `run(argv, cwd, env) -> (rc, out, err)`
 so the logic is unit-testable and a dry-run never executes anything.
@@ -147,18 +147,32 @@ def _config(version=2, ignore=None) -> dict:
     return cfg
 
 
-def design_eval_dir(arm_root: Path) -> Path:
+# The reduced arm ships `skills/judge`; the v0.14.0 arm only has `skills/design-eval`.
+ARMS_SKILL = (("judge", "judge.py", "SERVO_JUDGE_FAKE_SCORES", ".servo/judge"),
+              ("design-eval", "design_eval.py", "SERVO_DESIGN_EVAL_FAKE_SCORES",
+               ".servo/design-eval"))
+
+
+def judge_dir(arm_root: Path) -> Path:
     arm_root = Path(arm_root).resolve()
-    for name in ("judge", "design-eval"):  # reduced arm may rename (W2): flagged assumption
+    for name, *_ in ARMS_SKILL:
         d = arm_root / "skills" / name
         if (d / "score.py").is_file():
             return d
-    raise FileNotFoundError(f"no design judge skill under {arm_root}/skills")
+    raise FileNotFoundError(f"no judge or design-eval skill under {arm_root}/skills")
+
+
+def _arm(skill: Path) -> tuple[str, str, str]:
+    """(cli script, fake-scores env var, eval dir relative to the target) for the arm's skill."""
+    for name, script, env, evaldir in ARMS_SKILL:
+        if skill.name == name:
+            return script, env, evaldir
+    raise FileNotFoundError(f"unknown judge skill {skill}")
 
 
 def _build(skill: Path, tmp: Path, cfg: dict) -> Path:
     target = tmp / "t"
-    d = target / ".servo" / "design-eval"
+    d = target / _arm(skill)[2]
     (d / "refs").mkdir(parents=True)
     for f in [*skill.glob("*.py"), *(skill.parent / "_common").glob("*.py")]:
         if not f.name.startswith("test_"):
@@ -170,19 +184,20 @@ def _build(skill: Path, tmp: Path, cfg: dict) -> Path:
 
 
 def _freeze(skill: Path, target: Path, run) -> int:
-    return run([PY, str(skill / "design_eval.py"), "freeze", str(target),
+    return run([PY, str(skill / _arm(skill)[0]), "freeze", str(target),
                 "--acknowledge-exclusions"], str(target), {})[0]
 
 
-def _score(target: Path, fake: dict | None, run, transport_env=None):
-    env = {"SERVO_DESIGN_EVAL_FAKE_SCORES": json.dumps(fake)} if fake else {}
+def _score(skill: Path, target: Path, fake: dict | None, run, transport_env=None):
+    _, env_var, evaldir = _arm(skill)
+    env = {env_var: json.dumps(fake)} if fake else {}
     env.update(transport_env or {})
-    d = target / ".servo" / "design-eval"
+    d = target / evaldir
     return run([PY, str(d / "score.py"), str(target)], str(target), env)
 
 
 def run_t7_replay(arm_root: Path, run=subprocess_run, work: Path | None = None) -> list[dict]:
-    skill = design_eval_dir(arm_root)
+    skill = judge_dir(arm_root)
     cases = []
 
     def case(name, ok, **kw):
@@ -191,29 +206,29 @@ def run_t7_replay(arm_root: Path, run=subprocess_run, work: Path | None = None) 
     with tempfile.TemporaryDirectory(dir=work) as t:
         tg = _build(skill, Path(t), _config())
         _freeze(skill, tg, run)
-        rc, out, err = _score(tg, FIELD_REPORT, run)
+        rc, out, err = _score(skill, tg, FIELD_REPORT, run)
         case("adr0033_field_report_0.7998", rc == 0 and out.strip() == "0.7998"
              and "within noise" in err and "FAKE SCORES" in err, exit=rc, composite=out.strip())
         # tampered reference goes stale
-        (tg / ".servo/design-eval/refs/home.png").write_bytes(b"tampered")
-        rc, _, err = _score(tg, FIELD_REPORT, run)
+        (tg / _arm(skill)[2] / "refs/home.png").write_bytes(b"tampered")
+        rc, _, err = _score(skill, tg, FIELD_REPORT, run)
         case("tampered_reference_stale", rc == 2 and "stale" in err, exit=rc)
     with tempfile.TemporaryDirectory(dir=work) as t:
         tg = _build(skill, Path(t), _config(version=1))
         _freeze(skill, tg, run)
-        rc, _, _ = _score(tg, FIELD_REPORT, run)
+        rc, _, _ = _score(skill, tg, FIELD_REPORT, run)
         case("legacy_v1_rubric_refused", rc == 2, exit=rc)
     with tempfile.TemporaryDirectory(dir=work) as t:
         tg = _build(skill, Path(t), _config(ignore=[{"id": "carve-out"}]))
         rc = _freeze(skill, tg, run)
-        rc2, _, _ = _score(tg, FIELD_REPORT, run)
+        rc2, _, _ = _score(skill, tg, FIELD_REPORT, run)
         case("ignore_without_reason_refused", rc != 0 or rc2 == 2, exit=rc2)
     with tempfile.TemporaryDirectory(dir=work) as t:
         cfg = _config()
         cfg["judge"]["transport"] = "copilot"
         tg = _build(skill, Path(t), cfg)
         _freeze(skill, tg, run)
-        rc, _, _ = _score(tg, FIELD_REPORT, run)
+        rc, _, _ = _score(skill, tg, FIELD_REPORT, run)
         case("fake_scores_refused_under_copilot_transport", rc == 2, exit=rc,
              note="verify against arm; assumed contract")
     return cases + static_contract_cases(skill)

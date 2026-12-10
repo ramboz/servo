@@ -282,7 +282,7 @@ quality arithmetic independently; it does not rerun/re-score assertions.
 Unknown takes precedence and retains available failures. A passing component
 does **not** authorize completion when the overall quality gate fails.
 Gate schema2, required-component schema1, static evidence-envelope schema1
-and design-eval-policy schema2 are separate namespaces.
+and judge-policy schema2 are separate namespaces.
 No policy keeps the v1 payload, stdout, `--score-only` and 0/1/2 behavior.
 An identifiable required install with a missing gate-side
 `required_runtime.py` refuses with v2 unknown diagnostics **before** invoking
@@ -297,8 +297,8 @@ on refusal, then rerun. Policy changes require reviewed reapproval; customized
 hooks require explicit migration. This is not served-build attestation or
 proof of native Copilot unattended autonomy. The reusable path is specified
 by [spec 037](../../../docs/specs/037-reusable-design-evidence/spec.md); the
-[static workflow](../../design-eval/examples/static-source-contract.md)
-adds bounded source-contract measurement, not visual quality.
+[static contract](../../judge/examples/static-source-contract.md)
+adds the bounded source-contract comparison, not visual quality.
 
 Executable source and generated-host examples, including generated-artifact,
 concurrency, relocation and mutation controls:

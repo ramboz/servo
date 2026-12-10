@@ -2,9 +2,8 @@
 """Shared frozen-eval harness for servo's non-deterministic fidelity evals
 (servo ADR-0024).
 
-Modality-agnostic primitives extracted from `skills/design-eval/score.py` and
-`design_eval.py` (spec 012) once a second consumer (content-fidelity, spec
-020) needed the same freeze/hash/lower-bound/ledger/install-splice machinery.
+Modality-agnostic primitives extracted from `skills/judge/score.py` and
+`judge.py` (spec 012) once a second consumer (the text modality) needed the same freeze/hash/lower-bound/ledger/install-splice machinery.
 Nothing here knows about images or text — the case shape (which array key
 holds the cases, which per-case fields are files) is a parameter, not a
 hardcoded assumption (ADR-0005's frozen-eval contract, generalized).
@@ -212,28 +211,27 @@ def definition_hash(
     """Hash the *frozen definition* (ADR-0005 clause 2): judge model + decoding,
     sample count / aggregation / delta, threshold, and the case set. Excludes
     the hash-bearing/bookkeeping fields so it is stable and self-consistent —
-    and excludes anything *environmental* (e.g. design-eval's ``app_url``,
+    and excludes anything *environmental* (e.g. the visual modality's ``app_url``,
     where the running app is reached), not part of the eval definition;
     pinning it would force a re-freeze + re-approval on an environment move.
 
     ``cases_key`` is the config key holding the case array (e.g. ``"screens"``
-    for design-eval, ``"cases"`` for content-fidelity). ``case_file_fields``
+    for visual, ``"cases"`` for text). ``case_file_fields``
     lists the per-case fields to pin **by value** into the hashed definition
     (e.g. ``("reference", "setup")``); every other per-case field this hash
     cares about (``id``, ``weight``) is fixed across callers. ``extra_fields``
     lists additional top-level config keys a specific caller wants pinned as
-    part of its definition (e.g. design-eval's screenshot viewport) — this
+    part of its definition (e.g. the visual modality's screenshot viewport) — this
     module itself has no modality-specific fields, so a caller with nothing
-    extra to pin (e.g. content-fidelity) simply omits the argument.
+    extra to pin (e.g. text) simply omits the argument.
 
     **A caller may pass a *different* ``case_file_fields`` tuple here than it
-    passes to :func:`artifact_hashes` for the same case shape** (content-fidelity,
-    spec 020-02, does exactly this). This function only serializes each named
+    passes to :func:`artifact_hashes` for the same case shape** (the text modality does exactly this). This function only serializes each named
     field's *value* — it never reads a file. :func:`artifact_hashes` treats
     its own ``case_file_fields`` argument differently: each named field is
     assumed to be an on-disk path, and its file *content* gets read and
     hashed. A per-case field that describes how to obtain a moving target
-    (e.g. content-fidelity's ``source``: "run this command" / "read this
+    (e.g. the text modality's ``source``: "run this command" / "read this
     file") belongs in *this* function's ``case_file_fields`` (so changing the
     descriptor trips stale) but must be **excluded** from
     :func:`artifact_hashes`'s (content-hashing whatever the descriptor

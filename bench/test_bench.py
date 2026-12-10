@@ -104,6 +104,30 @@ def test_t7_replay_live_on_repo():
     assert all(c["ok"] for c in cases), cases
 
 
+def test_t7_is_arm_aware_for_a_v0_14_tree(tmp_path):
+    skill = tmp_path / "skills" / "design-eval"
+    skill.mkdir(parents=True)
+    for f in ("score.py", "design_eval.py"):
+        (skill / f).write_text("")
+    (skill.parent / "_common").mkdir()
+    assert free_runs.judge_dir(tmp_path) == skill.resolve()
+    assert free_runs._arm(skill) == (
+        "design_eval.py", "SERVO_DESIGN_EVAL_FAKE_SCORES", ".servo/design-eval")
+    calls = []
+
+    def run(cmd, cwd, env):
+        calls.append((cmd, env))
+        return 2, "", "stale"
+    free_runs._freeze(skill, tmp_path, run)
+    free_runs._score(skill, tmp_path, {"home": [1.0]}, run)
+    assert calls[0][0][1].endswith("skills/design-eval/design_eval.py")
+    assert calls[1][0][1].endswith(".servo/design-eval/score.py")
+    assert "SERVO_DESIGN_EVAL_FAKE_SCORES" in calls[1][1]
+    (tmp_path / "skills" / "judge").mkdir()
+    (tmp_path / "skills" / "judge" / "score.py").write_text("")
+    assert free_runs.judge_dir(tmp_path).name == "judge"  # the reduced arm wins
+
+
 def test_t6_rows_refusal_flag():
     def fake(argv, cwd, env):
         return 2, "", "named_refusal: x\n"

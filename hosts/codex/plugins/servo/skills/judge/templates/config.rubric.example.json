@@ -1,0 +1,12 @@
+{
+  "modality": "rubric",
+  "approval_status": "draft",
+  "judge": { "model": "claude-sonnet-4-6", "transport": "api", "temperature": 0.6, "max_tokens": 1024 },
+  "samples": { "n": 4, "k": 1.0, "delta": 0.03 },
+  "threshold": 0.8,
+  "rubric": "Score, in [0,1], whether the answer is correct, concise and cites its source.",
+  "cases": [
+    { "id": "happy-path", "statement": "The answer cites its source.", "reason": "no deterministic check family matched the criterion text", "source": { "type": "file", "path": "outputs/happy-path.txt" }, "weight": 1.0 },
+    { "id": "known-gap", "category": "skip_case", "source": { "type": "file", "path": "outputs/known-gap.txt" } }
+  ]
+}

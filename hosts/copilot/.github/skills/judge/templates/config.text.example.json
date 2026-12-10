@@ -1,0 +1,16 @@
+{
+  "modality": "text",
+  "approval_status": "draft",
+  "judge": { "model": "claude-sonnet-4-6", "transport": "api", "temperature": 0.6, "max_tokens": 1024 },
+  "samples": { "n": 4, "k": 1.0, "delta": 0.03 },
+  "threshold": 0.8,
+  "rubric": "Score, in [0,1], how well the generated text matches the reference in content, tone and style.",
+  "cases": [
+    {
+      "id": "welcome-email",
+      "reference": "refs/welcome-email.txt",
+      "source": { "type": "command", "run": ["node", "scripts/render-welcome.mjs"] },
+      "weight": 1.0
+    }
+  ]
+}

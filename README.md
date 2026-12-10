@@ -141,7 +141,7 @@ preserves immutable run-bound component and declared-output references.
 Only the overall gate verdict is authority, never a component pass alone.
 See the [required-policy walkthrough](skills/spec-oracle/examples/required-policy.md).
 
-The [bounded reusable static observer](skills/design-eval/examples/static-source-contract.md)
+The [bounded reusable static observer](skills/judge/examples/static-source-contract.md)
 compares a project-owned approved source inventory against an independently
 selected closed static snapshot. Manifests define roles, bindings, resources
 and environment; no component implementation or model judge is bundled.

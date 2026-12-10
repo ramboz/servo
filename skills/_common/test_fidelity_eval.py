@@ -2,10 +2,10 @@
 020-01).
 
 Covers AC1 (each exported function directly, with a case shape that is NOT
-design-eval's — a differently-named cases key and file field, to prove the
+visual-modality's — a differently-named cases key and file field, to prove the
 generalization actually works for a second caller), AC2 (score.py's
 two-candidate import probe, run as a real subprocess against each deployment
-layout), AC3 (design_eval.py::init() copies fidelity_eval.py alongside the
+layout), AC3 (judge.py::init() copies fidelity_eval.py alongside the
 existing runtime files), and AC5 (the oracle.sh splice helpers, reused with a
 second, distinct component name).
 
@@ -21,7 +21,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DESIGN_EVAL_DIR = HERE.parent / "design-eval"
+JUDGE_DIR = HERE.parent / "judge"
 
 
 def _load(name, filename):
@@ -33,7 +33,7 @@ def _load(name, filename):
 
 fe = _load("fidelity_eval", "fidelity_eval.py")
 
-# A deliberately non-design-eval case shape: cases key "cases", file field
+# A deliberately non-visual case shape: cases key "cases", file field
 # "target" — proves definition_hash/artifact_hashes/validate_freeze are not
 # secretly still hardcoded to "screens"/"reference"/"setup".
 CASES_KEY = "cases"
@@ -57,7 +57,7 @@ def _base_config(rubric="Score tone/register/reading-level fidelity 0..1."):
 
 
 def _make_eval_dir(tmp: Path, config=None):
-    d = tmp / ".servo" / "content-fidelity"
+    d = tmp / ".servo" / "text-eval"
     (d / "targets").mkdir(parents=True, exist_ok=True)
     (d / "setups").mkdir(parents=True, exist_ok=True)
     (d / "targets" / "landing.txt").write_text("Welcome home.")
@@ -107,7 +107,7 @@ class HashTests(unittest.TestCase):
         self.assertNotEqual(fe.definition_hash(config, CASES_KEY, FILE_FIELDS), h)
 
     def test_definition_hash_has_no_design_eval_specific_knowledge(self):
-        """The shared module must carry zero design-eval-specific field names
+        """The shared module must carry zero visual-specific field names
         (e.g. "viewport") hardcoded into its logic — a config with no such
         key at all, and no extra_fields argument, must hash successfully
         with no special-casing, and adding an unrelated "viewport" value to
@@ -131,7 +131,7 @@ class HashTests(unittest.TestCase):
     def test_definition_hash_extra_fields_is_fully_generic(self):
         """A caller-supplied extra_fields tuple naming something other than
         "viewport" is pinned into the hash just like any other caller's field
-        — proving extra_fields is a generic parameter, not a design-eval
+        — proving extra_fields is a generic parameter, not a visual-modality
         special case."""
         config = _base_config()
         config["reading_level"] = "grade-8"
@@ -253,8 +253,8 @@ class LedgerTests(unittest.TestCase):
 class SpliceHelperReuseTests(unittest.TestCase):
     """AC5: the splice helpers, invoked with a SECOND, distinct component
     name against a throwaway oracle.sh fixture, coexist with an existing
-    component — mirroring test_design_eval.py's InstallTests but proving
-    the logic isn't hardcoded to design-eval's COMPONENT constant."""
+    component — mirroring test_judge.py's InstallTests but proving
+    the logic isn't hardcoded to visual-modality's COMPONENT constant."""
 
     ORACLE = (
         "#!/usr/bin/env bash\nset -euo pipefail\nTHRESHOLD=\"${THRESHOLD:-0.5}\"\n"
@@ -332,11 +332,11 @@ class SpliceHelperReuseTests(unittest.TestCase):
 class ImportResolutionTests(unittest.TestCase):
     """AC2: score.py resolves fidelity_eval via a two-candidate probe. Each
     test runs score.py as a direct subprocess (mirroring oracle.sh's actual
-    `python3 .servo/design-eval/score.py "$PWD"` invocation), never via
+    `python3 .servo/judge/score.py "$PWD"` invocation), never via
     importlib.spec_from_file_location, since that's the real oracle contract."""
 
     def _base_config(self):
-        # 028-01 (ADR-0033): design-eval's score.py requires a structured
+        # 028-01 (ADR-0033): visual-modality's score.py requires a structured
         # schema_version 2 policy (dimensions + ignore); the legacy v1 rubric is
         # rejected. `catalogue` is optional for the score/oracle path.
         return {
@@ -359,7 +359,7 @@ class ImportResolutionTests(unittest.TestCase):
         # Compute the freeze hashes with DESIGN-EVAL'S OWN wrappers (drift-proof —
         # they carry score.py's real `_EXTRA_HASH_FIELDS`, which now pins
         # dimensions/ignore/catalogue, not a hardcoded ("viewport",) tuple).
-        de_score = _load("design_eval_score_for_hash", DESIGN_EVAL_DIR / "score.py")
+        de_score = _load("judge_score_for_hash", JUDGE_DIR / "score.py")
         config["hashes"] = de_score.artifact_hashes(config, d)
         config["approved_content_hash"] = de_score.definition_hash(config)
         config["approval_status"] = "approved"
@@ -368,35 +368,35 @@ class ImportResolutionTests(unittest.TestCase):
     def _run_score(self, score_path: Path) -> subprocess.CompletedProcess:
         env = {
             "PATH": "/usr/bin:/bin",
-            "SERVO_DESIGN_EVAL_FAKE_SCORES": json.dumps({"home": [0.9]}),
+            "SERVO_JUDGE_FAKE_SCORES": json.dumps({"home": [0.9]}),
         }
         return subprocess.run(
             [sys.executable, str(score_path), str(score_path.parent)],
             capture_output=True, text=True, timeout=30, env=env)
 
     def test_resolves_source_layout_sibling(self):
-        # skills/design-eval/score.py next to skills/_common/fidelity_eval.py
+        # skills/judge/score.py next to skills/_common/fidelity_eval.py
         with tempfile.TemporaryDirectory() as t:
             root = Path(t)
-            design_eval_dir = root / "skills" / "design-eval"
+            judge_dir = root / "skills" / "judge"
             common_dir = root / "skills" / "_common"
-            design_eval_dir.mkdir(parents=True)
+            judge_dir.mkdir(parents=True)
             common_dir.mkdir(parents=True)
-            shutil.copyfile(DESIGN_EVAL_DIR / "score.py", design_eval_dir / "score.py")
+            shutil.copyfile(JUDGE_DIR / "score.py", judge_dir / "score.py")
             shutil.copyfile(HERE / "fidelity_eval.py", common_dir / "fidelity_eval.py")
-            self._write_eval_dir(design_eval_dir)
+            self._write_eval_dir(judge_dir)
 
-            proc = self._run_score(design_eval_dir / "score.py")
+            proc = self._run_score(judge_dir / "score.py")
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertAlmostEqual(float(proc.stdout.strip()), 0.9)
 
     def test_resolves_copied_flat_layout(self):
         # score.py and fidelity_eval.py copied flat side by side (the
-        # .servo/design-eval/ deployment shape after install()).
+        # .servo/judge/ deployment shape after install()).
         with tempfile.TemporaryDirectory() as t:
-            target_dir = Path(t) / ".servo" / "design-eval"
+            target_dir = Path(t) / ".servo" / "judge"
             target_dir.mkdir(parents=True)
-            shutil.copyfile(DESIGN_EVAL_DIR / "score.py", target_dir / "score.py")
+            shutil.copyfile(JUDGE_DIR / "score.py", target_dir / "score.py")
             shutil.copyfile(HERE / "fidelity_eval.py", target_dir / "fidelity_eval.py")
             self._write_eval_dir(target_dir)
 
@@ -406,11 +406,11 @@ class ImportResolutionTests(unittest.TestCase):
 
 
 class InitCopiesSharedModuleTests(unittest.TestCase):
-    """AC3: design_eval.py::init() copies fidelity_eval.py alongside score.py
+    """AC3: judge.py::init() copies fidelity_eval.py alongside score.py
     and capture.mjs, sourced from skills/_common/."""
 
     def test_init_copies_fidelity_eval_byte_identical(self):
-        de = _load("design_eval_cli_for_init_test", str(DESIGN_EVAL_DIR / "design_eval.py"))
+        de = _load("judge_cli_for_init_test", str(JUDGE_DIR / "judge.py"))
         with tempfile.TemporaryDirectory() as t:
             target = Path(t)
             eval_dir = de.init(target)
