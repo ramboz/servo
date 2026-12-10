@@ -66,11 +66,18 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    the overlay (`oracle_overlay.py approve <target> <spec-dir> <spec-id>`).
    Confirm with `/servo-v1:quality-gate`.
 3. **ready check**:
+   Write a perimeter file first (any valid JSON; `check` only parses it, so keep
+   it as a note of what the run may touch), e.g. `T/.servo/perimeter.json`:
+   ```json
+   {"allow": ["src/**", "tests/**"], "deny": [".servo/**", "oracle.sh"]}
+   ```
    ```bash
    python3 <plugin>/skills/ready/ready.py check --target T --goal G \
-     --prompt "<objective>" --budget-usd 2
+     --prompt "<objective>" --budget-usd 2 \
+     --mutation-perimeter T/.servo/perimeter.json --host claude
    ```
-   Exit 0 ready, 1 needs_tightening, 2 unsafe or a missing prerequisite. Writes
+   Without `--mutation-perimeter` the check always flags `no_mutation_perimeter`
+   and returns needs_tightening. (Copilot: `--host copilot`.) Exit 0 ready, 1 needs_tightening, 2 unsafe or a missing prerequisite. Writes
    `.servo/ready/G.json` with `approval_status: proposed`. Tighten the prompt and
    re-run until it is `ready`.
 4. **approve** (you, not the agent):
@@ -82,6 +89,9 @@ Use a small repo with tests and a git-clean tree. In a session on that target
 
 `<plugin>` is the plugin directory: `hosts/claude` in a clone, or the installed
 plugin path.
+
+`install-contract.json` still has `scaffold.skill_prefix` (`servo-`) and
+`runtime_root` (`.claude/servo`) unchanged, so use one servo version per target.
 
 ## What to note per run
 
