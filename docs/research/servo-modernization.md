@@ -700,7 +700,7 @@ Copilot halts, which is an upper bound.
 **What still stands.**
 - (a) `ready` refuses short but legitimate prompts. Fix that before relying on it day to day.
 - (f) n = 3 on easy tasks shows no regression; it does not show general equivalence.
-- The "re-run in CI" evidence row is still not-evaluable, because nothing ran in CI.
+- The "re-run in CI" evidence row is still not-evaluable, because nothing ran in CI. (Closed in phase 2: see below.)
 - Copilot T1 passes only through an amendment made after the results were seen.
 - Nothing here changes `main`. Promoting v1 is a separate owner decision.
 
