@@ -20,10 +20,12 @@ tasks in order T8, T4, T2. Frozen constants (n, K, N, budgets) live in `config.j
 Worst case: 7 model-calling tasks × 3 × 2 arms × $0.50 = $21 (T6/T7 are free).
 
 ## R1 outcome (Copilot)
-Only `gpt-6.1-sol` is in the v0.14.0 bound table: bound 201.5 cr, minimum ceiling 202 cr/run;
-12 runs (T1,T5 × 2 arms × 3) = 2424 cr > 400. Other models fail closed
-(`credit_bound_unavailable`). Copilot paid runs are therefore **dropped**; no cap raised.
-T6 still runs on all three hosts (no model calls).
+Only `gpt-6.1-sol` is in the v0.14.0 bound table: bound 201.5 cr, minimum ceiling 202 cr/run.
+Owner raised the credit budget 400 -> 2,500 (v1-poc 070c956): T1,T5 × 2 arms × 3 = 12 runs =
+2,424 cr fits, so `gpt-6.1-sol` is chosen. Copilot T8 (+1,212 cr) does not fit and is dropped by
+the frozen order. R1 uses the effective budget (`--budget-credits` override, else config);
+at 400 it still reports Copilot dropped. Other models fail closed (`credit_bound_unavailable`).
+T6 runs on all three hosts (no model calls).
 
 ## Unverified assumptions (flag until W1/W2/W4/W5 land)
 - Reduced-arm CLI shapes follow the contract table (`ready.py check|launch`, `init.py --target`).

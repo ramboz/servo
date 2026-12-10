@@ -220,7 +220,7 @@ def main(argv=None) -> int:
     ap.add_argument("--budget-credits", type=float, default=fz["budget_credits"])
     args = ap.parse_args(argv)
     split = lambda v: v.split(",") if v else None  # noqa: E731
-    r1 = plan.resolve_r1(cfg)
+    r1 = plan.resolve_r1(cfg, credit_budget=args.budget_credits)
     runs = plan.build_matrix(cfg, r1, split(args.tasks), split(args.arms),
                              split(args.hosts), args.n)
     runs = plan.apply_budget(cfg, runs, args.budget_usd, args.budget_credits)

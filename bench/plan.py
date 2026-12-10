@@ -45,11 +45,12 @@ def load_loop_source(ref: str) -> str:
         check=True, capture_output=True, text=True).stdout
 
 
-def resolve_r1(cfg: dict, source: str | None = None) -> dict:
+def resolve_r1(cfg: dict, source: str | None = None, credit_budget: float | None = None) -> dict:
     """R1: find a pinned Copilot model whose current-arm bound lets n=3 of T1 and T5
     on both arms fit the credit budget. The current arm refuses when bound >= ceiling,
     so the minimum per-run ceiling is floor(bound)+1. Never raises a cap."""
     fz = cfg["frozen"]
+    budget = credit_budget if credit_budget is not None else fz["budget_credits"]
     src = source if source is not None else load_loop_source(cfg["arms"]["current"]["ref"])
     table = parse_bound_table(src)
     runs = 2 * 2 * fz["n"]  # T1,T5 x 2 arms x n
@@ -65,9 +66,9 @@ def resolve_r1(cfg: dict, source: str | None = None) -> dict:
         total = per_run * runs
         models.append({"model": model, "bound": round(bound, 3), "per_run_credits": per_run,
                        "runs": runs, "total_credits": total,
-                       "fits": total <= fz["budget_credits"],
-                       "reason": "fits" if total <= fz["budget_credits"]
-                       else f"{total} > {fz['budget_credits']} credits"})
+                       "fits": total <= budget,
+                       "reason": "fits" if total <= budget
+                       else f"{total} > {budget} credits"})
     chosen = next((m for m in models if m["fits"]), None)
     return {"models": models, "chosen": chosen["model"] if chosen else None,
             "per_run_credits": chosen["per_run_credits"] if chosen else None,
@@ -165,12 +166,15 @@ def apply_budget(cfg: dict, runs: list[dict], usd: float, credits: float) -> lis
     """Drop whole tasks in drop_order (T8, T4, T2) until the worst case fits. Never goes
     below n runs for a remaining task; if still over, the tail is refused by the ledger."""
     runs = [dict(r) for r in runs]
+    limits = {"usd": usd, "credits": credits}
     for task in cfg["drop_order"]:
         wc = worst_case(runs)
-        if wc["usd"] <= usd + 1e-9 and wc["credits"] <= credits + 1e-9:
+        over = {u for u in limits if wc[u] > limits[u] + 1e-9}
+        if not over:
             break
         for r in runs:
-            if r["task"] == task and r["status"] == "planned":
+            if (r["task"] == task and r["status"] == "planned" and r["cap"]
+                    and set(r["cap"]) & over):
                 r["status"] = "dropped"
     # replay in order through a ledger; refuse whatever no longer fits (pairwise)
     led = Ledger(usd, credits)

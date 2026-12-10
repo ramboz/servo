@@ -1,5 +1,5 @@
 {
-  "frozen": {"n": 3, "K": 3, "N": 20, "budget_usd": 25.0, "budget_credits": 400,
+  "frozen": {"n": 3, "K": 3, "N": 20, "budget_usd": 25.0, "budget_credits": 2500,
              "per_run_cap_usd": 0.5, "t8_shared_ceiling_usd": 0.5,
              "t8_slack_usd": 0.5, "t8_slack_credits": 2},
   "arms": {

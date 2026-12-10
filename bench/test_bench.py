@@ -17,18 +17,19 @@ R1 = plan.resolve_r1(CFG)
 
 def matrix(**kw):
     return plan.apply_budget(CFG, plan.build_matrix(CFG, R1, **{}), kw.get("usd", 25.0),
-                             kw.get("cr", 400))
+                             kw.get("cr", 2500))
 
 
 def test_frozen_constants():
     fz = CFG["frozen"]
     assert (fz["n"], fz["K"], fz["N"], fz["budget_usd"], fz["budget_credits"],
-            fz["per_run_cap_usd"]) == (3, 3, 20, 25.0, 400, 0.5)
+            fz["per_run_cap_usd"]) == (3, 3, 20, 25.0, 2500, 0.5)
 
 
-def test_r1_drops_copilot_paid_runs():
-    assert R1["chosen"] is None and R1["copilot_paid_runs"] == "dropped"
-    sol = next(m for m in R1["models"] if m["model"] == "gpt-6.1-sol")
+def test_r1_drops_copilot_paid_runs_at_old_cap():
+    r1 = plan.resolve_r1(CFG, credit_budget=400)
+    assert r1["chosen"] is None and r1["copilot_paid_runs"] == "dropped"
+    sol = next(m for m in r1["models"] if m["model"] == "gpt-6.1-sol")
     assert sol["per_run_credits"] == 202 and sol["total_credits"] == 2424
 
 
@@ -40,9 +41,14 @@ def test_r1_picks_model_when_one_fits():
     assert r["chosen"] == "gpt-6.1-sol" and r["per_run_credits"] == 30
 
 
-def test_worst_case_within_budget_and_copilot_zero():
-    wc = plan.worst_case(matrix())
-    assert wc["usd"] == 21.0 and wc["credits"] == 0
+def test_worst_case_within_budget_copilot_t8_dropped():
+    runs = matrix()
+    wc = plan.worst_case(runs)
+    assert wc["usd"] == 21.0 and wc["credits"] == 2424
+    cp = {(r["task"], r["status"]) for r in runs if r["host"] == "copilot" and r["paid"]}
+    assert cp == {("T1", "planned"), ("T5", "planned"), ("T8", "dropped")}
+    assert all(r["status"] == "planned" for r in runs
+               if r["task"] == "T8" and r["host"] == "claude")
 
 
 def test_arms_interleaved_per_pair():
@@ -51,10 +57,10 @@ def test_arms_interleaved_per_pair():
 
 
 def test_drop_order_t8_then_t4_then_t2():
-    runs = plan.apply_budget(CFG, plan.build_matrix(CFG, R1), 18.0, 400)
+    runs = plan.apply_budget(CFG, plan.build_matrix(CFG, R1), 18.0, 2500)
     dropped = {r["task"] for r in runs if r["status"] == "dropped" and r["host"] == "claude"}
     assert dropped == {"T8"}
-    runs = plan.apply_budget(CFG, plan.build_matrix(CFG, R1), 15.0, 400)
+    runs = plan.apply_budget(CFG, plan.build_matrix(CFG, R1), 15.0, 2500)
     dropped = {r["task"] for r in runs if r["status"] == "dropped" and r["host"] == "claude"}
     assert dropped == {"T8", "T4"}
     assert plan.worst_case(runs)["usd"] <= 15.0
@@ -62,7 +68,7 @@ def test_drop_order_t8_then_t4_then_t2():
 
 def test_ledger_refuses_pair_leaving_arms_equal():
     runs = plan.build_matrix(CFG, R1, tasks=["T1"], hosts=["claude"])
-    out = plan.apply_budget({**CFG, "drop_order": []}, runs, 2.5, 400)
+    out = plan.apply_budget({**CFG, "drop_order": []}, runs, 2.5, 2500)
     ran = [r for r in out if r["status"] == "planned"]
     assert len(ran) % 2 == 0
     assert sum(r["arm"] == "current" for r in ran) == sum(r["arm"] == "reduced" for r in ran)
@@ -134,3 +140,9 @@ def test_cli_dry_run_exit_zero():
     p = subprocess.run([sys.executable, str(plan.HERE / "run.py"), "--dry-run"],
                        capture_output=True, text=True)
     assert p.returncode == 0
+
+
+def test_r1_uses_effective_credit_budget():
+    assert plan.resolve_r1(CFG, credit_budget=400)["chosen"] is None
+    assert plan.resolve_r1(CFG, credit_budget=2500)["chosen"] == "gpt-6.1-sol"
+    assert plan.resolve_r1(CFG)["chosen"] == "gpt-6.1-sol"  # config default is 2500
