@@ -104,7 +104,7 @@ def _is_runtime_file(path: Path, source_root: Path) -> bool:
         return False
     # Test files never ship to host packages, regardless of language — the
     # inventory guard (test_build_host_packages) excludes any `test_*`, so the
-    # `.py`-only filter here would let a `test_*.mjs` (e.g. design-eval's
+    # `.py`-only filter here would let a `test_*.mjs` (e.g. the judge skill's
     # capture_lib node tests) slip into the package and fail that guard.
     if path.name.startswith("test_") and path.suffix in (".py", ".mjs", ".js", ".ts"):
         return False

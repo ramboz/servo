@@ -141,14 +141,11 @@ preserves immutable run-bound component and declared-output references.
 Only the overall gate verdict is authority, never a component pass alone.
 See the [required-policy walkthrough](skills/spec-oracle/examples/required-policy.md).
 
-The [bounded reusable static observer](skills/design-eval/examples/static-source-contract.md)
-compares a project-owned approved source inventory against an independently
-selected closed static snapshot. Manifests define roles, bindings, resources
-and environment; no component implementation or model judge is bundled.
+The [static CSS contract](skills/judge/examples/static-source-contract.md)
+keeps the deterministic, model-free comparison of observed CSS facts against an
+approved source contract; it is part of `skills/judge`.
 It is static measurement, not visual quality, backend authenticity or
-application completion. The actual clean six-helper producer closure is
-byte-pinned against its reviewed source cut. Changed helper bytes refuse and
-require a new approval epoch; approvals are never silently migrated.
+application completion.
 
 Supported Stop-hook and report paths retain the
 native overall payload and exact artifact hashes. Pure readers never recapture

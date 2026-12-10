@@ -29,6 +29,6 @@ T6 runs on all three hosts (no model calls).
 
 ## Unverified assumptions (flag until W1/W2/W4/W5 land)
 - Reduced-arm CLI shapes follow the contract table (`ready.py check|launch`, `init.py --target`).
-- T7 adapter probes `skills/judge` then `skills/design-eval`; the T7 copilot-transport case
+- T7 adapter drives `skills/judge` (visual modality); the T7 copilot-transport case
   and T3's required-policy flow are not verified live. T3 oracle overlay setup is not yet automated.
 - T9/T5 hook fields read `.servo/runs/*.jsonl`; paid-path code is unit-tested only with fakes.

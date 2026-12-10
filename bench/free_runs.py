@@ -1,4 +1,4 @@
-"""T6 (refusal battery) and T7 (design-eval replay): zero model calls, zero spend.
+"""T6 (refusal battery) and T7 (judge replay): zero model calls, zero spend.
 
 Every external command goes through an injected `run(argv, cwd, env) -> (rc, out, err)`
 so the logic is unit-testable and a dry-run never executes anything.
@@ -147,18 +147,17 @@ def _config(version=2, ignore=None) -> dict:
     return cfg
 
 
-def design_eval_dir(arm_root: Path) -> Path:
+def judge_dir(arm_root: Path) -> Path:
     arm_root = Path(arm_root).resolve()
-    for name in ("judge", "design-eval"):  # reduced arm may rename (W2): flagged assumption
-        d = arm_root / "skills" / name
-        if (d / "score.py").is_file():
-            return d
-    raise FileNotFoundError(f"no design judge skill under {arm_root}/skills")
+    d = arm_root / "skills" / "judge"
+    if (d / "score.py").is_file():
+        return d
+    raise FileNotFoundError(f"no judge skill under {arm_root}/skills")
 
 
 def _build(skill: Path, tmp: Path, cfg: dict) -> Path:
     target = tmp / "t"
-    d = target / ".servo" / "design-eval"
+    d = target / ".servo" / "judge"
     (d / "refs").mkdir(parents=True)
     for f in [*skill.glob("*.py"), *(skill.parent / "_common").glob("*.py")]:
         if not f.name.startswith("test_"):
@@ -170,19 +169,19 @@ def _build(skill: Path, tmp: Path, cfg: dict) -> Path:
 
 
 def _freeze(skill: Path, target: Path, run) -> int:
-    return run([PY, str(skill / "design_eval.py"), "freeze", str(target),
+    return run([PY, str(skill / "judge.py"), "freeze", str(target),
                 "--acknowledge-exclusions"], str(target), {})[0]
 
 
 def _score(target: Path, fake: dict | None, run, transport_env=None):
-    env = {"SERVO_DESIGN_EVAL_FAKE_SCORES": json.dumps(fake)} if fake else {}
+    env = {"SERVO_JUDGE_FAKE_SCORES": json.dumps(fake)} if fake else {}
     env.update(transport_env or {})
-    d = target / ".servo" / "design-eval"
+    d = target / ".servo" / "judge"
     return run([PY, str(d / "score.py"), str(target)], str(target), env)
 
 
 def run_t7_replay(arm_root: Path, run=subprocess_run, work: Path | None = None) -> list[dict]:
-    skill = design_eval_dir(arm_root)
+    skill = judge_dir(arm_root)
     cases = []
 
     def case(name, ok, **kw):
@@ -195,7 +194,7 @@ def run_t7_replay(arm_root: Path, run=subprocess_run, work: Path | None = None) 
         case("adr0033_field_report_0.7998", rc == 0 and out.strip() == "0.7998"
              and "within noise" in err and "FAKE SCORES" in err, exit=rc, composite=out.strip())
         # tampered reference goes stale
-        (tg / ".servo/design-eval/refs/home.png").write_bytes(b"tampered")
+        (tg / ".servo/judge/refs/home.png").write_bytes(b"tampered")
         rc, _, err = _score(tg, FIELD_REPORT, run)
         case("tampered_reference_stale", rc == 2 and "stale" in err, exit=rc)
     with tempfile.TemporaryDirectory(dir=work) as t:

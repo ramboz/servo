@@ -116,17 +116,14 @@ class HostPackageTests(unittest.TestCase):
                 description = frontmatter.split("description: >-", 1)[1].strip()
                 self.assertLessEqual(len(description), 1024)
 
-    def test_eval_authoring_discovery_description_preserves_routing_boundary(self):
-        source = (REPO_ROOT / "skills/eval-authoring/SKILL.md").read_bytes()
-        first = build_host_packages._render_codex_skill(source, "eval-authoring")
-        second = build_host_packages._render_codex_skill(source, "eval-authoring")
+    def test_judge_discovery_description_preserves_routing_boundary(self):
+        source = (REPO_ROOT / "skills/judge/SKILL.md").read_bytes()
+        first = build_host_packages._render_codex_skill(source, "judge")
+        second = build_host_packages._render_codex_skill(source, "judge")
         self.assertEqual(first, second)
         description = first.decode().split("---", 2)[1].split("description: >-", 1)[1].strip()
         self.assertLessEqual(len(description), 1024)
-        self.assertIn("free-form goal", description)
         self.assertIn("Do NOT use", description)
-        self.assertIn("design/content fidelity", description)
-        self.assertIn("generic surface", description)
 
     def test_overlong_codex_description_refuses_instead_of_truncating_semantics(self):
         source = b"---\nname: servo:example\ndescription: >-\n  " + b"x" * 1025 + b"\n---\nbody\n"
@@ -248,12 +245,12 @@ class HostPackageTests(unittest.TestCase):
     def test_validate_copilot_package_flags_unsafe_skill(self):
         # AC7 (teeth): the validator rejects a colon-bearing name and an
         # over-limit description injected into the built tree.
-        skill = self.hosts / "copilot/.github/skills/design-eval/SKILL.md"
+        skill = self.hosts / "copilot/.github/skills/judge/SKILL.md"
         skill.write_text(
-            "---\nname: servo:design-eval\ndescription: " + "x" * 1100 + "\n---\nbody\n"
+            "---\nname: servo:judge\ndescription: " + "x" * 1100 + "\n---\nbody\n"
         )
         problems = build_host_packages.validate_copilot_package(self.hosts / "copilot")
-        self.assertTrue(any("design-eval" in p for p in problems), problems)
+        self.assertTrue(any("judge" in p for p in problems), problems)
 
 
 

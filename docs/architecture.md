@@ -408,7 +408,7 @@ static snapshot remains selected.
 The prospective boundary decision is
 [ADR-0046](decisions/adr-0046-component-agnostic-static-evidence.md).
 The reusable walkthrough is
-[`static-source-contract.md`](../skills/design-eval/examples/static-source-contract.md).
+[`static-source-contract.md`](../skills/judge/examples/static-source-contract.md).
 Test-only non-card approvals validate the product path, not a real application
 or an old pilot run. The existing general frozen-quality engine remains
 separate and unchanged.
