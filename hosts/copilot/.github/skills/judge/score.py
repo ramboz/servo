@@ -28,7 +28,6 @@ Python 3.9+ standard library only (servo constraint, ADR-0020).
 from __future__ import annotations
 
 import base64
-import hashlib
 import importlib.util
 import json
 import os
@@ -702,7 +701,9 @@ def judge_text(generated: str, reference: str, config: dict) -> float:
         except subprocess.TimeoutExpired:
             raise EnvError("claude judge timed out") from None
         if proc.returncode != 0:
-            raise EnvError(f"claude judge failed (rc={proc.returncode}): {proc.stderr.strip()[:200]}")
+            raise EnvError(
+                f"claude judge failed (rc={proc.returncode}): {proc.stderr.strip()[:200]}"
+            )
         try:
             envelope = json.loads(proc.stdout)
         except ValueError as e:
@@ -720,10 +721,15 @@ def judge_text(generated: str, reference: str, config: dict) -> float:
             "temperature": float(j.get("temperature", 0.0)),
             "messages": [{"role": "user", "content": prompt}]}
     req = urllib.request.Request(
-        os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/") + "/v1/messages",
+        os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/")
+        + "/v1/messages",
         data=json.dumps(body).encode(),
-        headers={"content-type": "application/json", "x-api-key": api_key,
-                 "anthropic-version": "2023-06-01"})
+        headers={
+            "content-type": "application/json",
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+        },
+    )
     payload = _post_with_retry(req, timeout=180)
     return _parse_score("".join(
         b.get("text", "") for b in payload.get("content", []) if b.get("type") == "text"))

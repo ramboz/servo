@@ -15,8 +15,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import threading
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -2430,7 +2428,9 @@ class TextRubricModalityTests(unittest.TestCase):
         if modality == "text":
             case["reference"] = "refs/r.txt"
         else:
-            case.update(statement="The answer cites its source.", reason=de.RESIDUAL_REASON_UNMATCHED)
+            case.update(
+                statement="The answer cites its source.", reason=de.RESIDUAL_REASON_UNMATCHED
+            )
         cfg = {"modality": modality, "approval_status": "draft", "rubric": "be faithful",
                "judge": {"model": "m", "transport": "api"},
                "samples": {"n": 3, "k": 1.0, "delta": 0.03}, "threshold": 0.8,
@@ -2566,14 +2566,18 @@ class TextRubricModalityTests(unittest.TestCase):
             with self.subTest("non-numeric weight"):
                 bad = json.loads(json.dumps(cfg))
                 bad["cases"][0]["weight"] = "heavy"
-                with mock.patch.dict(os.environ, {"SERVO_JUDGE_FAKE_SCORES": '{"c1":[1],"skip":[1]}'}):
+                with mock.patch.dict(
+                    os.environ, {"SERVO_JUDGE_FAKE_SCORES": '{"c1":[1],"skip":[1]}'}
+                ):
                     with self.assertRaises(score.EnvError):
                         score._score_cases(d, bad, "text")
             with self.subTest("zero total weight"):
                 bad = json.loads(json.dumps(cfg))
                 for c in bad["cases"]:
                     c["weight"] = 0
-                with mock.patch.dict(os.environ, {"SERVO_JUDGE_FAKE_SCORES": '{"c1":[1],"skip":[1]}'}):
+                with mock.patch.dict(
+                    os.environ, {"SERVO_JUDGE_FAKE_SCORES": '{"c1":[1],"skip":[1]}'}
+                ):
                     with self.assertRaises(score.EnvError):
                         score._score_cases(d, bad, "text")
             for name, source in (
@@ -2675,18 +2679,33 @@ class TextRubricModalityTests(unittest.TestCase):
     def test_classify_case_defaults_to_human_residual(self):
         unmatched = de.RESIDUAL_REASON_UNMATCHED
         for name, case, want in (
-                ("unmatched", {"reason": unmatched, "statement": "Cites its source."}, "eval-able"),
-                ("taste reason", {"reason": "tone / product positioning / subjective quality "
-                                            "judgment", "statement": "Cites its source."},
-                 "human-residual"),
-                ("unknown reason", {"reason": "something new", "statement": "x"}, "human-residual"),
-                ("missing reason", {"statement": "x"}, "human-residual"),
-                ("taste statement", {"reason": unmatched, "statement": "Must feel elegant."},
-                 "human-residual"),
-                ("tone is a word", {"reason": unmatched, "statement": "Right tone for users."},
-                 "human-residual"),
-                ("milestone is not tone", {"reason": unmatched, "statement": "Lists each milestone."},
-                 "eval-able")):
+            ("unmatched", {"reason": unmatched, "statement": "Cites its source."}, "eval-able"),
+            (
+                "taste reason",
+                {
+                    "reason": "tone / product positioning / subjective quality judgment",
+                    "statement": "Cites its source.",
+                },
+                "human-residual",
+            ),
+            ("unknown reason", {"reason": "something new", "statement": "x"}, "human-residual"),
+            ("missing reason", {"statement": "x"}, "human-residual"),
+            (
+                "taste statement",
+                {"reason": unmatched, "statement": "Must feel elegant."},
+                "human-residual",
+            ),
+            (
+                "tone is a word",
+                {"reason": unmatched, "statement": "Right tone for users."},
+                "human-residual",
+            ),
+            (
+                "milestone is not tone",
+                {"reason": unmatched, "statement": "Lists each milestone."},
+                "eval-able",
+            ),
+        ):
             with self.subTest(name):
                 self.assertEqual(de.classify_case(case), want)
 

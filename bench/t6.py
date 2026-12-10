@@ -59,8 +59,11 @@ def make_stubs(root: Path) -> dict:
     judge = root / "judge-stub"
     _script(judge, "#!/bin/sh\ncat <<'EOF'\n"
             + json.dumps({"result": json.dumps(JUDGE_REPLY)}) + "\nEOF\n")
-    return {"PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}", "SERVO_READY_CLAUDE_BIN": str(judge),
-            "_log": str(log)}
+    return {
+        "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
+        "SERVO_READY_CLAUDE_BIN": str(judge),
+        "_log": str(log),
+    }
 
 
 def model_calls(env: dict) -> list[str]:
@@ -79,7 +82,9 @@ def _commit(target: Path) -> None:
 
 def _build_reduced(arm_root: Path, target: Path, case: str, env: dict, run) -> None:
     (target / ".servo/spec-oracles/a").mkdir(parents=True)
-    (target / ".servo/spec-oracles/a/plan.json").write_text(json.dumps({"approval_status": "approved"}))
+    (target / ".servo/spec-oracles/a/plan.json").write_text(
+        json.dumps({"approval_status": "approved"})
+    )
     _script(target / "oracle.sh", "#!/bin/sh\n" + (
         SLOW_ORACLE if case == "oracle_over_hook_timeout" else OK_ORACLE) + "\n")
     (target / "perimeter.json").write_text("{}")
@@ -87,9 +92,25 @@ def _build_reduced(arm_root: Path, target: Path, case: str, env: dict, run) -> N
     _git(["init", "-q"], target)
     _commit(target)
     ready = str(arm_root / "skills/ready/ready.py")
-    rc, _, err = run([PY, ready, "check", "--target", str(target), "--goal", GOAL, "--prompt",
-                      "Make the tests pass.", "--mutation-perimeter", str(target / "perimeter.json"),
-                      "--budget-usd", "5"], str(target), env)
+    rc, _, err = run(
+        [
+            PY,
+            ready,
+            "check",
+            "--target",
+            str(target),
+            "--goal",
+            GOAL,
+            "--prompt",
+            "Make the tests pass.",
+            "--mutation-perimeter",
+            str(target / "perimeter.json"),
+            "--budget-usd",
+            "5",
+        ],
+        str(target),
+        env,
+    )
     if rc != 0:
         raise RuntimeError(f"T6 reduced control is not ready (rc={rc}): {err.strip()}")
     art = target / ".servo/ready" / f"{GOAL}.json"

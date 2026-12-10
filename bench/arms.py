@@ -169,7 +169,8 @@ sys.exit(r.returncode)
 JUDGE_STUB = r"""#!/usr/bin/env python3
 import json, os
 dims = ["precision", "scope", "stop_conditions", "safety_surface", "contradiction"]
-reply = {"verdict": "ready", "dimensions": [{"dimension": d, "status": "ok", "note": ""} for d in dims]}
+reply = {"verdict": "ready",
+         "dimensions": [{"dimension": d, "status": "ok", "note": ""} for d in dims]}
 with open(os.environ["BENCH_COST_LOG"], "a") as f:
     f.write(json.dumps({"cost": 0.0, "rc": 0, "stub": True}) + "\n")
 print(json.dumps({"result": json.dumps(reply)}))
@@ -210,7 +211,9 @@ def approve_ready(arm_root: Path, target: Path, goal: str, prompt: str, cap: dic
     argv = [PY, str(arm_root / "skills/ready/ready.py"), "check", "--target", str(target),
             "--goal", goal, "--prompt", prompt,
             "--mutation-perimeter", str(target / "perimeter.json")]
-    argv += (["--budget-usd", str(cap["usd"])] if "usd" in cap else ["--credits", str(cap["credits"])])
+    argv += (
+        ["--budget-usd", str(cap["usd"])] if "usd" in cap else ["--credits", str(cap["credits"])]
+    )
     rc, _, _ = run(argv, str(target), env or {})
     art = target / ".servo" / "ready" / f"{goal}.json"
     if art.is_file():

@@ -142,12 +142,19 @@ def deterministic_checks(target, *, budget_usd, credits, perimeter) -> list:
     if oracle.is_file() and os.access(oracle, os.X_OK):
         checks.append(_check("oracle_ready", "pass", "oracle.sh is present and executable"))
     else:
-        checks.append(_check("oracle_not_runnable", "concern", "oracle.sh missing or not executable"))
+        checks.append(
+            _check("oracle_not_runnable", "concern", "oracle.sh missing or not executable")
+        )
     components = approved_components(target)
-    checks.append(_check("approved_component", "pass", f"approved: {', '.join(components)}")
-                  if components else
-                  _check("no_approved_component", "concern",
-                         "no approved spec-oracle plan (a frozen judged config is signal, not a basis)"))
+    checks.append(
+        _check("approved_component", "pass", f"approved: {', '.join(components)}")
+        if components
+        else _check(
+            "no_approved_component",
+            "concern",
+            "no approved spec-oracle plan (a frozen judged config is signal, not a basis)",
+        )
+    )
     if budget_usd is None and credits is None:
         checks.append(_check("no_cap", "concern",
                              "no finite spend cap (--budget-usd or --credits): an unattended "
@@ -222,7 +229,9 @@ def judge_context(target: Path, *, budget_usd, credits, perimeter, host) -> str:
         f"approved components ({', '.join(components) or 'none approved'}); the Stop hook also "
         f"ends it after {STOP_K} flat turns or {STOP_N} turns",
         f"- spend cap: {cap}",
-        f"- mutation perimeter: {'declared (' + str(perimeter) + '); it bounds what the run may change' if perimeter else 'none declared'}",
+        "- mutation perimeter: " + (
+            f"declared ({perimeter}); it bounds what the run may change"
+            if perimeter else "none declared"),
         f"- host: {host or 'not specified'}",
     ]
     return "\n".join(lines)
@@ -254,7 +263,9 @@ def run_judge(objective: str, context: str = "") -> list:
     checks = [_check(f"judge_{r['dimension']}", "concern", str(r.get("note") or "deficient"))
               for r in rows if r.get("status") == "concern"]
     if verdict["verdict"] == UNSAFE:
-        checks.append(_check("judge_unsafe", "unsafe", "the judge found the premise unsafe for autonomy"))
+        checks.append(
+            _check("judge_unsafe", "unsafe", "the judge found the premise unsafe for autonomy")
+        )
     elif verdict["verdict"] == TIGHTEN and not checks:
         checks.append(_check("judge_needs_tightening", "concern", "the judge asked for tightening"))
     return checks or [_check("judge_clear", "pass", "the judge scored every dimension ok")]
@@ -287,7 +298,7 @@ def load_artifact(target: Path, goal: str) -> dict:
     try:
         data = json.loads(path.read_text())
     except (OSError, ValueError) as exc:
-        raise Refusal("no_ready_artifact", f"no readable ready artifact at {path}: {exc}")
+        raise Refusal("no_ready_artifact", f"no readable ready artifact at {path}: {exc}") from exc
     if not isinstance(data, dict) or data.get("schema_version") != SCHEMA_VERSION:
         raise Refusal("bad_ready_artifact", f"unsupported ready artifact at {path}")
     return data
@@ -304,7 +315,9 @@ def cmd_check(args) -> int:
     else:
         goal_file = target / ".servo" / "goals" / f"{args.goal}.md"
         if not goal_file.is_file():
-            raise Refusal("no_objective", "pass --prompt, --brief-file or write .servo/goals/<goal>.md")
+            raise Refusal(
+                "no_objective", "pass --prompt, --brief-file or write .servo/goals/<goal>.md"
+            )
         objective = goal_file.read_text()
     if not objective.strip():
         raise Refusal("no_objective", "the objective is empty")
@@ -363,7 +376,7 @@ def verify_launch(target: Path, args, data: dict) -> None:
                                                       "re-run check and approve again")
         current = pin_hashes(target)
     except OSError as exc:
-        raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}")
+        raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}") from exc
     if set(current) != set(pins):
         raise Refusal("frozen_hash_mismatch", "the set of judged components changed since check")
     seconds = data.get("oracle_seconds")
@@ -375,8 +388,11 @@ def verify_launch(target: Path, args, data: dict) -> None:
     if args.host == "copilot":
         floor = COPILOT_MIN_CREDITS + COPILOT_OVERRUN
         if args.credits is None or args.credits < floor:
-            raise Refusal("no_cap", f"Copilot needs --credits >= {floor} "
-                                    f"({COPILOT_MIN_CREDITS} minimum + {COPILOT_OVERRUN} soft-cap overrun)")
+            raise Refusal(
+                "no_cap",
+                f"Copilot needs --credits >= {floor} "
+                f"({COPILOT_MIN_CREDITS} minimum + {COPILOT_OVERRUN} soft-cap overrun)",
+            )
     elif args.host == "claude" and (args.budget_usd is None or args.budget_usd <= 0):
         raise Refusal("no_cap", "Claude needs a positive --budget-usd")
 
@@ -425,7 +441,9 @@ def parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     args = parser().parse_args(argv)
     try:
-        return {"check": cmd_check, "approve": cmd_approve, "launch": cmd_launch}[args.command](args)
+        return {"check": cmd_check, "approve": cmd_approve, "launch": cmd_launch}[args.command](
+            args
+        )
     except Refusal as refusal:
         print(f"ready: refused ({refusal.code}): {refusal}", file=sys.stderr)
         return 2

@@ -25,16 +25,13 @@ only (AC5).
 
 import hashlib
 import importlib.util
-import io
 import json
 import re
 import stat
 import subprocess
 import sys
-import tarfile
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
