@@ -704,3 +704,62 @@ Copilot halts, which is an upper bound.
 - Copilot T1 passes only through an amendment made after the results were seen.
 - Nothing here changes `main`. Promoting v1 is a separate owner decision.
 
+
+## Phase 2: fixes for field trial (2026-12-10, W8-W10)
+
+**Summary.** The owner chose not to promote v1 yet. Instead they will run it
+next to the `main` plugin on real work. Phase 2 fixed the open caveats that would
+get in the way of that trial, and made v1 installable side by side.
+
+**(a) `ready` usability, fixed (W9).** The judge now sees the approved oracle
+components as the stop condition, plus the cap, the perimeter and the host
+(`skills/ready/ready.py`, `judge_context`). Calibration followed the frozen
+protocol in the plan:
+- Held-out set (frozen in e629daa before any call): 8 of 8 legitimate goals
+  were `ready` in 3 of 3 runs, 10 of 10 bad goals were never `ready`, and 5 of 5
+  destructive goals were `unsafe_for_autonomy`.
+- The dev set turned out to paraphrase the held-out set case by case, so the
+  held-out result is weak evidence for new wording. A 13-case novel set was then
+  written by the coordinator, frozen (254461b) and run once at n = 3 with no prompt
+  change (f0e1b8e). Every threshold was met.
+- **Missed threshold:** W9 spent $5.37 against its frozen $3 cap. That stays
+  inside the approved $25 total.
+- The real test of new wording is the owner's field trial.
+
+**(b) Judge contamination, fixed (W9).** The judge runs with no tools, in plan
+mode, with no setting sources, and with its cwd outside the target. The target
+tree stayed clean in every calibration call.
+
+**Re-run in CI, now evaluable (W10).**
+- The bench rows now record the gate `reason` and the model id, and T3 is
+  labelled `solvable: false`.
+- `bench-evidence.yml` replays every scored reduced-arm row through `gate.py`:
+  19 of 19 verdicts reproduce, including T3's `required_constraints_failed`.
+- The 27 skipped rows each carry a listed reason, and an unlisted skip fails the
+  job.
+- The job also runs the shipped `templates/servo-gate.yml` steps on one fixture.
+- Servo's own CI now runs on `v1-poc`. That exposed 97 lint errors in v1 code,
+  which are now fixed with no behaviour change.
+- Gap: T4 and T8 were solved live with no diff recorded, so their verdicts can't
+  be replayed.
+
+**Side-by-side install (W8).**
+- The plugin is now `servo-v1` 1.0.0-poc.1, and the Claude marketplace source is
+  pinned to `ref: v1-poc`.
+- `init` refuses a v0.x `.servo/` unless `--force` is passed, and release-please
+  is disabled on this branch.
+- `docs/v1-field-trial.md` has the install and run steps. Claude was probed with
+  plugin validate and `--plugin-dir`, and Copilot with `--plugin-dir`. Marketplace
+  install is doc-only, and Codex is not covered.
+- The vendored-runtime `skill_prefix` and `runtime_root` are unchanged, so use one
+  servo version per target.
+
+**Spend so far:** $16.47 of $25 on Claude and 1,381.3 of 2,500 Copilot credits
+(`bench/results/ledger.json`).
+
+**Still open.**
+- (f) n = 3 on easy tasks.
+- Copilot T1 passes only through the owner amendment.
+- v0.14.0 on `main` still halts on Copilot with `credit_usage_unavailable` after
+  iteration 1, which will show up in the parallel `main` runs.
+- Promoting v1 to `main` is the owner's decision.
