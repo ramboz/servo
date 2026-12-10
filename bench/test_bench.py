@@ -306,3 +306,18 @@ def test_t8_missing_result_file_is_not_run_not_free_when_unreadable(tmp_path):
     f = tmp_path / "o"
     f.write_text("garbage")
     assert d._item_spend("claude", {"usd": 0.1}, f, tmp_path / "u") == (0.1, "cap_assumed")
+
+
+def test_t8_copilot_parent_env_reaches_child_shell_without_global_config():
+    import t8_delegate as d
+    env = d.parent_env("copilot", "m", lambda: FAKE)
+    assert env == {"COPILOT_GITHUB_TOKEN": FAKE, "GH_TOKEN": FAKE}
+    assert d.parent_env("claude", "m") == {"ANTHROPIC_MODEL": "m"}
+
+
+def test_ledger_save_keeps_notes(tmp_path):
+    p = tmp_path / "l.json"
+    p.write_text(json.dumps({"budget": {}, "spent": {"usd": 0, "credits": 0}, "notes": ["keep"]}))
+    led = plan.Ledger.load(p, 1, 1)
+    led.charge("usd", 0.1)
+    assert json.loads(p.read_text())["notes"] == ["keep"]

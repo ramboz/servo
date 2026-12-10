@@ -143,7 +143,11 @@ class Ledger:
 
     def save(self) -> None:
         if self.path:
-            self.path.write_text(json.dumps({"budget": self.budget, "spent": self.spent}, indent=2))
+            notes = []
+            if self.path.exists():
+                notes = json.loads(self.path.read_text()).get("notes", [])
+            self.path.write_text(json.dumps({"budget": self.budget, "spent": self.spent,
+                                             "notes": notes}, indent=2))
 
     @classmethod
     def load(cls, path: Path, usd: float, credits: float) -> "Ledger":

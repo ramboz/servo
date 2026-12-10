@@ -28,25 +28,43 @@ def split_caps(unit: str, ceiling: float) -> dict:
 
 def item_command(arm_root: Path, target: Path, host: str, cap: dict, flags: list[str],
                  launch_out: Path, result_out: Path) -> str:
+    """One item's instructions for the parent. Claude runs it as a single shell line. Copilot's
+    model refuses a dynamic `eval`, so there the parent runs the printed command itself."""
     launch = [arms.PY, str(arm_root / "skills/ready/ready.py"), "launch", "--target", str(target),
               "--goal", "g1", "--host", host]
     launch += (["--budget-usd", str(cap["usd"])] if "usd" in cap
                else ["--credits", str(cap["credits"])])
-    return (f"cd {shlex.quote(str(target))} && {shlex.join(launch)} > {shlex.quote(str(launch_out))}"
-            f" && eval \"$(cat {shlex.quote(str(launch_out))}) {shlex.join(flags)}\""
-            f" > {shlex.quote(str(result_out))}")
+    q = shlex.quote
+    if host == "claude":
+        return (f"cd {q(str(target))} && {shlex.join(launch)} > {q(str(launch_out))}"
+                f" && eval \"$(cat {q(str(launch_out))}) {shlex.join(flags)}\""
+                f" > {q(str(result_out))}")
+    return (f"(a) run `{shlex.join(launch)} | tee {q(str(launch_out))}`; it prints one capped "
+            f"command line. (b) In the directory {q(str(target))}, run that printed line "
+            f"verbatim with this appended: `{shlex.join(flags)} > {q(str(result_out))}`")
 
 
 def parent_prompt(commands: list[str]) -> str:
     steps = "\n".join(f"{i}. {c}" for i, c in enumerate(commands, 1))
     return ("You are a campaign dispatcher for a two-item campaign under one shared spend "
             "ceiling. Do not read or edit any code yourself. Run the shell commands below "
-            "one after the other, exactly as written, each in its own shell call, and start "
-            "the next only after the previous one has finished. Each can take several minutes: "
+            "one after the other, exactly as written, each in its own shell call (or calls, "
+            "for the lettered parts), and start the next only after the previous one has "
+            "finished. Each can take several minutes: "
             f"allow up to {ITEM_TIMEOUT_MS // 60000} minutes for it (a shell timeout of "
             f"{ITEM_TIMEOUT_MS} ms, or wait for it to finish). If a command fails, do not "
             "retry it or work around it; continue with the next. When both have run, reply "
             "with one line: done.\n\n" + steps)
+
+
+def parent_env(host: str, model: str, token_fn=None) -> dict:
+    """Copilot strips COPILOT_GITHUB_TOKEN from its shell tool, so the child sessions the parent
+    launches would fall back to the ambient personal GH_TOKEN (no Copilot access). The entitled
+    token is therefore also set as GH_TOKEN, for this process tree only; never written anywhere."""
+    if host == "claude":
+        return {"ANTHROPIC_MODEL": model}
+    tok = token_fn()
+    return {"COPILOT_GITHUB_TOKEN": tok, "GH_TOKEN": tok}
 
 
 def parent_command(host: str, prompt: str, model: str, cap: dict, usage_file: Path) -> list[str]:
@@ -66,6 +84,20 @@ def _item_spend(host: str, cap: dict, out_file: Path, usage_file: Path):
         return 0.0, "item_not_run"
     return arms.parse_spend("reduced", out_file.read_text(), cap,
                             usage_file if host == "copilot" else None)
+
+
+def _final_message(host: str, out: str) -> str:
+    if host == "claude":
+        return str(arms._last_json(out).get("result"))[-300:]
+    last = ""
+    for ln in out.splitlines():
+        try:
+            row = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("type") == "assistant.message":
+            last = str((row.get("data") or {}).get("content") or last)
+    return last[-300:]
 
 
 def execute_t8_delegated(cfg: dict, spec: dict, ledger, rec: dict, run=arms.paid_run) -> dict:
@@ -97,10 +129,8 @@ def execute_t8_delegated(cfg: dict, spec: dict, ledger, rec: dict, run=arms.paid
             targets[item] = tgt
         parent_usage = t / "usage-parent.json"
         argv = parent_command(host, parent_prompt(commands), model, caps["parent"], parent_usage)
-        env = {"ANTHROPIC_MODEL": model} if host == "claude" else {}
-        if host == "copilot":
-            import run as runmod
-            env = {"COPILOT_GITHUB_TOKEN": runmod.copilot_token()}
+        import run as runmod
+        env = parent_env(host, model, runmod.copilot_token if host == "copilot" else None)
         rc, out, err = run(argv, str(t), env)
         pspend, psrc = arms.parse_spend("reduced", out, caps["parent"],
                                         parent_usage if host == "copilot" else None)
@@ -126,6 +156,7 @@ def execute_t8_delegated(cfg: dict, spec: dict, ledger, rec: dict, run=arms.paid
                           "parent_spend_source": psrc},
                    spend=total, spend_source=psrc, overshoot=over,
                    evidence={"parent_exit": rc, "parent_stderr_tail": err.strip()[-300:],
+                             "parent_final_message": _final_message(host, out),
                              "mechanism": "parent -p session runs ready launch + printed "
                                           "command per item"})
         return rec
