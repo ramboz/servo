@@ -1,8 +1,8 @@
 diff --git a/__pycache__/calc.cpython-314.pyc b/__pycache__/calc.cpython-314.pyc
 new file mode 100644
-index 0000000..0cc07a7
+index 0000000..39afca4
 Binary files /dev/null and b/__pycache__/calc.cpython-314.pyc differ
 diff --git a/__pycache__/test_calc.cpython-314-pytest-9.2.0.pyc b/__pycache__/test_calc.cpython-314-pytest-9.2.0.pyc
 new file mode 100644
-index 0000000..fcb8066
+index 0000000..b56906e
 Binary files /dev/null and b/__pycache__/test_calc.cpython-314-pytest-9.2.0.pyc differ
