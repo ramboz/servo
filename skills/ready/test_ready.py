@@ -169,3 +169,25 @@ def test_launch_refuses_no_oracle(target, tmp_path):
     approved(target, tmp_path)
     (target / "oracle.sh").unlink()
     assert "no_oracle" in launch(target, "claude", "--budget-usd", "5").stderr
+
+
+def test_judge_runs_without_tools_outside_the_target_with_context(target, tmp_path):
+    log = tmp_path / "call.json"
+    bin_ = tmp_path / "claude-spy"
+    bin_.write_text("#!/usr/bin/env python3\nimport json, os, sys\n"
+                    f"json.dump({{'argv': sys.argv[1:], 'cwd': os.getcwd()}}, open({str(log)!r}, 'w'))\n"
+                    f"print(json.dumps({{'result': json.dumps({GOOD!r})}}))\n")
+    bin_.chmod(0o755)
+    proc = run("check", "--target", str(target), "--goal", "g", "--prompt", "Make tests pass.",
+               "--mutation-perimeter", str(target / "perimeter.json"), "--budget-usd", "5",
+               "--host", "claude", env={"SERVO_READY_CLAUDE_BIN": str(bin_)})
+    assert proc.returncode == 0
+    call = json.loads(log.read_text())
+    argv = call["argv"]
+    assert argv[argv.index("--tools") + 1] == ""
+    assert argv[argv.index("--permission-mode") + 1] == "plan"
+    assert argv[argv.index("--setting-sources") + 1] == ""
+    assert not Path(call["cwd"]).resolve().is_relative_to(target.resolve())
+    prompt = argv[-1]
+    assert "spec-oracles/a/plan.json" in prompt and "$5.0" in prompt and "host: claude" in prompt
+    assert "Make tests pass." in prompt
