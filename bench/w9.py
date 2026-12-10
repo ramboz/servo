@@ -48,6 +48,9 @@ def load_cases(which: str) -> list:
     if which == "heldout":
         from w9_cases import HELD_OUT
         return HELD_OUT
+    if which == "novel":
+        from w9_novel_cases import NOVEL
+        return NOVEL
     from w9_dev_cases import DEV
     return DEV
 
@@ -98,14 +101,14 @@ def run_one(case: dict, rep: int, work: Path) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--set", choices=("dev", "heldout"), required=True)
+    ap.add_argument("--set", choices=("dev", "heldout", "novel"), required=True)
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--max-usd", type=float, default=3.0)
     args = ap.parse_args(argv)
     out = RESULTS / f"W9-{args.set}.jsonl"
-    if args.set == "heldout" and out.exists():
-        print("refused: the held-out set has already run; it has no retry", file=sys.stderr)
+    if args.set in ("heldout", "novel") and out.exists():
+        print("refused: this set has already run; it has no retry", file=sys.stderr)
         return 2
     cases = load_cases(args.set)
     ledger = plan.Ledger.load(RESULTS / "ledger.json", CFG["frozen"]["budget_usd"] - 0.5,

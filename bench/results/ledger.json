@@ -1,10 +1,10 @@
 {
   "budget": {
-    "usd": 25.0,
+    "usd": 24.5,
     "credits": 2500
   },
   "spent": {
-    "usd": 15.512053000000002,
+    "usd": 16.471264000000005,
     "credits": 1381.31605
   },
   "notes": [
@@ -12,6 +12,7 @@
     "credits: the first Copilot attempt (personal ramboz account, copilot_internal/user access_type_sku no_access) ran no model; those 12 rows are status infra_blocked_wrong_account and their 1212 cap_assumed credits were reset to 0 (real spend 0).",
     "Copilot rerun under ramboz_adobe (enterprise SKU probe passed): reduced arm real usage 67.6 credits total; R2: agentStop fired every turn and blocked (T5 block,block,plateau). Current arm halted credit_usage_unavailable after iteration 1 in all 6 runs (v0.14.0 finding, not worked around), charged 202 cap_assumed each = 1212.",
     "W7: T1 claude rep1 reduced re-run $0.097; T8 reduced host-delegated: claude 3 reps ($0.32-0.37 each); copilot 2 infra-failed attempts (12.2 credits real, not scored) then 3 reps (28.5-31.0 credits each).",
-    "W9: dev-set calibration $2.52 (bench/w9.py --set dev); held-out run once $1.377 (W9-heldout.jsonl, 18 cases x 3 reps, 54 calls); T9 reduced re-run n=3 $0.514; T6 reduced re-run $0."
+    "W9: dev-set calibration $2.52 (bench/w9.py --set dev); held-out run once $1.377 (W9-heldout.jsonl, 18 cases x 3 reps, 54 calls); T9 reduced re-run n=3 $0.514; T6 reduced re-run $0.",
+    "W9 novel set (coordinator-written, run once, no prompt change): $0.959. W9 total $5.37 vs frozen $3 cap: cap missed (dev $2.52 + held-out $1.377 + T9 rerun $0.514 + novel $0.959)."
   ]
 }
