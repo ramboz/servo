@@ -136,7 +136,8 @@ def prepare_target(task: str, arm: str, arm_root: Path, dest: Path, run=subproce
     if arm == "current":
         run([PY, str(arm_root / "skills/scaffold-init/scaffold.py"), str(dest)], str(dest), {})
     else:
-        run([PY, str(arm_root / "skills/init/init.py"), "--target", str(dest)], str(dest), {})
+        run([PY, str(arm_root / "skills/init/init.py"), "--target", str(dest),
+             "--no-register-hooks"], str(dest), {})  # the bench registers per host below
     if task == "T3":
         install_required_overlay(arm_root, dest, fixtures, run)
     write_host_config(dest, arm, host)

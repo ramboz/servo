@@ -288,6 +288,7 @@ class HostPackageTests(unittest.TestCase):
         self.assertTrue((target / ".servo/install.json").is_file())
         self.assertFalse((target / ".claude").exists())
         self.assertFalse((target / "CLAUDE.md").exists())
+        self.assertTrue((target / ".github/hooks/servo-stop.json").is_file())
 
 
 class DriftTests(unittest.TestCase):

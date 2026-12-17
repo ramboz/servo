@@ -262,7 +262,7 @@ def test_real_spec_oracle_approval_is_counted(tmp_path):
                                   "1. The file `README.md` exists.\n")
     skills = READY_PY.parent.parent
     so = skills / "spec-oracle"
-    for argv in ([skills / "init/init.py", t],
+    for argv in ([skills / "init/init.py", t, "--no-register-hooks"],
                  [so / "oracle_plan.py", t, spec / "spec.md"],
                  [so / "oracle_overlay.py", "install", t, spec, "001-x"],
                  [so / "oracle_overlay.py", "approve", t, spec, "001-x"]):

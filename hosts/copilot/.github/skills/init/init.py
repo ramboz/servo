@@ -574,7 +574,56 @@ def v0_scaffold_markers(target: Path) -> list[str]:
     return found
 
 
-def install(target: Path, *, force: bool) -> None:
+HOOK_TIMEOUT = 30  # seconds; the hook's gate run is capped at 25 (stop-hook.sh)
+CLAUDE_HOOK_COMMAND = 'sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh"'
+CLAUDE_HOOK = {"hooks": [{"type": "command", "command": CLAUDE_HOOK_COMMAND,
+                          "timeout": HOOK_TIMEOUT}]}
+COPILOT_HOOKS = {"version": 1, "hooks": {"agentStop": [{
+    "type": "command", "bash": "sh .servo/stop-hook.sh", "cwd": ".",
+    "timeoutSec": HOOK_TIMEOUT}]}}
+
+
+def _register_claude_hook(target: Path) -> bool:
+    """Merge servo's Stop hook into the project's shared `.claude/settings.json` (the
+    committed file, so worktrees and fresh clones get it). Never rewrites a file it
+    cannot parse: prints the exact entry instead."""
+    path = target / ".claude" / "settings.json"
+    try:
+        settings = json.loads(path.read_text()) if path.exists() else {}
+        hooks = settings.setdefault("hooks", {})
+        stop = hooks.setdefault("Stop", [])
+        known = [h.get("command", "") for g in stop for h in g.get("hooks", [])]
+    except (OSError, ValueError, AttributeError, TypeError):
+        print(f"servo: {path} is not a JSON object; left it unchanged. Add this to its "
+              '"hooks" yourself:\n' + json.dumps({"Stop": [CLAUDE_HOOK]}, indent=2),
+              file=sys.stderr)
+        return False
+    if not any(".servo/stop-hook.sh" in c for c in known):
+        stop.append(CLAUDE_HOOK)
+        _write_json_atomic(path, settings)
+    return True
+
+
+def _register_copilot_hook(target: Path) -> bool:
+    path = target / ".github" / "hooks" / "servo-stop.json"
+    if not path.exists():
+        _write_json_atomic(path, COPILOT_HOOKS)
+    return True
+
+
+def register_hooks(target: Path) -> list:
+    """Register `.servo/stop-hook.sh` with Claude (`Stop`) and Copilot (`agentStop`).
+    A Copilot-native runtime writes no Claude tree. Codex is not registered: unattended
+    Codex is refused by `ready launch`."""
+    done = []
+    if plugin_root().name != ".github" and _register_claude_hook(target):
+        done.append(".claude/settings.json")
+    if _register_copilot_hook(target):
+        done.append(".github/hooks/servo-stop.json")
+    return done
+
+
+def install(target: Path, *, force: bool, register: bool = True) -> list:
     if not target.exists():
         raise FileNotFoundError(f"target does not exist: {target}")
     if not target.is_dir():
@@ -631,7 +680,11 @@ def install(target: Path, *, force: bool) -> None:
     refinement_dst.write_text(_render_refinement_todo(audit))
 
     _install_runtime_files(target)
+    registered = register_hooks(target) if register else []
+    manifest["hooks_registered"] = registered
+    manifest_dst.write_text(json.dumps(manifest, indent=2) + "\n")
     _write_availability_marker("init")
+    return registered
 
 
 def _sibling_source(skill: str, filename: str) -> Path:
@@ -654,8 +707,7 @@ def _install_runtime_files(target: Path) -> None:
     # The Stop hook imports the run ledger from beside the gate (spend and repeat-failure).
     shutil.copyfile(_sibling_source("ready", "ledger.py"), servo / "ledger.py")
     hook = servo / "stop-hook.sh"
-    hook.write_text((_templates_root() / "stop-hook.sh").read_text()
-                    .replace("__GATE_PY__", str(gate)))
+    shutil.copyfile(_templates_root() / "stop-hook.sh", hook)
     hook.chmod(hook.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     workflow = target / ".github" / "workflows" / "servo-gate.yml"
     workflow.parent.mkdir(parents=True, exist_ok=True)
@@ -682,6 +734,9 @@ def _install_main(argv: list[str]) -> int:
     parser.add_argument("target", nargs="?")
     parser.add_argument("--target", dest="target_opt")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--no-register-hooks", dest="register", action="store_false",
+                        help="write .servo/stop-hook.sh but do not register it with the "
+                             "hosts (.claude/settings.json, .github/hooks/)")
     args = parser.parse_args(argv)
     args.target = args.target_opt or args.target
     if not args.target:
@@ -689,7 +744,7 @@ def _install_main(argv: list[str]) -> int:
 
     target = Path(args.target).resolve()
     try:
-        install(target, force=args.force)
+        registered = install(target, force=args.force, register=args.register)
     except FileExistsError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -698,6 +753,12 @@ def _install_main(argv: list[str]) -> int:
         return 2
 
     print(f"servo: installed tier-0 at {target}")
+    if registered:
+        print(f"servo: Stop hook registered in {', '.join(registered)}; it gates every "
+              "session in this project. Commit them. Opt out: --no-register-hooks")
+    elif not args.register:
+        print("servo: Stop hook not registered (--no-register-hooks); register "
+              ".servo/stop-hook.sh as the host's Stop/agentStop hook yourself")
     return 0
 
 

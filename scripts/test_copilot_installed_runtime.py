@@ -230,6 +230,7 @@ class CopilotInstalledRuntimeTests(unittest.TestCase):
         self.assertEqual(self._marker()["source_version"], "7.12.3")
         self.assertFalse((self.target / ".claude").exists())
         self.assertFalse((self.target / "CLAUDE.md").exists())
+        self.assertTrue((self.target / ".github/hooks/servo-stop.json").is_file())
 
     def test_native_manifest_identity_and_version_are_required(self):
         path = self.package / ".plugin/plugin.json"

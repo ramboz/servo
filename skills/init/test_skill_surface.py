@@ -105,18 +105,15 @@ class QAQuestionsTests(unittest.TestCase):
         for option in ("service", "library", "plugin", "unsure"):
             self.assertIn(option, self.body, f"missing project-type option {option!r}")
 
-    def test_tier_documented(self):
-        self.assertIn("tier 0", self.body)
-        self.assertIn("tier 1", self.body)
-        self.assertIn("tier 2", self.body)
+    def test_no_future_tier_or_loop_questions(self):
+        """v1 has no tiers to choose and no servo loop to tune: caps live in `ready`."""
+        self.assertNotIn("tier 1", self.body)
+        self.assertNotIn("loop guardrails", self.body)
 
-    def test_loop_guardrails_documented(self):
-        self.assertIn("loop guardrails", self.body)
-        self.assertIn("iteration cap", self.body)
-        self.assertIn("cost ceiling", self.body)
-
-    def test_hook_installation_documented(self):
-        self.assertIn("hook installation", self.body)
+    def test_hook_registration_documented(self):
+        self.assertIn("stop hook registration", self.body)
+        self.assertIn("--no-register-hooks", self.body)
+        self.assertIn("attended ones too", self.body)
 
     def test_existing_install_documented(self):
         self.assertIn("existing servo install", self.body)
