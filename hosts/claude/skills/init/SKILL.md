@@ -50,7 +50,7 @@ Informational: the helper has no `--project-type` flag. Filesystem signals decid
 
 ### 2. Stop hook registration
 
-> "Register servo's Stop hook for this project with Claude Code and Copilot? It runs the gate when a session stops and keeps an unattended run working while the score is below threshold (at most 3 flat turns or 20 turns). It fires in every session in this project, attended ones too. yes / no"
+> "Register servo's Stop hook for this project with Claude Code and Copilot? It runs the gate when a session stops and keeps an unattended run working while the score is below threshold (at most 3 flat turns or 20 turns). It gates only runs that `/servo-v1:ready` launched; in a session a person is attending it does nothing. yes / no"
 
 - **yes** / **skip** → default: the helper merges a `Stop` entry into `.claude/settings.json` (other settings kept) and writes `.github/hooks/servo-stop.json` (`agentStop`). Tell the user to commit both, so worktrees and fresh clones get them.
 - **no** → pass `--no-register-hooks`. `.servo/stop-hook.sh` is still written; without registration a launched run has no continuation driver and no spend or repeat-failure record.

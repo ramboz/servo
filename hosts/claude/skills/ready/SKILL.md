@@ -69,7 +69,8 @@ Copilot: the same `env` prefix, `copilot -p … --autopilot --max-autopilot-cont
 --max-ai-credits C --usage-output-file <ledger dir>/usage/<id>.json`. Any plugin's
 Stop hook can read `PEGBOARD_UNATTENDED=1` to know no human is attending (the names
 are a proposal, kept in `ledger.py`). The Stop hook (`.servo/stop-hook.sh`) is the
-only continuation driver.
+only continuation driver, and it gates only runs carrying that signal: in a session a
+person is attending it runs nothing and allows the stop.
 
 ## Across runs — the run ledger
 

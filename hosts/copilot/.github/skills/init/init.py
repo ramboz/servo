@@ -754,8 +754,8 @@ def _install_main(argv: list[str]) -> int:
 
     print(f"servo: installed tier-0 at {target}")
     if registered:
-        print(f"servo: Stop hook registered in {', '.join(registered)}; it gates every "
-              "session in this project. Commit them. Opt out: --no-register-hooks")
+        print(f"servo: Stop hook registered in {', '.join(registered)}; it gates only "
+              "runs `ready launch` started. Commit them. Opt out: --no-register-hooks")
     elif not args.register:
         print("servo: Stop hook not registered (--no-register-hooks); register "
               ".servo/stop-hook.sh as the host's Stop/agentStop hook yourself")

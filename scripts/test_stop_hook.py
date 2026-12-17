@@ -10,11 +10,15 @@ from pathlib import Path
 import pytest
 
 HOOK = Path(__file__).resolve().parents[1] / "templates" / "stop-hook.sh"
+READY = HOOK.parents[1] / "skills" / "ready"
+sys.path.insert(0, str(READY))
+import ledger  # noqa: E402  (the unattended env name lives there only)
 
 
 @pytest.fixture
 def env(tmp_path):
     gate = tmp_path / "gate.py"
+    shutil.copyfile(READY / "ledger.py", tmp_path / "ledger.py")  # vendored next to the gate
     gate.write_text(
         "import json, os, sys\n"
         "v = json.load(open(os.environ['FAKE_GATE']))\n"
@@ -23,7 +27,7 @@ def env(tmp_path):
     state = tmp_path / "state.json"
     return {"tmp": tmp_path, "state": state, "env": {
         **os.environ, "SERVO_GATE_PY": str(gate), "FAKE_GATE": str(state),
-        "CLAUDE_PROJECT_DIR": str(tmp_path)}}
+        "CLAUDE_PROJECT_DIR": str(tmp_path), ledger.UNATTENDED_ENV: "1"}}
 
 
 def fire(env, exit_code, composite, **extra):
@@ -81,10 +85,6 @@ def test_hook_is_small():
 def test_launched_run_records_its_end_in_the_ledger(env):
     """Items 1-2: a run `ready launch` started (its run id is in the env) gets one ledger
     `observe` per turn, with the decision and the host-logged spend so far."""
-    ready_dir = HOOK.parents[1] / "skills" / "ready"
-    shutil.copyfile(ready_dir / "ledger.py", env["tmp"] / "ledger.py")  # vendored next to gate
-    sys.path.insert(0, str(ready_dir))
-    import ledger
     book = env["tmp"] / "ledger.jsonl"
     transcript = env["tmp"] / "t.jsonl"
     transcript.write_text(json.dumps({"type": "cost-state", "totalCostUSD": 0.2}) + "\n")
@@ -99,6 +99,18 @@ def test_launched_run_records_its_end_in_the_ledger(env):
     assert rows[-1]["run_id"] == "r1" and rows[-1]["spent"] == 0.2
 
 
-def test_attended_session_writes_no_ledger(env):
-    fire(env, 1, 0.5, SERVO_LEDGER=str(env["tmp"] / "ledger.jsonl"))
+def test_attended_session_is_never_gated(env):
+    """Owner, 2026-12-17: the hook gates only unattended runs. Without the signal it runs
+    no gate, never blocks and writes nothing, however low the score."""
+    env["env"].pop(ledger.UNATTENDED_ENV)
+    env["state"].write_text("{not json: a gate run would crash")
+    for _ in range(4):
+        assert fire(env, 1, 0.0, SERVO_LEDGER=str(env["tmp"] / "ledger.jsonl")) == ""
+    assert not (env["tmp"] / ".servo").exists()
     assert not (env["tmp"] / "ledger.jsonl").exists()
+
+
+def test_without_vendored_ledger_the_hook_still_gates(env):
+    """An init from before the ledger has no ledger.py: keep gating (the old contract)."""
+    (env["tmp"] / "ledger.py").unlink()
+    assert json.loads(fire(env, 1, 0.4))["decision"] == "block"

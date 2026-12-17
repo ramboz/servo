@@ -113,7 +113,7 @@ class QAQuestionsTests(unittest.TestCase):
     def test_hook_registration_documented(self):
         self.assertIn("stop hook registration", self.body)
         self.assertIn("--no-register-hooks", self.body)
-        self.assertIn("attended ones too", self.body)
+        self.assertIn("gates only runs", self.body)
 
     def test_existing_install_documented(self):
         self.assertIn("existing servo install", self.body)

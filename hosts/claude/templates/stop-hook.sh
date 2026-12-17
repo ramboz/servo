@@ -1,12 +1,11 @@
 #!/bin/sh
-# servo stop hook: the only continuation driver for an unattended run.
+# servo stop hook: the only continuation driver for an unattended run. It gates only
+# runs `ready launch` started (the unattended signal in ledger.py); attended: no-op.
 # Register as the agent host's Stop hook (timeout >= SERVO_GATE_TIMEOUT + 5s).
-# Exit contract of the gate: 0 pass -> allow stop; 1 below threshold -> block
-# the stop so the agent keeps working; 2 env error -> allow stop (fail open,
-# never trap a session on a broken oracle).
+# Gate exit: 0 pass -> allow stop; 1 below threshold -> block (keep working);
+# 2 env error -> allow stop (fail open: never trap a session on a broken oracle).
 # Brakes: block at most until K flat turns (plateau) or N turns (cap).
-# One JSON line per turn goes to .servo/runs/<session>.jsonl. A run that
-# `ready launch` started also gets a line in the cross-run ledger (ledger.py).
+# One JSON line per turn to .servo/runs/<session>.jsonl and the run ledger.
 set -u
 INPUT=$(cat)
 TARGET="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -19,6 +18,13 @@ import json, os, re, subprocess, sys, uuid
 from pathlib import Path
 
 target = Path(os.environ["TARGET"])
+try:  # ledger.py, vendored beside the gate, owns the signal's name
+    sys.path.insert(0, str(Path(os.environ["GATE"]).parent))
+    import ledger
+    if os.environ.get(ledger.UNATTENDED_ENV) != "1":
+        sys.exit(0)  # a human is attending: never gate or block
+except ImportError:
+    ledger = None  # an init from before the ledger: keep gating every session
 K, N = int(os.environ["SERVO_STOP_K"]), int(os.environ["SERVO_STOP_N"])
 try:
     event = json.loads(os.environ["INPUT"] or "{}")
@@ -69,9 +75,7 @@ with log.open("a") as out:
     out.write(json.dumps({"turn": turn, "exit": code, "composite": composite,
                           "decision": decision}) + "\n")
 try:  # a launched run: record its decision and host-logged spend (never fatal)
-    sys.path.insert(0, str(Path(os.environ["GATE"]).parent))
-    import ledger
-    ledger.observe(target, event, decision)
+    ledger and ledger.observe(target, event, decision)
 except Exception:
     pass
 if decision == "block":

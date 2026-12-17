@@ -44,6 +44,12 @@ coordinator decision.
 | `python3 skills/ready/ready.py launch --target T --goal G --host claude\|copilot\|codex [--budget-usd B] [--credits C]` | Exit 0 prints exactly one capped host command on stdout. Exit 2 prints a named refusal on stderr. Every T6 case must refuse. |
 | `.servo/stop-hook.sh` | At most ~80 lines. Env vars `SERVO_STOP_K=3` and `SERVO_STOP_N=20`. Appends one JSON line per turn to `.servo/runs/<id>.jsonl` (`turn`, `exit`, `composite`, `decision`). Blocks stop on gate exit 1, except after K flat turns or N turns. |
 
+**Amendment (owner, 2026-12-17, phase 3).** The hook blocks only in a run `ready launch`
+started, i.e. with `PEGBOARD_UNATTENDED=1` (name kept in `skills/ready/ledger.py`). In an
+attended session it runs no gate, never blocks and logs nothing. Reason: `init` now
+registers the hook project-wide (W13). A target initialized before the ledger existed
+(no `.servo/ledger.py`) keeps the original behaviour.
+
 ## Work items
 
 | ID | Item | Model | Depends on | Check command (must exit 0) | Status |
@@ -154,6 +160,7 @@ No run loop, scheduler or daemon.
 | W13 | **hook registration** (item 4). `init` merges a `Stop` entry into the shared `.claude/settings.json` and writes `.github/hooks/servo-stop.json` (`agentStop`), idempotent, other settings kept; a Copilot-native runtime writes no Claude tree; an unparseable settings file is left alone and the entry printed. Opt out: `--no-register-hooks`. The hook finds `gate.py` beside itself, so committed registration works from any worktree. | `python3 -m pytest skills/init scripts -q` | done (96f44c3) |
 | W14 | **jig v3 slices** (item 5). `ready check --slice <path>`: `status: ready` required, goal defaults to `NNN-MM`, objective is the body prefixed with the id and the `Jig-Spec` trailer, slice hash pinned. spec-oracle reads `1)` items and any heading naming acceptance criteria, and gives slice files the id `NNN-MM` (two slices of one spec used to overwrite one oracle dir). Files only; no jig import. | `python3 -m pytest skills/ready skills/spec-oracle -q` | done (793c183) |
 | W15 | **stale text** (item 7). README scheduling and Copilot "unavailable"; product-vision scheduled queues (plus a banner that the rest describes `main`); init SKILL.md tiers and loop questions; `templates/crew-postmortem.md` deleted. | CHECK-W1 | done (46d8dd8) |
+| W16 | **unattended-only gating** (owner decision 2). The Stop hook exits 0 at once, with no gate run, block or log, unless the unattended signal is set; init's message and both SKILL.md files say so. | `python3 -m pytest scripts/test_stop_hook.py skills/init -q` | done (see log) |
 
 ### Phase 3 report (2026-12-17)
 
@@ -179,10 +186,9 @@ about 9,000), SKILL.md 972 over 5 skills, tests 14,459.
 **Blocked on an owner decision** (nothing below was decided here):
 1. **Env var names.** `PEGBOARD_UNATTENDED=1` and `PEGBOARD_RUN_ID` are the working names
    (one place: `skills/ready/ledger.py`). The jig session reads the same name.
-2. **Should servo's Stop hook gate attended sessions?** `init` now registers it
-   project-wide, so it also gates interactive sessions in that repo (bounded by K = 3 flat
-   turns or N = 20). Recommendation: gate only when `PEGBOARD_UNATTENDED=1`, a few lines.
-   Not done, because it changes the W1 hook contract ("blocks stop on gate exit 1").
+2. ~~Should servo's Stop hook gate attended sessions?~~ **Resolved (owner, 2026-12-17):
+   gate unattended runs only.** Done in W16; see the amendment under the interface
+   contract.
 3. **Ceiling file integrity.** `.servo/spend.json` is in the tree and not pinned, so an
    unattended run could raise it in a commit that a later launch reads. Options: pin it in
    the ready artifact (re-approve on change), keep it outside the tree, or protect it with
