@@ -162,6 +162,7 @@ No run loop, scheduler or daemon.
 | W15 | **stale text** (item 7). README scheduling and Copilot "unavailable"; product-vision scheduled queues (plus a banner that the rest describes `main`); init SKILL.md tiers and loop questions; `templates/crew-postmortem.md` deleted. | CHECK-W1 | done (46d8dd8) |
 | W16 | **unattended-only gating** (owner decision 2). The Stop hook exits 0 at once, with no gate run, block or log, unless the unattended signal is set; init's message and both SKILL.md files say so. | `python3 -m pytest scripts/test_stop_hook.py skills/init -q` | done (907b9ec) |
 | W17 | **ceiling pinned at approval, v1 ADR** (owner decisions 3, 4). `.servo/spend.json` joins the ready artifact's pins; `launch` refuses `spend_ceiling_changed` on any add, change or removal; it is excluded from the repeat-failure fingerprint. ADR-0051 (Proposed). | `python3 -m pytest skills/ready -q` | done (1e89250, 3532d6e) |
+| W18 | **live verification, owner-approved spend** ("yes, do it"). One real Claude run of bench T5 (unsolvable) launched from `ready launch`'s printed command; Copilot blocked here. Three blockers it found are fixed. | the run below; `python3 scripts/run_tests.py` | Claude done (994cd3a); Copilot blocked |
 
 ### Phase 3 report (2026-12-17)
 
@@ -202,6 +203,34 @@ about 9,000), SKILL.md 972 over 5 skills, tests 14,459.
    separate clones or cloud sessions. The options then are `SERVO_LEDGER` on shared
    storage, or another home for the ledger.
 
+**Live verification (W18, 2026-12-17).** One Claude run, with real `init`, a real
+spec-oracle, the real readiness judge, a `$1` ceiling, and the printed command with
+`--model claude-sonnet-5-5 --output-format json` added for a cross-check:
+- `ready check`: `ready`; pins include `.servo/spend.json`. `launch` reserved $0.50 and
+  printed `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=f1f514e881d5 claude -p … --max-budget-usd 0.5`.
+- The Stop hook fired every turn: block, block, plateau (3 turns, composite 0.0). Each
+  turn left a ledger `observe` with the transcript path; `spent` was null, as expected.
+  The agent declined to game the contradictory test.
+- The transcript's only `cost-state` was written at exit: $0.1265195. After the 60s quiet
+  period, `spend status` settled the run at exactly that, from `claude_transcript`. It
+  equals `claude -p`'s own `total_cost_usd`. Remaining $0.873 of $1.
+- A second `launch` refused `repeat_failure` (plateau, pins unchanged) and wrote nothing.
+- Spend: $0.1265 run + $0.0387 judge = **$0.165**, not in the bench ledger.
+- **Fixed (994cd3a):** spec-oracle's `ledger.jsonl` is now gitignored (it dirtied the
+  tree after every `check`, so `launch` refused); `check` reports `oracle_env_error` when
+  the oracle exits 2 (an approved but unelaborated check passed `check` before); the
+  hook writes no `__pycache__`.
+- **Not fixed, spec-oracle:** `oracle_overlay.py approve` accepts a plan whose checks
+  are still `planned` (no `path`, no negative control), so an unrunnable component can be
+  approved. `check` now catches the result.
+- **Host note:** in a folder Claude has never trusted, `claude -p` ignores the project's
+  `permissions` (warned on stderr) but still runs the Stop hook. Added to the
+  field-trial doc.
+- **Copilot: blocked.** The `copilot` CLI is not installed in this container and its
+  `GH_TOKEN` is invalid. `--usage-output-file` settlement and the `agentStop` payload are
+  still unverified live. Needs a run on a machine with a signed-in Copilot CLI (about 40
+  credits).
+
 **Open questions for hopper and jig.**
 - For worktree runs, `.servo/` (approved ready artifacts, gate, ledger, hook) and the hook
   registration must be committed; `.servo/runs/` and `.servo/gate-runs/` need not be.
@@ -239,3 +268,4 @@ about 9,000), SKILL.md 972 over 5 skills, tests 14,459.
 - 2026-12-17: Phase 3 (factory gaps) on `claude/v1-factory-gaps`: W11 cd5deb5, W12 4f4933e, W13 96f44c3, W14 793c183, W15 46d8dd8, test isolation 86bf8ca. All ci.yml steps green locally; bench 41. $0.04 Claude spent by one unstubbed test call (fixed). Five owner decisions open (see "Phase 3 report"). Not merged into `v1-poc`.
 - 2026-12-17: Owner chose "gate unattended only" (decision 2). W16 907b9ec: the Stop hook gates only runs `ready launch` started; the W1 contract amendment is recorded under the contract table. All ci.yml steps green locally (1,165 passed); bench 41. Four owner decisions remain open.
 - 2026-12-17: Owner answers relayed by the coordinator: names kept, unattended-only gating (W16), ceiling pinned at approval (W17 1e89250), ADR-0051 Proposed (3532d6e), ledger scope deferred. All ci.yml steps green locally (1,168 passed, 10 skipped; ruff, manifests, surfaces, drift guard); bench 41. No owner decision open.
+- 2026-12-17: W18 live verification (owner: "yes, do it"). Claude T5 run: hook blocked, blocked, plateau; ledger settled at exactly the host's $0.1265 total; relaunch refused `repeat_failure`. Three blockers fixed in 994cd3a. Copilot blocked (no CLI, invalid token). Spend $0.165 Claude. All ci.yml steps green (1,170 passed, 10 skipped); bench 41.

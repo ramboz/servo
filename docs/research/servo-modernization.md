@@ -786,3 +786,10 @@ hook for the whole project, and interactive sessions must not be blocked. Every
 comparison result above was measured under the old contract, where the hook gated
 every session. Those results still stand. A reduced-arm re-run launches through
 `ready launch`'s printed command, which now carries the signal, so it is still gated.
+
+**Live check (W18).** A real Claude run of T5 went through the factory path:
+`init`, spec-oracle, `ready check`, `launch`, then the printed command. The hook
+blocked twice, then stopped on plateau. The ledger settled at exactly the host's
+reported $0.1265, and a relaunch was refused as a repeat failure. The run found three
+blockers, now fixed; see the plan's "Live verification". Copilot is still unverified
+live.
