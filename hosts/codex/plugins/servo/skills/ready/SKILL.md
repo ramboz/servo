@@ -50,7 +50,8 @@ Refusals: no oracle, a missing approved component, an unapproved ready artifact,
 a dirty tree, a frozen-hash mismatch on `oracle.sh` or a judged component, no
 cap (Copilot needs `--credits` of at least 30 plus the 1.005 soft-cap overrun),
 an oracle slower than the host hook timeout, `--bg`, Codex (unless
-`--allow-codex`), `spend_ceiling_exhausted`, `bad_spend_ceiling` and `repeat_failure`.
+`--allow-codex`), `spend_ceiling_exhausted`, `spend_ceiling_changed`, `bad_spend_ceiling`
+and `repeat_failure`.
 
 Claude: `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id> claude -p … --max-budget-usd B`.
 Copilot: the same `env` prefix, `copilot -p … --autopilot --max-autopilot-continues N
@@ -78,7 +79,10 @@ ceiling, the charged and remaining budget and every run as JSON.
 Ceiling, optional, in `.servo/spend.json` (commit it):
 `{"usd": 20, "credits": 1000, "window_days": 7, "goals": {"<goal>": {"usd": 5}}}`.
 `launch` lowers the per-run cap to what remains and refuses when nothing usable
-remains (Copilot keeps its 31.005-credit floor).
+remains (Copilot keeps its 31.005-credit floor). The ceiling is pinned at `check`: adding,
+changing or removing it afterwards refuses `spend_ceiling_changed` until `check` and
+`approve` run again (a run cannot raise its own budget). It is not new evidence for
+the repeat-failure stop.
 
 **Repeat-failure stop.** If a goal's last ended run stopped on plateau or cap,
 `check` reports `repeat_failure` and `launch` refuses while the goal text, approved

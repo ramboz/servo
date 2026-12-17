@@ -455,3 +455,35 @@ def test_editing_the_slice_after_approval_refuses_launch(target, tmp_path):
 def test_goal_is_required_without_a_slice(target, tmp_path):
     proc = run("check", "--target", str(target), "--prompt", "x")
     assert proc.returncode == 2 and "bad_goal_id" in proc.stderr
+
+
+def test_ceiling_is_pinned_at_approval(target, tmp_path):
+    """Owner, 2026-12-17: a ceiling changed after approval needs fresh approval."""
+    ceiling(target, {"usd": 8})
+    approved(target, tmp_path)
+    assert ".servo/spend.json" in json.loads((target / ".servo/ready/g.json").read_text())["pins"]
+    ceiling(target, {"usd": 800})  # raised in a later commit, e.g. by a run
+    proc = launch(target, "claude", "--budget-usd", "5")
+    assert proc.returncode == 2 and proc.stdout == ""
+    assert "spend_ceiling_changed" in proc.stderr and "approve" in proc.stderr
+    approved(target, tmp_path)
+    commit(target)  # the helper tracked the ready artifact; keep the tree clean
+    assert launch(target, "claude", "--budget-usd", "5").returncode == 0
+
+
+def test_ceiling_added_or_removed_after_approval_refuses(target, tmp_path):
+    approved(target, tmp_path)
+    ceiling(target, {"usd": 8})
+    assert "spend_ceiling_changed" in launch(target, "claude", "--budget-usd", "5").stderr
+    approved(target, tmp_path)
+    (target / ".servo/spend.json").unlink()
+    commit(target)
+    assert "spend_ceiling_changed" in launch(target, "claude", "--budget-usd", "5").stderr
+
+
+def test_ceiling_change_is_not_new_evidence_for_a_failed_goal(target, tmp_path):
+    approved(target, tmp_path)
+    launch(target, "claude", "--budget-usd", "1")
+    stop(target, "plateau", ledger_of(target)[0]["run_id"])
+    ceiling(target, {"usd": 50})
+    assert "repeat_failure" in check(target, tmp_path).stderr

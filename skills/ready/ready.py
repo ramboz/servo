@@ -153,8 +153,13 @@ def measure_oracle(target: Path):
     return round(time.monotonic() - start, 3)
 
 
+CEILING = ".servo/spend.json"
+
+
 def pin_hashes(target: Path, slice_rel=None) -> dict:
     pins = {"oracle.sh": sha256_file(oracle_script(target))}
+    if (target / CEILING).is_file():  # a changed spend ceiling needs fresh approval
+        pins[CEILING] = sha256_file(target / CEILING)
     if slice_rel:
         pins[slice_rel] = sha256_file(target / slice_rel)
     for rel in approved_components(target):
@@ -165,7 +170,9 @@ def pin_hashes(target: Path, slice_rel=None) -> dict:
 
 
 def fingerprint(objective: str, pins: dict) -> str:
-    """The goal's evidence: its text, the approved criteria and the oracle (the pins)."""
+    """The goal's evidence: its text, the approved criteria and the oracle (the pins).
+    The spend ceiling is pinned too, but a new budget is not new evidence."""
+    pins = {k: v for k, v in pins.items() if k != CEILING}
     blob = json.dumps({"objective": objective, "pins": pins}, sort_keys=True)
     return "sha256:" + hashlib.sha256(blob.encode()).hexdigest()
 
@@ -464,6 +471,11 @@ def verify_launch(target: Path, args, data: dict) -> None:
     if tree_state(target) != "clean":
         raise Refusal("dirty_tree", "the work tree must be clean (tracked files) and in git")
     pins = data.get("pins") or {}
+    ceiling = target / CEILING
+    now = sha256_file(ceiling) if ceiling.is_file() else None
+    if now != pins.get(CEILING):
+        raise Refusal("spend_ceiling_changed", f"{CEILING} was added, changed or removed since "
+                      "approval; re-run check and approve to accept the new ceiling")
     try:
         for rel, want in pins.items():
             if sha256_file(target / rel) != want:
