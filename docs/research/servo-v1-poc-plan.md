@@ -136,6 +136,72 @@ owner's field trial addresses. The Copilot T1 amendment stays recorded as made
 after the results were seen. v0.14.0's `credit_usage_unavailable` halt on Copilot
 is a `main` defect, so the owner's parallel `main` runs on Copilot will hit it too.
 
+## Phase 3: factory gaps (owner, 2026-12-17)
+
+servo v1 is one of three sibling plugins in an "AI software factory": jig v3 (spec and
+slice lifecycle and proof), servo v1 (evaluation), and a small dispatcher, hopper. hopper
+wakes on a host schedule, picks the next ready jig slice, claims it with a branch push,
+runs `ready check`, launches the command `ready launch` prints, and exits. Owner scope:
+servo handles spend across runs "to some degree" out of the box (hopper may allocate
+budget across items), and some of the repeat-failure stop belongs in servo. Same rules as
+above: branch `claude/v1-factory-gaps` off `v1-poc`, no PR, no merge, no push to `v1-poc`.
+No run loop, scheduler or daemon.
+
+| ID | Item | Check command (must exit 0) | Status |
+|---|---|---|---|
+| W11 | **approval path** (item 3). Verified: `ready` counted only `.servo/spec-oracles/*/plan.json`, which nothing writes (spec-oracle approves `<spec-dir>/oracle/<id>/checks.json`), so a real project could never pass `ready`; only the bench's pre-seeded file did. `ready` now counts each spec-oracle that `oracle.sh` runs (its `# SEED` block names the checks.json) and whose checks.json is approved, in the spec-relative or legacy location, and pins those files. Bench stand-ins seed the real shape. | `python3 -m pytest skills/ready -q` (incl. a real init + plan + install + approve test) | done (cd5deb5) |
+| W12 | **run ledger** (items 1, 2, 6). `<git common dir>/servo/ledger.jsonl`, append-only, shared by worktrees (`SERVO_LEDGER` overrides). `launch` appends the reservation (printed cap, plus overrun on Copilot); the Stop hook appends each turn's decision and host-logged spend; `reconcile` settles at the host's own final total (Copilot `--usage-output-file`, now on the printed command, or `session.shutdown`; Claude transcript `cost-state.totalCostUSD` after the run allowed its stop and the file is quiet 60s); `spend record` settles by hand. Ceiling: optional `.servo/spend.json` (project, per goal, rolling `window_days`); `launch` lowers the per-run cap to what remains and refuses `spend_ceiling_exhausted`. **Unknown spend counts as the full reservation** (or the observed spend, if more), never zero (O5). Repeat failure: `check` reports and `launch` refuses `repeat_failure` when the goal's last ended run stopped on plateau or cap under the same pins (goal text, approved criteria, oracle); a changed pin or `ready.py override --reason` releases it. No quarantine store. Printed command starts `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id>`; both names live in `ledger.py`. | `python3 -m pytest skills/ready scripts/test_stop_hook.py -q` | done (4f4933e) |
+| W13 | **hook registration** (item 4). `init` merges a `Stop` entry into the shared `.claude/settings.json` and writes `.github/hooks/servo-stop.json` (`agentStop`), idempotent, other settings kept; a Copilot-native runtime writes no Claude tree; an unparseable settings file is left alone and the entry printed. Opt out: `--no-register-hooks`. The hook finds `gate.py` beside itself, so committed registration works from any worktree. | `python3 -m pytest skills/init scripts -q` | done (96f44c3) |
+| W14 | **jig v3 slices** (item 5). `ready check --slice <path>`: `status: ready` required, goal defaults to `NNN-MM`, objective is the body prefixed with the id and the `Jig-Spec` trailer, slice hash pinned. spec-oracle reads `1)` items and any heading naming acceptance criteria, and gives slice files the id `NNN-MM` (two slices of one spec used to overwrite one oracle dir). Files only; no jig import. | `python3 -m pytest skills/ready skills/spec-oracle -q` | done (793c183) |
+| W15 | **stale text** (item 7). README scheduling and Copilot "unavailable"; product-vision scheduled queues (plus a banner that the rest describes `main`); init SKILL.md tiers and loop questions; `templates/crew-postmortem.md` deleted. | CHECK-W1 | done (46d8dd8) |
+
+### Phase 3 report (2026-12-17)
+
+**Done.** W11-W15 above, plus 86bf8ca (tests can no longer reach the real readiness
+judge). Every ci.yml step run locally on 86bf8ca: 1,164 passed and 10 skipped, ruff clean,
+manifests, install surfaces and host-package drift OK; bench 41 passed. Python 3.9 was not
+run locally (no interpreter here); CI's 3.9 leg covers it. Size: product 9,658 lines (was
+about 9,000), SKILL.md 972 over 5 skills, tests 14,459.
+
+**Evidence and limits.**
+- Claude spend source: a real `claude -p` transcript (Claude Code 2.1.352) carries one
+  `cost-state` line with `totalCostUSD`, written as the **last** line when the process
+  exits, after any Stop hook. So the hook cannot see a Claude run's final cost and the
+  ledger settles it later from the quiet transcript, as designed. Not yet seen: a
+  multi-turn run with the Stop hook registered.
+- Copilot spend source: `--usage-output-file` (`totalNanoAiu`), as the W5 bench used it.
+  The `agentStop` payload's fields are undocumented; the hook also accepts
+  `sessionId` + `$COPILOT_HOME/session-state/<id>/events.jsonl` (format from jig v3's cost
+  tool), unverified live.
+- No paid probe was run. One test, while being written, reached the real judge: $0.04
+  Claude, not in the bench ledger. Fixed in 86bf8ca.
+
+**Blocked on an owner decision** (nothing below was decided here):
+1. **Env var names.** `PEGBOARD_UNATTENDED=1` and `PEGBOARD_RUN_ID` are the working names
+   (one place: `skills/ready/ledger.py`). The jig session reads the same name.
+2. **Should servo's Stop hook gate attended sessions?** `init` now registers it
+   project-wide, so it also gates interactive sessions in that repo (bounded by K = 3 flat
+   turns or N = 20). Recommendation: gate only when `PEGBOARD_UNATTENDED=1`, a few lines.
+   Not done, because it changes the W1 hook contract ("blocks stop on gate exit 1").
+3. **Ceiling file integrity.** `.servo/spend.json` is in the tree and not pinned, so an
+   unattended run could raise it in a commit that a later launch reads. Options: pin it in
+   the ready artifact (re-approve on change), keep it outside the tree, or protect it with
+   CODEOWNERS or jig protected paths.
+4. **Ledger scope.** The ledger is shared by worktrees of one clone, not by separate
+   clones or machines (cloud sessions). If hopper runs in separate clones it needs
+   `SERVO_LEDGER` on shared storage, or this needs another home.
+5. **Records.** The repeat-failure stop replaces specs 024/025 and ADR-0030's quarantine
+   for v1. No ADR or spec text was amended. Say whether you want a v1 ADR.
+
+**Open questions for hopper and jig.**
+- For worktree runs, `.servo/` (approved ready artifacts, gate, ledger, hook) and the hook
+  registration must be committed; `.servo/runs/` and `.servo/gate-runs/` need not be.
+- hopper can read `ready.py spend status --target T --goal G` (JSON) to allocate across
+  items, and should `spend record --usd 0` for a printed command it never ran (otherwise
+  that run counts at its full cap).
+- A Claude run killed before any allowed stop never auto-settles and counts at its cap
+  until recorded by hand.
+
 ## Log
 
 - 2026-12-09: plan written; `v1-poc` created from `origin/main` plus the
@@ -161,3 +227,4 @@ is a `main` defect, so the owner's parallel `main` runs on Copilot will hit it t
 - 2026-12-10: CI on e065d73 exposed a timing flake from W1 (hook-timeout test relied on a measured 0.0 oracle time beating a 0s timeout); W9 made it deterministic (2c9ed09). Actions on 2c9ed09: CI (3.9, 3.12) and bench-evidence green.
 - 2026-12-10: Owner: release v1 as a beta and field-trial it on Copilot. Version 1.0.0-beta.1 (0a0c55d, CI green), GitHub pre-release v1.0.0-beta.1 (not latest; v0.14.0 stays latest). Installed for the owner on Copilot from a clone at the tag (`~/servo-v1`): `servo-v1@servo-v1 (v1.0.0-beta.1)` enabled, 5 skills, beside `servo@ai-pegboard (v0.14.0)`.
 - 2026-12-10: jig v3 field finding: the jig-v3 (3.0.0-beta.1) Stop hook blocked this coordinator session with NO_SUBJECT. With no `jig.base` pin in this long-lived worktree, it resolved the base to merge-base(origin/main, HEAD) and counted all 61 v1-poc commits. Servo is not adopted into jig v3 (no `jig check` in CI), so no trailers were added; the jig coordinator session chose to leave it (the hook releases after 3 blocks). Sent to the jig session as a finding.
+- 2026-12-17: Phase 3 (factory gaps) on `claude/v1-factory-gaps`: W11 cd5deb5, W12 4f4933e, W13 96f44c3, W14 793c183, W15 46d8dd8, test isolation 86bf8ca. All ci.yml steps green locally; bench 41. $0.04 Claude spent by one unstubbed test call (fixed). Five owner decisions open (see "Phase 3 report"). Not merged into `v1-poc`.
