@@ -95,6 +95,7 @@ def test_launched_run_records_its_end_in_the_ledger(env):
         subprocess.run(["sh", str(HOOK)], input=event, text=True, check=True,
                        capture_output=True, env={**env["env"], **extra})
     rows = ledger.read(book)
+    assert not (env["tmp"] / "__pycache__").exists()  # no litter beside the vendored ledger
     assert [r["decision"] for r in rows] == ["block", "block", "plateau"]
     assert rows[-1]["run_id"] == "r1" and rows[-1]["spent"] == 0.2
 

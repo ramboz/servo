@@ -10,7 +10,7 @@ set -u
 INPUT=$(cat)
 TARGET="${CLAUDE_PROJECT_DIR:-$PWD}"
 GATE="${SERVO_GATE_PY:-$(dirname "$0")/gate.py}"  # beside the hook: any worktree
-export TARGET GATE INPUT
+export TARGET GATE INPUT PYTHONDONTWRITEBYTECODE=1
 export SERVO_STOP_K="${SERVO_STOP_K:-3}" SERVO_STOP_N="${SERVO_STOP_N:-20}"
 export SERVO_GATE_TIMEOUT="${SERVO_GATE_TIMEOUT:-25}"
 exec python3 - <<'PY'

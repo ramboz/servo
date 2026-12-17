@@ -70,6 +70,9 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    `agentStop`; opt out with `--no-register-hooks`). Commit them. Refuses on a v0.x
    scaffold. Earlier versions of this step did not register the hook, so a run
    that followed them had no Stop-hook continuation unless you registered it by hand.
+   Claude ignores the project's `permissions` in a folder it has never trusted
+   (`claude -p` warns and the run cannot edit), while the Stop hook still runs. Open
+   Claude interactively in the target once and accept the trust dialog first.
 2. **spec-oracle**: `/servo-v1:spec-oracle` against a short spec. It plans the
    evidence, then installs an overlay component. Review the checks, then approve
    the overlay (`oracle_overlay.py approve <target> <spec-dir> <spec-id>`).

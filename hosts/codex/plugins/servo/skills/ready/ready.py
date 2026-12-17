@@ -143,14 +143,15 @@ def oracle_script(target: Path) -> Path:
 
 
 def measure_oracle(target: Path):
-    """Wall-clock seconds of one real oracle run, or None if it cannot be measured."""
+    """(wall-clock seconds, exit code) of one real oracle run; (None, None) if it cannot
+    be measured."""
     start = time.monotonic()
     try:
-        subprocess.run([str(oracle_script(target))], cwd=str(target), capture_output=True,
-                       timeout=ORACLE_TIMEOUT)
+        done = subprocess.run([str(oracle_script(target))], cwd=str(target),
+                              capture_output=True, timeout=ORACLE_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
-        return None
-    return round(time.monotonic() - start, 3)
+        return None, None
+    return round(time.monotonic() - start, 3), done.returncode
 
 
 CEILING = ".servo/spend.json"
@@ -428,12 +429,17 @@ def cmd_check(args) -> int:
     checks += run_judge(objective, judge_context(
         target, budget_usd=args.budget_usd, credits=args.credits,
         perimeter=args.mutation_perimeter, host=args.host))
+    seconds, oracle_exit = measure_oracle(target)
+    if oracle_exit == 2:
+        checks.append(_check("oracle_env_error", "concern",
+                             "oracle.sh exited 2 (environment error, e.g. a component that "
+                             "is approved but not elaborated); the gate would fail open"))
     verdict, reasons = compose(checks)
     artifact = {
         "schema_version": SCHEMA_VERSION, "goal_id": args.goal, "objective": objective,
         "verdict": verdict, "reasons": reasons, "checks": checks, "slice": slice_info,
         "approval_status": "proposed",
-        "pins": pins, "oracle_seconds": measure_oracle(target),
+        "pins": pins, "oracle_seconds": seconds,
         "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     path = artifact_path(target, args.goal)

@@ -89,6 +89,15 @@ def oracle_dir_for_spec(spec_dir: Path, spec_id: str, *,
             return legacy_dir
     return new_dir
 
+def _ignore_run_ledger(oracle_dir: Path) -> None:
+    """ledger.jsonl is run-scoped evidence that every oracle run appends to: keep it out
+    of git, or a committed spec-oracle dirties the tree and `ready launch` refuses."""
+    ignore = oracle_dir / ".gitignore"
+    lines = ignore.read_text().splitlines() if ignore.is_file() else []
+    if "ledger.jsonl" not in lines:
+        ignore.write_text("".join(f"{line}\n" for line in lines + ["ledger.jsonl"]))
+
+
 def generate(target: Path, spec_dir: Path, spec_id: str, *,
             vendor_engine: bool = False) -> dict:
     """Write the fragment (and, opt-in, a vendored copy of the check engine)."""
@@ -110,6 +119,7 @@ def generate(target: Path, spec_dir: Path, spec_id: str, *,
         render_fragment(spec_id, spec_oracle_dir=str(rel_oracle_dir),
                         vendor_engine=vendor_engine) + "\n")
 
+    _ignore_run_ledger(oracle_dir)
     result = {"fragment": fragment_path}
     if vendor_engine:
         checks_py = oracle_dir / "checks.py"
