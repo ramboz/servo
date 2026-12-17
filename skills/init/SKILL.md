@@ -18,7 +18,7 @@ description: |
   Do NOT fire on:
 
     - bare "oracle" or "score this code" — those refer to *running* an
-      already-scaffolded oracle.sh, which is a future runtime skill
+      already-scaffolded oracle.sh, which is the runtime skill
       (`/servo-v1:quality-gate`), not this scaffolder.
     - "review my code" / "run my tests" / "lint this" — out of scope.
     - "set up jig" / "scaffold jig" — that's jig's `/jig:init`,

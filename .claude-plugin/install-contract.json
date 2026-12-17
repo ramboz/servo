@@ -52,8 +52,7 @@
       ".git/**",
       "docs/**",
       "dist/**",
-      "mcp-server.log",
-      "templates/crew-postmortem.md"
+      "mcp-server.log"
     ]
   },
   "scaffold": {
