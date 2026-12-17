@@ -763,3 +763,26 @@ tree stayed clean in every calibration call.
 - v0.14.0 on `main` still halts on Copilot with `credit_usage_unavailable` after
   iteration 1, which will show up in the parallel `main` runs.
 - Promoting v1 to `main` is the owner's decision.
+
+
+## Phase 3: factory gaps (2026-12-17, W11-W16)
+
+**Summary.** servo v1 now covers two of the "no host provides it" gaps for a
+dispatcher (hopper) that runs jig v3 slices: **gap 3**, a cumulative spend ceiling
+across runs, and a repeat-failure stop. It does so with one append-only run ledger,
+and still supervises nothing. Details and commits are in the plan's "Phase 3" section.
+
+- **Spend (gap 3).** `launch` reserves the printed cap; the run settles at the host's
+  own final total. **Unknown spend counts as the full cap (O5).** The ceiling lives in
+  `.servo/spend.json` and is pinned at approval.
+- **Repeat failure.** This replaces ADR-0030's quarantine for v1 (ADR-0051, Proposed).
+- **Approval path.** Before W11, a real project could never pass `ready`.
+- **Hooks.** `init` registers the Stop hook; jig v3 slices are accepted as briefs.
+
+**Changed contract: the W1 Stop hook (owner, 2026-12-17).** The hook now gates only
+unattended runs, the ones `ready launch` started with `PEGBOARD_UNATTENDED=1`. In a
+session a person is attending, it does nothing. The reason: `init` now registers the
+hook for the whole project, and interactive sessions must not be blocked. Every
+comparison result above was measured under the old contract, where the hook gated
+every session. Those results still stand. A reduced-arm re-run launches through
+`ready launch`'s printed command, which now carries the signal, so it is still gated.

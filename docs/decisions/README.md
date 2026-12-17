@@ -56,6 +56,7 @@
 - [ADR-0048: Copilot AI-credit budget contract for the native loop](adr-0048-copilot-credit-budget-contract.md) — servo refuses its native loop on GitHub Copilot CLI (ADR-0043). (2026-11-11, Accepted)
 - [ADR-0049: Campaigns: bounded dispatch over a planned work list](adr-0049-campaign-orchestration.md) — In a recorded two-day multi-session campaign on Copilot CLI, a coordinator spawned 15 worker sessions to remediate a two-repo audit. (2026-11-11, Accepted)
 - [ADR-0050: a reviewed eval is a signal, not an evaluability basis](adr-0050-eval-is-signal-not-evaluability.md) — Servo's suitability gate (`/servo:edd-suitability`, ADR-0015) calls a spec `suitable` only when **both** legs hold: `has_signal` — an executable gate the oracle can run at all — **and** `n_evaluable >= 1` — at least one acceptance criterion of **that spec** backed by a **deterministic** check, not a stochastic judge. (2026-11-19, Accepted)
+- [ADR-0051: v1 repeat-failure stop replaces quarantine](adr-0051-v1-repeat-failure-stop.md) — On the v1 line, the run ledger plus the ready artifact replace ADR-0030's quarantine (specs 024/025): a goal whose last run ended in plateau or cap is not relaunched until a pin changes or the owner overrides. Provisional number. (2026-12-17, Proposed)
 
 ## Pending
 

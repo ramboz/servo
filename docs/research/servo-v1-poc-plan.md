@@ -161,6 +161,7 @@ No run loop, scheduler or daemon.
 | W14 | **jig v3 slices** (item 5). `ready check --slice <path>`: `status: ready` required, goal defaults to `NNN-MM`, objective is the body prefixed with the id and the `Jig-Spec` trailer, slice hash pinned. spec-oracle reads `1)` items and any heading naming acceptance criteria, and gives slice files the id `NNN-MM` (two slices of one spec used to overwrite one oracle dir). Files only; no jig import. | `python3 -m pytest skills/ready skills/spec-oracle -q` | done (793c183) |
 | W15 | **stale text** (item 7). README scheduling and Copilot "unavailable"; product-vision scheduled queues (plus a banner that the rest describes `main`); init SKILL.md tiers and loop questions; `templates/crew-postmortem.md` deleted. | CHECK-W1 | done (46d8dd8) |
 | W16 | **unattended-only gating** (owner decision 2). The Stop hook exits 0 at once, with no gate run, block or log, unless the unattended signal is set; init's message and both SKILL.md files say so. | `python3 -m pytest scripts/test_stop_hook.py skills/init -q` | done (907b9ec) |
+| W17 | **ceiling pinned at approval, v1 ADR** (owner decisions 3, 4). `.servo/spend.json` joins the ready artifact's pins; `launch` refuses `spend_ceiling_changed` on any add, change or removal; it is excluded from the repeat-failure fingerprint. ADR-0051 (Proposed). | `python3 -m pytest skills/ready -q` | done (see log) |
 
 ### Phase 3 report (2026-12-17)
 
@@ -183,21 +184,23 @@ about 9,000), SKILL.md 972 over 5 skills, tests 14,459.
 - No paid probe was run. One test, while being written, reached the real judge: $0.04
   Claude, not in the bench ledger. Fixed in 86bf8ca.
 
-**Blocked on an owner decision** (nothing below was decided here):
-1. **Env var names.** `PEGBOARD_UNATTENDED=1` and `PEGBOARD_RUN_ID` are the working names
-   (one place: `skills/ready/ledger.py`). The jig session reads the same name.
-2. ~~Should servo's Stop hook gate attended sessions?~~ **Resolved (owner, 2026-12-17):
-   gate unattended runs only.** Done in W16; see the amendment under the interface
-   contract.
-3. **Ceiling file integrity.** `.servo/spend.json` is in the tree and not pinned, so an
-   unattended run could raise it in a commit that a later launch reads. Options: pin it in
-   the ready artifact (re-approve on change), keep it outside the tree, or protect it with
-   CODEOWNERS or jig protected paths.
-4. **Ledger scope.** The ledger is shared by worktrees of one clone, not by separate
-   clones or machines (cloud sessions). If hopper runs in separate clones it needs
-   `SERVO_LEDGER` on shared storage, or this needs another home.
-5. **Records.** The repeat-failure stop replaces specs 024/025 and ADR-0030's quarantine
-   for v1. No ADR or spec text was amended. Say whether you want a v1 ADR.
+**Owner decisions (asked here, answered 2026-12-17; relayed by the coordinator).**
+1. **Env var names:** keep `PEGBOARD_UNATTENDED=1` and `PEGBOARD_RUN_ID` (one place:
+   `skills/ready/ledger.py`).
+2. **Stop hook:** gate unattended runs only. Done in W16; the W1 contract amendment is
+   under the interface contract and in the research note.
+3. **Ceiling integrity:** pin it in approval. Done in W17: the ready artifact pins
+   `.servo/spend.json`, and `launch` refuses `spend_ceiling_changed` if it was added,
+   changed or removed since `check`. A ceiling change is not new evidence for the
+   repeat-failure stop.
+4. **Records:** new ADR-0051 (Proposed) records that the repeat-failure stop replaces
+   specs 024/025 and ADR-0030's quarantine for v1. ADR-0030 and the specs are
+   unchanged. The number is provisional, not reserved on `main` with `adr.py new`
+   (no push to `main` from here); `main` ended at ADR-0050 with no reservation branch.
+5. **Ledger scope: deferred.** hopper v0 runs worktrees of one clone, which the
+   clone-local ledger covers. **Trigger to revisit:** hopper or another launcher runs in
+   separate clones or cloud sessions. The options then are `SERVO_LEDGER` on shared
+   storage, or another home for the ledger.
 
 **Open questions for hopper and jig.**
 - For worktree runs, `.servo/` (approved ready artifacts, gate, ledger, hook) and the hook
