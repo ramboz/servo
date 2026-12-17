@@ -24,6 +24,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -85,18 +86,31 @@ def judged_configs(target: Path) -> list:
     return found
 
 
+_SEED_BLOCK = re.compile(r"^# SEED:start (spec_oracle_\S+)\n(.*?)^# SEED:end \1$", re.M | re.S)
+_CHECKS_REF = re.compile(r'"([^"\n]+/checks\.json)"')
+
+
 def approved_components(target: Path) -> list:
-    """Approved spec-oracle plans only. A frozen judged config is signal, never an
-    evaluability basis (ADR-0050), so it is pinned but not counted here."""
+    """Approved spec-oracle components that oracle.sh actually runs: each `# SEED` block
+    `oracle_overlay.py install` wrote names its `checks.json`, which `approve` stamps
+    `approval_status: approved`, wherever the spec lives. A frozen judged config is
+    signal, never an evaluability basis (ADR-0050), so it is pinned but not counted here."""
+    try:
+        text = oracle_script(target).read_text(errors="replace")
+    except OSError:
+        return []
     names = []
-    for plan in sorted((target / ".servo/spec-oracles").glob("*/plan.json")):
-        try:
-            data = json.loads(plan.read_text())
-        except (OSError, ValueError):
-            continue
-        if isinstance(data, dict) and data.get("approval_status") == "approved":
-            names.append(str(plan.relative_to(target)))
-    return names
+    for _, block in _SEED_BLOCK.findall(text):
+        for ref in _CHECKS_REF.findall(block):
+            path = Path(ref) if Path(ref).is_absolute() else target / ref
+            try:
+                data = json.loads(path.read_text())
+                rel = str(path.resolve().relative_to(target.resolve()))
+            except (OSError, ValueError):
+                continue
+            if isinstance(data, dict) and data.get("approval_status") == "approved":
+                names.append(rel)
+    return sorted(set(names))
 
 
 def tree_state(target: Path) -> str:
@@ -131,6 +145,8 @@ def measure_oracle(target: Path):
 
 def pin_hashes(target: Path) -> dict:
     pins = {"oracle.sh": sha256_file(oracle_script(target))}
+    for rel in approved_components(target):
+        pins[rel] = sha256_file(target / rel)
     for config in judged_configs(target):
         pins[str(config.relative_to(target))] = sha256_file(config)
     return pins

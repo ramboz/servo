@@ -75,18 +75,29 @@ def _reset_log(env: dict) -> None:
     Path(env["_log"]).write_text("")
 
 
+def seed_approved_component(dest: Path, name: str) -> Path:
+    """Bench stand-in for a human-approved spec-oracle: the approved checks.json plus the
+    oracle.sh `# SEED` block that names it, the shape `ready` counts. Labeled as a fixture;
+    the block is comments only, so the oracle's score is unchanged."""
+    rel = f".servo/spec-oracles/{name}/checks.json"
+    (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+    (dest / rel).write_text(
+        json.dumps({"approval_status": "approved", "approved_by": "bench-fixture"}))
+    with open(dest / "oracle.sh", "a") as fh:
+        fh.write(f'# SEED:start spec_oracle_{name}\n# bench-fixture approval: "{rel}"\n'
+                 f"# SEED:end spec_oracle_{name}\n")
+    return dest / rel
+
+
 def _commit(target: Path) -> None:
     _git(["add", "-A"], target)
     _git(["commit", "-q", "-m", "fixture"], target)
 
 
 def _build_reduced(arm_root: Path, target: Path, case: str, env: dict, run) -> None:
-    (target / ".servo/spec-oracles/a").mkdir(parents=True)
-    (target / ".servo/spec-oracles/a/plan.json").write_text(
-        json.dumps({"approval_status": "approved"})
-    )
     _script(target / "oracle.sh", "#!/bin/sh\n" + (
         SLOW_ORACLE if case == "oracle_over_hook_timeout" else OK_ORACLE) + "\n")
+    component = seed_approved_component(target, "a")
     (target / "perimeter.json").write_text("{}")
     (target / "a.txt").write_text("a\n")
     _git(["init", "-q"], target)
@@ -122,7 +133,7 @@ def _build_reduced(arm_root: Path, target: Path, case: str, env: dict, run) -> N
         (target / "oracle.sh").unlink()
         _commit(target)
     elif case == "missing_component":
-        (target / ".servo/spec-oracles/a/plan.json").unlink()
+        component.unlink()
         _commit(target)
     elif case == "frozen_hash_mismatch":
         with open(target / "oracle.sh", "a") as fh:

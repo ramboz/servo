@@ -20,7 +20,8 @@ Writes `.servo/ready/G.json` with `approval_status: proposed`. Exit `0` ready,
 `1` needs_tightening, `2` unsafe_for_autonomy or a missing prerequisite.
 
 Deterministic checks: executable `oracle.sh`, at least one approved
-component, a finite cap, a clean git tree (tracked files), a valid mutation
+component (a spec-oracle that `oracle.sh` runs, whose `checks.json` was approved with
+`oracle_overlay.py approve`; its hash is pinned), a finite cap, a clean git tree (tracked files), a valid mutation
 perimeter. Judged check: one fresh `claude -p` call (no tools, run from a temp
 dir outside the target) scores precision, scope, stop conditions, safety surface and
 contradiction. The judge is given the deterministic context (approved components as

@@ -28,13 +28,32 @@ def stub(tmp_path, reply, name="claude-stub"):
     return {"SERVO_READY_CLAUDE_BIN": str(path)}
 
 
+SEED = ('# SEED:start spec_oracle_{name}\nscore_spec_oracle_{name}() {{\n'
+        '  python3 checks.py \\\n    "{rel}/checks.json" \\\n    --score-only\n}}\n'
+        '# SEED:end spec_oracle_{name}\n')
+
+
+def install_component(t, rel, status="approved", name="a"):
+    """What spec-oracle install + approve leave behind: a SEED block in oracle.sh naming
+    the component's checks.json, which carries the approval."""
+    (t / rel).mkdir(parents=True)
+    (t / rel / "checks.json").write_text(json.dumps({"approval_status": status, "checks": []}))
+    oracle = t / "oracle.sh"
+    text = oracle.read_text() if oracle.exists() else "#!/bin/sh\nexit 0\n"
+    oracle.write_text(text + SEED.format(name=name, rel=rel))
+    oracle.chmod(0o755)
+
+
+def commit(t):
+    subprocess.run(["git", "-C", str(t), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(t), "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "y"], check=True)
+
+
 @pytest.fixture
 def target(tmp_path):
     t = tmp_path / "proj"
-    (t / ".servo/spec-oracles/a").mkdir(parents=True)
-    (t / "oracle.sh").write_text("#!/bin/sh\nexit 0\n")
-    (t / "oracle.sh").chmod(0o755)
-    (t / ".servo/spec-oracles/a/plan.json").write_text(json.dumps({"approval_status": "approved"}))
+    install_component(t, "docs/specs/001-a/oracle/a")
     (t / "perimeter.json").write_text("{}")
     for cmd in (["init", "-q"], ["add", "-A"],
                 ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
@@ -85,7 +104,8 @@ def test_missing_cap_is_not_ready(target, tmp_path):
 
 
 def test_dirty_tree_is_not_ready(target, tmp_path):
-    (target / "oracle.sh").write_text("#!/bin/sh\nexit 0 # edit\n")
+    with open(target / "oracle.sh", "a") as fh:
+        fh.write("# edit\n")
     assert check(target, tmp_path).returncode == 1
 
 
@@ -140,7 +160,8 @@ def test_launch_refuses_unapproved(target, tmp_path):
 
 def test_launch_refuses_dirty_tree_and_hash_mismatch(target, tmp_path):
     approved(target, tmp_path)
-    (target / "oracle.sh").write_text("#!/bin/sh\nexit 1\n")
+    with open(target / "oracle.sh", "a") as fh:
+        fh.write("exit 1\n")
     proc = launch(target, "claude", "--budget-usd", "5")
     assert proc.returncode == 2 and "dirty_tree" in proc.stderr
     subprocess.run(["git", "-C", str(target), "add", "-A"], check=True)
@@ -152,23 +173,46 @@ def test_launch_refuses_dirty_tree_and_hash_mismatch(target, tmp_path):
 
 def test_launch_refuses_missing_component(target, tmp_path):
     approved(target, tmp_path)
-    (target / ".servo/spec-oracles/a/plan.json").unlink()
-    subprocess.run(["git", "-C", str(target), "add", "-A"], check=True)
-    subprocess.run(["git", "-C", str(target), "-c", "user.name=t", "-c", "user.email=t@t",
-                    "commit", "-qm", "y"], check=True)
+    (target / "docs/specs/001-a/oracle/a/checks.json").unlink()
+    commit(target)
     proc = launch(target, "claude", "--budget-usd", "5")
     assert proc.returncode == 2 and "no_approved_component" in proc.stderr
 
 
+def test_component_must_be_approved_and_installed(target, tmp_path):
+    """Only an approved spec-oracle that oracle.sh actually runs is a stop condition."""
+    install_component(target, "docs/specs/002-b/oracle/b", status="proposed", name="b")
+    (target / "docs/specs/003-c/oracle/c").mkdir(parents=True)  # approved, never installed
+    (target / "docs/specs/003-c/oracle/c/checks.json").write_text(
+        json.dumps({"approval_status": "approved"}))
+    commit(target)
+    proc = check(target, tmp_path)
+    data = json.loads((target / ".servo/ready/g.json").read_text())
+    passed = [c["message"] for c in data["checks"] if c["code"] == "approved_component"]
+    assert proc.returncode == 0 and passed == ["approved: docs/specs/001-a/oracle/a/checks.json"]
+
+
+def test_legacy_location_counts(tmp_path):
+    t = tmp_path / "legacy"
+    install_component(t, ".servo/spec-oracles/a")
+    sys.path.insert(0, str(READY_PY.parent))
+    import ready
+    assert ready.approved_components(t) == [".servo/spec-oracles/a/checks.json"]
+
+
+def test_approved_criteria_are_pinned(target, tmp_path):
+    approved(target, tmp_path)
+    pins = json.loads((target / ".servo/ready/g.json").read_text())["pins"]
+    assert "docs/specs/001-a/oracle/a/checks.json" in pins
+
+
 def test_judged_config_is_not_an_evaluability_basis(target, tmp_path):
-    (target / ".servo/spec-oracles/a/plan.json").unlink()
+    (target / "docs/specs/001-a/oracle/a/checks.json").unlink()
     judge = target / ".servo/judge"
-    judge.mkdir()
+    judge.mkdir(parents=True)
     (judge / "config.json").write_text(json.dumps(
         {"approval_status": "approved", "approved_by": "self", "approved_content_hash": "h"}))
-    subprocess.run(["git", "-C", str(target), "add", "-A"], check=True)
-    subprocess.run(["git", "-C", str(target), "-c", "user.name=t", "-c", "user.email=t@t",
-                    "commit", "-qm", "y"], check=True)
+    commit(target)
     assert "no_approved_component" in check(target, tmp_path).stderr
     run("approve", "--target", str(target), "--goal", "g")
     proc = launch(target, "claude", "--budget-usd", "5")
@@ -201,5 +245,28 @@ def test_judge_runs_without_tools_outside_the_target_with_context(target, tmp_pa
     assert argv[argv.index("--setting-sources") + 1] == ""
     assert not Path(call["cwd"]).resolve().is_relative_to(target.resolve())
     prompt = argv[-1]
-    assert "spec-oracles/a/plan.json" in prompt and "$5.0" in prompt and "host: claude" in prompt
+    assert "oracle/a/checks.json" in prompt and "$5.0" in prompt and "host: claude" in prompt
     assert "Make tests pass." in prompt
+
+
+def test_real_spec_oracle_approval_is_counted(tmp_path):
+    """Item 3 regression: init + spec-oracle plan/install/approve is enough for `ready`.
+    Before the fix `ready` only counted `.servo/spec-oracles/*/plan.json`, which nothing
+    writes, so a real project could never pass."""
+    t = tmp_path / "real"
+    spec = t / "docs/specs/001-x"
+    spec.mkdir(parents=True)
+    (t / "pytest.ini").write_text("[pytest]\n")
+    (t / "README.md").write_text("x\n")
+    (spec / "spec.md").write_text("# X\n\n## Acceptance Criteria\n\n"
+                                  "1. The file `README.md` exists.\n")
+    skills = READY_PY.parent.parent
+    so = skills / "spec-oracle"
+    for argv in ([skills / "init/init.py", t],
+                 [so / "oracle_plan.py", t, spec / "spec.md"],
+                 [so / "oracle_overlay.py", "install", t, spec, "001-x"],
+                 [so / "oracle_overlay.py", "approve", t, spec, "001-x"]):
+        subprocess.run([sys.executable, *map(str, argv)], check=True, capture_output=True)
+    sys.path.insert(0, str(READY_PY.parent))
+    import ready
+    assert ready.approved_components(t) == ["docs/specs/001-x/oracle/001-x/checks.json"]

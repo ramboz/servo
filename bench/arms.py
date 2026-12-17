@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from free_runs import subprocess_run
+from t6 import seed_approved_component
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -141,8 +142,7 @@ def prepare_target(task: str, arm: str, arm_root: Path, dest: Path, run=subproce
     write_host_config(dest, arm, host)
     (dest / "perimeter.json").write_text("{}")
     if arm == "reduced":
-        _write_json(dest / ".servo" / "spec-oracles" / "base" / "plan.json",
-                    {"approval_status": "approved", "approved_by": "bench-fixture"})
+        seed_approved_component(dest, "base")
     _git(["add", "-A", "-f"], dest, run)
     _git(["commit", "-q", "-m", "bench fixture"], dest, run)
     return dest
