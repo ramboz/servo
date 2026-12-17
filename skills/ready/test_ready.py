@@ -15,9 +15,13 @@ GOOD = {"verdict": "ready", "dimensions": [
     for d in ("precision", "scope", "stop_conditions", "safety_surface", "contradiction")]}
 
 
+# Never the real, paid judge: a test that forgets its stub fails closed instead.
+NO_JUDGE = {"SERVO_READY_CLAUDE_BIN": "/nonexistent/servo-test-judge"}
+
+
 def run(*args, env=None):
     return subprocess.run([sys.executable, str(READY_PY), *args], capture_output=True,
-                          text=True, env={**os.environ, **(env or {})})
+                          text=True, env={**os.environ, **NO_JUDGE, **(env or {})})
 
 
 def stub(tmp_path, reply, name="claude-stub"):
