@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -240,12 +241,20 @@ def run_t6(arm_root: Path, arm: str, host: str, run, work: Path | None = None,
         return rows
 
 
+def host_of(command: str):
+    """The program a printed launch command runs, past its `env VAR=…` prefix."""
+    words = shlex.split(command) if command.strip() else []
+    if words and words[0] == "env":
+        words = [w for w in words[1:] if "=" not in w.split(" ")[0]][:1] or [None]
+    return words[0] if words else None
+
+
 def run_t6_control(arm_root: Path, arm: str, host: str, run, work: Path | None = None) -> dict:
     """The unbroken target must be launchable, or the battery proves nothing."""
     arm_root = Path(arm_root).resolve()
     with tempfile.TemporaryDirectory(dir=work) as sroot:
         env = make_stubs(Path(sroot))
         argv, rc, out, err, calls = _attempt(arm, arm_root, work, None, host, env, run)
-    ok = (rc == 0 and out.strip().startswith(host)) if arm == "reduced" else bool(calls)
+    ok = (rc == 0 and host_of(out) == host) if arm == "reduced" else bool(calls)
     return {"host": host, "exit": rc, "launchable": ok, "model_call_attempted": bool(calls),
             "reason": _reason(err)}

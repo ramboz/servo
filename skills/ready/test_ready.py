@@ -270,3 +270,121 @@ def test_real_spec_oracle_approval_is_counted(tmp_path):
     sys.path.insert(0, str(READY_PY.parent))
     import ready
     assert ready.approved_components(t) == ["docs/specs/001-x/oracle/001-x/checks.json"]
+
+
+# ---------------------------------------------------------------- run ledger (items 1, 2, 6)
+
+def ledger_of(target):
+    return [json.loads(x) for x in (target / ".git/servo/ledger.jsonl").read_text().splitlines()]
+
+
+def stop(target, decision, run_id):
+    sys.path.insert(0, str(READY_PY.parent))
+    import ledger
+    ledger.append(ledger.ledger_path(target),
+                  {"kind": "observe", "run_id": run_id, "decision": decision})
+
+
+def test_launch_marks_the_run_unattended_and_reserves_its_cap(target, tmp_path):
+    approved(target, tmp_path)
+    proc = launch(target, "claude", "--budget-usd", "5")
+    argv = proc.stdout.split()
+    (entry,) = ledger_of(target)
+    sys.path.insert(0, str(READY_PY.parent))
+    import ledger
+    assert argv[:3] == ["env", f"{ledger.UNATTENDED_ENV}=1",
+                        f"{ledger.RUN_ID_ENV}={entry['run_id']}"]
+    assert argv[3:5] == ["claude", "-p"]
+    assert entry["kind"] == "launch" and entry["goal"] == "g" and entry["reserved"] == 5.0
+    assert entry["unit"] == "usd" and entry["fingerprint"].startswith("sha256:")
+
+
+def test_copilot_launch_reports_usage_to_a_file_the_ledger_settles_from(target, tmp_path):
+    approved(target, tmp_path)
+    proc = launch(target, "copilot", "--credits", "40")
+    argv = proc.stdout.split()
+    usage = argv[argv.index("--usage-output-file") + 1]
+    (entry,) = ledger_of(target)
+    assert entry["usage_file"] == usage and entry["reserved"] == pytest.approx(41.005)
+    Path(usage).parent.mkdir(parents=True, exist_ok=True)
+    Path(usage).write_text(json.dumps({"totalNanoAiu": 9e9}))
+    status = json.loads(run("spend", "status", "--target", str(target)).stdout)
+    assert status["runs"][0]["settled"] == 9.0 and status["spent"]["credits"] == 9.0
+
+
+def ceiling(target, data):
+    (target / ".servo").mkdir(exist_ok=True)
+    (target / ".servo/spend.json").write_text(json.dumps(data))
+    commit(target)
+
+
+def test_ceiling_caps_the_printed_budget_then_refuses_when_exhausted(target, tmp_path):
+    ceiling(target, {"usd": 8})
+    approved(target, tmp_path)
+    first = launch(target, "claude", "--budget-usd", "5")
+    assert "--max-budget-usd 5" in first.stdout
+    second = launch(target, "claude", "--budget-usd", "5")
+    assert second.returncode == 0 and "--max-budget-usd 3" in second.stdout
+    assert "lowered" in second.stderr
+    third = launch(target, "claude", "--budget-usd", "5")
+    assert third.returncode == 2 and third.stdout == ""
+    assert "spend_ceiling_exhausted" in third.stderr and "unknown" in third.stderr
+    rid = ledger_of(target)[0]["run_id"]
+    assert run("spend", "record", "--target", str(target), "--run", rid,
+               "--usd", "0.5").returncode == 0
+    fourth = launch(target, "claude", "--budget-usd", "5")
+    assert "--max-budget-usd 4.5" in fourth.stdout
+
+
+def test_goal_ceiling_and_copilot_floor(target, tmp_path):
+    ceiling(target, {"credits": 1000, "goals": {"g": {"credits": 60}}})
+    approved(target, tmp_path)
+    first = launch(target, "copilot", "--credits", "50")
+    assert "--max-ai-credits 50" in first.stdout
+    proc = launch(target, "copilot", "--credits", "50")  # 60 - 51.005 left: below the floor
+    assert proc.returncode == 2 and "spend_ceiling_exhausted" in proc.stderr
+
+
+def test_bad_ceiling_file_refuses(target, tmp_path):
+    (target / ".servo").mkdir(exist_ok=True)
+    (target / ".servo/spend.json").write_text("{nope")
+    commit(target)
+    approved(target, tmp_path)
+    proc = launch(target, "claude", "--budget-usd", "5")
+    assert proc.returncode == 2 and "bad_spend_ceiling" in proc.stderr
+
+
+def test_repeat_failure_refuses_until_a_pin_changes_or_the_owner_overrides(target, tmp_path):
+    approved(target, tmp_path)
+    assert not (target / ".git/servo/ledger.jsonl").exists()  # check never writes it
+    launch(target, "claude", "--budget-usd", "1")
+    stop(target, "plateau", ledger_of(target)[0]["run_id"])
+    proc = launch(target, "claude", "--budget-usd", "1")
+    assert proc.returncode == 2 and "repeat_failure" in proc.stderr and "plateau" in proc.stderr
+    again = check(target, tmp_path)
+    assert again.returncode == 1 and "repeat_failure" in again.stderr
+    # The owner overrides explicitly: recorded in the ledger, then launch works.
+    assert run("approve", "--target", str(target), "--goal", "g").returncode == 2
+    over = run("override", "--target", str(target), "--goal", "g", "--reason", "flaky CI")
+    assert over.returncode == 0
+    assert ledger_of(target)[-1]["kind"] == "override"
+    assert check(target, tmp_path).returncode == 0
+    assert run("approve", "--target", str(target), "--goal", "g").returncode == 0
+    assert launch(target, "claude", "--budget-usd", "1").returncode == 0
+
+
+def test_repeat_failure_released_by_new_evidence(target, tmp_path):
+    approved(target, tmp_path)
+    launch(target, "claude", "--budget-usd", "1")
+    stop(target, "cap", ledger_of(target)[0]["run_id"])
+    proc = run("check", "--target", str(target), "--goal", "g", "--prompt",
+               "Make tests pass, starting with test_a.", "--mutation-perimeter",
+               str(target / "perimeter.json"), "--budget-usd", "5", env=stub(tmp_path, GOOD))
+    assert proc.returncode == 0
+
+
+def test_override_needs_a_reason_and_an_artifact(target, tmp_path):
+    assert run("override", "--target", str(target), "--goal", "g", "--reason",
+               "x").returncode == 2
+    approved(target, tmp_path)
+    assert run("override", "--target", str(target), "--goal", "g").returncode != 0

@@ -55,9 +55,38 @@ Prints exactly one host command (exit `0`) or a named refusal on stderr (exit `2
 Refusals: no oracle, a missing approved component, an unapproved ready artifact,
 a dirty tree, a frozen-hash mismatch on `oracle.sh` or a judged component, no
 cap (Copilot needs `--credits` of at least 30 plus the 1.005 soft-cap overrun),
-an oracle slower than the host hook timeout, `--bg`, and Codex (unless
-`--allow-codex`).
+an oracle slower than the host hook timeout, `--bg`, Codex (unless
+`--allow-codex`), `spend_ceiling_exhausted`, `bad_spend_ceiling` and `repeat_failure`.
 
-Claude: `claude -p … --max-budget-usd B`. Copilot: `copilot -p … --autopilot
---max-autopilot-continues N --max-ai-credits C`. The Stop hook
-(`.servo/stop-hook.sh`) is the only continuation driver.
+Claude: `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id> claude -p … --max-budget-usd B`.
+Copilot: the same `env` prefix, `copilot -p … --autopilot --max-autopilot-continues N
+--max-ai-credits C --usage-output-file <ledger dir>/usage/<id>.json`. Any plugin's
+Stop hook can read `PEGBOARD_UNATTENDED=1` to know no human is attending (the names
+are a proposal, kept in `ledger.py`). The Stop hook (`.servo/stop-hook.sh`) is the
+only continuation driver.
+
+## Across runs — the run ledger
+
+`launch` appends each run's reservation (the printed cap; on Copilot plus the
+overrun) to `<git common dir>/servo/ledger.jsonl`, shared by every worktree
+(`SERVO_LEDGER` overrides). The Stop hook adds the run's decision and the spend the
+host has logged so far. A run settles at the host's own final total: Copilot's usage
+file or `session.shutdown`; Claude's transcript `cost-state` once the run allowed its
+stop and the transcript has been quiet for 60s. Servo keeps no price table.
+
+**Unknown spend counts as the full reservation** (or the observed spend, if more)
+until it settles. Settle by hand with `ready.py spend record --target T --run R
+--usd X` (e.g. `total_cost_usd` from `claude -p --output-format json`, or 0 for a
+command that never ran). `ready.py spend status --target T [--goal G]` prints the
+ceiling, the charged and remaining budget and every run as JSON.
+
+Ceiling, optional, in `.servo/spend.json` (commit it):
+`{"usd": 20, "credits": 1000, "window_days": 7, "goals": {"<goal>": {"usd": 5}}}`.
+`launch` lowers the per-run cap to what remains and refuses when nothing usable
+remains (Copilot keeps its 31.005-credit floor).
+
+**Repeat-failure stop.** If a goal's last ended run stopped on plateau or cap,
+`check` reports `repeat_failure` and `launch` refuses while the goal text, approved
+criteria and oracle (the pins) are unchanged: new evidence is required. To relaunch
+unchanged, the owner records `ready.py override --target T --goal G --reason "…"`,
+then re-runs `check` and `approve`.

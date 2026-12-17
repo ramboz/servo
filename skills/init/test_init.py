@@ -95,6 +95,7 @@ class GreenfieldScaffoldTests(unittest.TestCase):
         self.assertTrue(gate.is_file() and hook.is_file() and ci.is_file())
         self.assertTrue(hook.stat().st_mode & stat.S_IXUSR)
         self.assertNotIn("__GATE_PY__", hook.read_text())
+        self.assertTrue((self.target / ".servo" / "ledger.py").is_file())
         self.assertIn(".servo/gate.py", ci.read_text())
 
     def test_install_json_exists_and_parses(self):

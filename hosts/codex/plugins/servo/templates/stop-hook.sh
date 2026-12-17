@@ -5,7 +5,8 @@
 # the stop so the agent keeps working; 2 env error -> allow stop (fail open,
 # never trap a session on a broken oracle).
 # Brakes: block at most until K flat turns (plateau) or N turns (cap).
-# One JSON line per turn goes to .servo/runs/<session>.jsonl.
+# One JSON line per turn goes to .servo/runs/<session>.jsonl. A run that
+# `ready launch` started also gets a line in the cross-run ledger (ledger.py).
 set -u
 INPUT=$(cat)
 TARGET="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -67,6 +68,12 @@ else:
 with log.open("a") as out:
     out.write(json.dumps({"turn": turn, "exit": code, "composite": composite,
                           "decision": decision}) + "\n")
+try:  # a launched run: record its decision and host-logged spend (never fatal)
+    sys.path.insert(0, str(Path(os.environ["GATE"]).parent))
+    import ledger
+    ledger.observe(target, event, decision)
+except Exception:
+    pass
 if decision == "block":
     print(json.dumps({"decision": "block", "reason": (
         "servo gate: composite {} is below threshold (turn {}/{}). Fix the "

@@ -634,12 +634,16 @@ def install(target: Path, *, force: bool) -> None:
     _write_availability_marker("init")
 
 
-def _gate_source() -> Path:
+def _sibling_source(skill: str, filename: str) -> Path:
     here = Path(__file__).resolve().parent.parent
-    for name in ("quality-gate", "servo-quality-gate"):
-        if (here / name / "gate.py").is_file():
-            return here / name / "gate.py"
-    raise FileNotFoundError("quality-gate/gate.py not found next to the init skill")
+    for name in (skill, f"servo-{skill}"):
+        if (here / name / filename).is_file():
+            return here / name / filename
+    raise FileNotFoundError(f"{skill}/{filename} not found next to the init skill")
+
+
+def _gate_source() -> Path:
+    return _sibling_source("quality-gate", "gate.py")
 
 
 def _install_runtime_files(target: Path) -> None:
@@ -647,6 +651,8 @@ def _install_runtime_files(target: Path) -> None:
     servo = target / ".servo"
     gate = servo / "gate.py"
     shutil.copyfile(_gate_source(), gate)
+    # The Stop hook imports the run ledger from beside the gate (spend and repeat-failure).
+    shutil.copyfile(_sibling_source("ready", "ledger.py"), servo / "ledger.py")
     hook = servo / "stop-hook.sh"
     hook.write_text((_templates_root() / "stop-hook.sh").read_text()
                     .replace("__GATE_PY__", str(gate)))

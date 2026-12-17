@@ -14,7 +14,7 @@
       },
       {
         "name": "ready",
-        "files": ["SKILL.md", "ready.py"]
+        "files": ["SKILL.md", "ready.py", "ledger.py"]
       }
     ],
     "agents": [],

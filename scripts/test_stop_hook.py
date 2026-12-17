@@ -2,7 +2,9 @@
 
 import json
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -74,3 +76,29 @@ def test_turn_cap(env):
 
 def test_hook_is_small():
     assert len(HOOK.read_text().splitlines()) <= 85
+
+
+def test_launched_run_records_its_end_in_the_ledger(env):
+    """Items 1-2: a run `ready launch` started (its run id is in the env) gets one ledger
+    `observe` per turn, with the decision and the host-logged spend so far."""
+    ready_dir = HOOK.parents[1] / "skills" / "ready"
+    shutil.copyfile(ready_dir / "ledger.py", env["tmp"] / "ledger.py")  # vendored next to gate
+    sys.path.insert(0, str(ready_dir))
+    import ledger
+    book = env["tmp"] / "ledger.jsonl"
+    transcript = env["tmp"] / "t.jsonl"
+    transcript.write_text(json.dumps({"type": "cost-state", "totalCostUSD": 0.2}) + "\n")
+    extra = {ledger.RUN_ID_ENV: "r1", ledger.LEDGER_ENV: str(book)}
+    event = json.dumps({"session_id": "s1", "transcript_path": str(transcript)})
+    for _ in range(3):
+        env["state"].write_text(json.dumps({"exit": 1, "composite": 0.5}))
+        subprocess.run(["sh", str(HOOK)], input=event, text=True, check=True,
+                       capture_output=True, env={**env["env"], **extra})
+    rows = ledger.read(book)
+    assert [r["decision"] for r in rows] == ["block", "block", "plateau"]
+    assert rows[-1]["run_id"] == "r1" and rows[-1]["spent"] == 0.2
+
+
+def test_attended_session_writes_no_ledger(env):
+    fire(env, 1, 0.5, SERVO_LEDGER=str(env["tmp"] / "ledger.jsonl"))
+    assert not (env["tmp"] / "ledger.jsonl").exists()
