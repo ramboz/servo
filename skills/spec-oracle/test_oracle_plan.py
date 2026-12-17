@@ -828,3 +828,60 @@ class DogfoodBehavioralPatternTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# Item 5: a jig v3 slice file — frontmatter, `## Acceptance Criteria`, numbered items
+# with `1.` or `1)`, id `NNN-MM` from its path (`docs/specs/NNN-name/slice-MM-x.md`).
+JIG_V3_SLICE = """---
+status: ready
+---
+# Slice 02: limit flag
+
+Delivers `--limit`.
+
+## Slice acceptance criteria
+
+1. `--limit 0` prints nothing and exits 0.
+2) Bad input exits 2 with a message
+   on stderr.
+3. Existing behaviour is unchanged.
+
+## Notes
+
+1. Not a criterion.
+"""
+
+
+class JigV3SliceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="servo-v3-"))
+        self.slice = self.tmp / "docs/specs/007-limit/slice-02-limit-flag.md"
+        self.slice.parent.mkdir(parents=True)
+        self.slice.write_text(JIG_V3_SLICE)
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_numbered_acs_with_both_markers_and_continuations(self):
+        acs = op.extract_acs(JIG_V3_SLICE, spec_id="007-02")
+        self.assertEqual([a["id"] for a in acs], ["AC-007-02-1", "AC-007-02-2", "AC-007-02-3"])
+        self.assertEqual(acs[1]["statement"], "Bad input exits 2 with a message on stderr.")
+
+    def test_slice_id_comes_from_the_path(self):
+        plan = op.plan_target(self.tmp, self.slice, None)
+        self.assertEqual(plan["spec_id"], "007-02")
+        self.assertTrue((self.slice.parent / "oracle/007-02/checks.json").is_file())
+
+    def test_two_slices_of_one_spec_do_not_collide(self):
+        other = self.slice.parent / "slice-01-base.md"
+        other.write_text(JIG_V3_SLICE.replace("--limit", "--base"))
+        op.plan_target(self.tmp, other, None)
+        op.plan_target(self.tmp, self.slice, None)
+        self.assertEqual(sorted(p.name for p in (self.slice.parent / "oracle").iterdir()),
+                         ["007-01", "007-02"])
+
+    def test_v2_spec_file_keeps_its_directory_id(self):
+        spec = self.slice.parent / "spec.md"
+        spec.write_text("# Spec\n\n## Acceptance Criteria\n\n1. `a` exists.\n")
+        self.assertEqual(op.plan_target(self.tmp, spec, None)["spec_id"], "007-limit")

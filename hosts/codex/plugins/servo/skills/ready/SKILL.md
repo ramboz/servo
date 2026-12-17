@@ -19,6 +19,12 @@ python3 skills/ready/ready.py check --target T --goal G --prompt "<objective>" \
 Writes `.servo/ready/G.json` with `approval_status: proposed`. Exit `0` ready,
 `1` needs_tightening, `2` unsafe_for_autonomy or a missing prerequisite.
 
+The brief is `--prompt`, `--brief-file`, `.servo/goals/G.md`, or a jig v3 slice:
+`--slice docs/specs/NNN-name/slice-MM-x.md` (`--goal` defaults to `NNN-MM`). The slice
+must say `status: ready`; its body becomes the objective, prefixed with its id and the
+`Jig-Spec: NNN-MM` trailer to commit with, and its hash is pinned. servo reads the file
+only; it never imports jig.
+
 Deterministic checks: executable `oracle.sh`, at least one approved
 component (a spec-oracle that `oracle.sh` runs, whose `checks.json` was approved with
 `oracle_overlay.py approve`; its hash is pinned), a finite cap, a clean git tree (tracked files), a valid mutation

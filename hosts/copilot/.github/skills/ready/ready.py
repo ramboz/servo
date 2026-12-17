@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """servo ready: decide whether an unattended run may start, then launch it capped.
 
-    ready.py check   --target T --goal G [--prompt TEXT | --brief-file F]
+    ready.py check   --target T --goal G [--prompt TEXT | --brief-file F | --slice S]
                      [--budget-usd B | --credits C] [--mutation-perimeter F]
     ready.py approve --target T --goal G      # human step: proposed -> approved
     ready.py launch  --target T --goal G --host claude|copilot|codex
@@ -153,8 +153,10 @@ def measure_oracle(target: Path):
     return round(time.monotonic() - start, 3)
 
 
-def pin_hashes(target: Path) -> dict:
+def pin_hashes(target: Path, slice_rel=None) -> dict:
     pins = {"oracle.sh": sha256_file(oracle_script(target))}
+    if slice_rel:
+        pins[slice_rel] = sha256_file(target / slice_rel)
     for rel in approved_components(target):
         pins[rel] = sha256_file(target / rel)
     for config in judged_configs(target):
@@ -346,26 +348,73 @@ def load_artifact(target: Path, goal: str) -> dict:
     return data
 
 
+_SLICE_PATH = re.compile(r"(\d+)-[^/]+/slice-(\d+)-[^/]*\.md$")
+
+
+def frontmatter(text: str):
+    """jig's frontmatter: the leading `---` block as lower-cased values; None if absent."""
+    lines = text.split("\n")
+    if not lines or lines[0].strip() != "---":
+        return None
+    for i, line in enumerate(lines[1:], 1):
+        if line.strip() == "---":
+            pairs = (ln.partition(":") for ln in lines[1:i])
+            return {k.strip(): v.strip().lower() for k, sep, v in pairs if sep}, \
+                "\n".join(lines[i + 1:]).lstrip("\n")
+    return None
+
+
+def read_slice(target: Path, path: Path):
+    """A jig v3 slice as the brief: `status: ready` frontmatter, id `NNN-MM` from its path
+    (`docs/specs/NNN-name/slice-MM-x.md`). Files only: no jig code is imported."""
+    path = path if path.is_absolute() else Path.cwd() / path
+    try:
+        rel = path.resolve().relative_to(target).as_posix()
+        text = path.read_text()
+    except (OSError, ValueError) as exc:
+        raise Refusal("not_a_slice", f"cannot read a slice inside the target: {exc}") from exc
+    match, parsed = _SLICE_PATH.search(rel), frontmatter(text)
+    if not match or parsed is None:
+        raise Refusal("not_a_slice", f"{rel} is not a jig slice "
+                      "(docs/specs/NNN-name/slice-MM-x.md with `status:` frontmatter)")
+    meta, body = parsed
+    if meta.get("status") != "ready":
+        raise Refusal("slice_not_ready", f"{rel} has status {meta.get('status')!r}; "
+                                         "only a `ready` slice may run unattended")
+    sid = f"{match.group(1)}-{match.group(2)}"
+    objective = (f"Build jig slice {sid} ({rel}). Its acceptance criteria are the contract; "
+                 f"commit with the trailer `Jig-Spec: {sid}`.\n\n{body}")
+    return objective, {"id": sid, "path": rel}
+
+
+def read_brief(target: Path, args):
+    """(objective, slice info or None). Sets the goal id from a slice when none is given."""
+    if args.slice is not None:
+        objective, info = read_slice(target, args.slice)
+        args.goal = args.goal or info["id"]
+        return objective, info
+    artifact_path(target, args.goal or "")  # a bad or missing goal refuses before the judge
+    if args.prompt is not None:
+        return args.prompt, None
+    if args.brief_file is not None:
+        return args.brief_file.read_text(), None
+    goal_file = target / ".servo" / "goals" / f"{args.goal}.md"
+    if not goal_file.is_file():
+        raise Refusal("no_objective", "pass --prompt, --brief-file, --slice or write "
+                                      ".servo/goals/<goal>.md")
+    return goal_file.read_text(), None
+
+
 def cmd_check(args) -> int:
     target = args.target.resolve()
     if not oracle_script(target).is_file():
         raise Refusal("no_oracle", f"no oracle.sh in {target}; run /servo-v1:init first")
-    if args.prompt is not None:
-        objective = args.prompt
-    elif args.brief_file is not None:
-        objective = args.brief_file.read_text()
-    else:
-        goal_file = target / ".servo" / "goals" / f"{args.goal}.md"
-        if not goal_file.is_file():
-            raise Refusal(
-                "no_objective", "pass --prompt, --brief-file or write .servo/goals/<goal>.md"
-            )
-        objective = goal_file.read_text()
+    objective, slice_info = read_brief(target, args)
     if not objective.strip():
         raise Refusal("no_objective", "the objective is empty")
     checks = deterministic_checks(target, budget_usd=args.budget_usd, credits=args.credits,
                                   perimeter=args.mutation_perimeter)
-    pins = pin_hashes(target)
+    pins = pin_hashes(target, slice_info and slice_info["path"])
     repeat = repeat_failure_check(target, args.goal, objective, pins)
     if repeat:
         checks.append(_check("repeat_failure", "concern", repeat))
@@ -375,7 +424,7 @@ def cmd_check(args) -> int:
     verdict, reasons = compose(checks)
     artifact = {
         "schema_version": SCHEMA_VERSION, "goal_id": args.goal, "objective": objective,
-        "verdict": verdict, "reasons": reasons, "checks": checks,
+        "verdict": verdict, "reasons": reasons, "checks": checks, "slice": slice_info,
         "approval_status": "proposed",
         "pins": pins, "oracle_seconds": measure_oracle(target),
         "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -420,7 +469,7 @@ def verify_launch(target: Path, args, data: dict) -> None:
             if sha256_file(target / rel) != want:
                 raise Refusal("frozen_hash_mismatch", f"{rel} changed since ready check; "
                                                       "re-run check and approve again")
-        current = pin_hashes(target)
+        current = pin_hashes(target, (data.get("slice") or {}).get("path"))
     except OSError as exc:
         raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}") from exc
     if set(current) != set(pins):
@@ -516,7 +565,8 @@ def cmd_override(args) -> int:
     data = load_artifact(target, args.goal)
     if not args.reason.strip():
         raise Refusal("no_reason", "an override needs a --reason")
-    fp = fingerprint(data["objective"], pin_hashes(target))
+    fp = fingerprint(data["objective"],
+                     pin_hashes(target, (data.get("slice") or {}).get("path")))
     ledger.append(ledger.ledger_path(target), {"kind": "override", "goal": args.goal,
                                                "fingerprint": fp, "reason": args.reason})
     print(f"ready: override recorded for {args.goal}; re-run check and approve")
@@ -560,15 +610,18 @@ def parser() -> argparse.ArgumentParser:
     for name in ("check", "approve", "launch", "override"):
         p = sub.add_parser(name)
         p.add_argument("--target", type=Path, required=True)
-        p.add_argument("--goal", required=True)
+        p.add_argument("--goal", required=name != "check",
+                       help="goal id (check: defaults to the slice id with --slice)")
         if name == "override":
             p.add_argument("--reason", required=True)
         if name in ("check", "launch"):
             p.add_argument("--budget-usd", type=float)
             p.add_argument("--credits", type=float)
         if name == "check":
-            p.add_argument("--prompt")
-            p.add_argument("--brief-file", type=Path)
+            brief = p.add_mutually_exclusive_group()
+            brief.add_argument("--prompt")
+            brief.add_argument("--brief-file", type=Path)
+            brief.add_argument("--slice", type=Path, help="a jig v3 slice file as the brief")
             p.add_argument("--mutation-perimeter")
             p.add_argument("--host", choices=("claude", "copilot", "codex"))
         if name == "launch":

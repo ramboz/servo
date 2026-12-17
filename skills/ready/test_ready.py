@@ -388,3 +388,66 @@ def test_override_needs_a_reason_and_an_artifact(target, tmp_path):
                "x").returncode == 2
     approved(target, tmp_path)
     assert run("override", "--target", str(target), "--goal", "g").returncode != 0
+
+
+# ---------------------------------------------------------------- jig v3 slices (item 5)
+
+SLICE = "---\nstatus: {status}\n---\n# Slice 02\n\n## Acceptance Criteria\n\n1. Tests pass.\n"
+
+
+def write_slice(target, status="ready", rel="docs/specs/007-limit/slice-02-limit.md"):
+    path = target / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(SLICE.format(status=status))
+    commit(target)
+    return path
+
+
+def check_slice(target, tmp_path, path, *goal):
+    return run("check", "--target", str(target), *goal, "--slice", str(path),
+               "--mutation-perimeter", str(target / "perimeter.json"), "--budget-usd", "5",
+               env=stub(tmp_path, GOOD))
+
+
+def test_slice_is_the_brief_and_its_id_the_default_goal(target, tmp_path):
+    path = write_slice(target)
+    proc = check_slice(target, tmp_path, path)
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads((target / ".servo/ready/007-02.json").read_text())
+    assert data["slice"] == {"id": "007-02", "path": "docs/specs/007-limit/slice-02-limit.md"}
+    assert "1. Tests pass." in data["objective"] and "status:" not in data["objective"]
+    assert "Jig-Spec: 007-02" in data["objective"]
+    assert "docs/specs/007-limit/slice-02-limit.md" in data["pins"]
+
+
+def test_slice_must_be_ready(target, tmp_path):
+    for status in ("draft", "done"):
+        proc = check_slice(target, tmp_path, write_slice(target, status))
+        assert proc.returncode == 2 and "slice_not_ready" in proc.stderr
+
+
+def test_slice_needs_frontmatter_and_a_slice_path(target, tmp_path):
+    bad = write_slice(target, rel="notes/slice.md")
+    proc = check_slice(target, tmp_path, bad)
+    assert proc.returncode == 2 and "not_a_slice" in proc.stderr
+    path = write_slice(target)
+    path.write_text("# no frontmatter\n")
+    commit(target)
+    proc = check_slice(target, tmp_path, path)
+    assert proc.returncode == 2 and "not_a_slice" in proc.stderr
+
+
+def test_editing_the_slice_after_approval_refuses_launch(target, tmp_path):
+    path = write_slice(target)
+    assert check_slice(target, tmp_path, path).returncode == 0
+    assert run("approve", "--target", str(target), "--goal", "007-02").returncode == 0
+    path.write_text(path.read_text() + "2. Also fast.\n")
+    commit(target)
+    proc = run("launch", "--target", str(target), "--goal", "007-02", "--host", "claude",
+               "--budget-usd", "1")
+    assert proc.returncode == 2 and "frozen_hash_mismatch" in proc.stderr
+
+
+def test_goal_is_required_without_a_slice(target, tmp_path):
+    proc = run("check", "--target", str(target), "--prompt", "x")
+    assert proc.returncode == 2 and "bad_goal_id" in proc.stderr

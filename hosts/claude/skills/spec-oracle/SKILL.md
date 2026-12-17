@@ -60,7 +60,10 @@ Before generating anything, confirm:
 
 1. **Target path** — the repo the overlay installs into (where `oracle.sh` lives).
 2. **Spec / slice path** — the Markdown spec or slice file whose Acceptance
-   Criteria become checks.
+   Criteria become checks. Numbered items (`1.` or `1)`) under any heading or bold
+   label naming acceptance criteria count. A jig slice file
+   (`docs/specs/NNN-name/slice-MM-x.md`, v2 or v3) gets the id `NNN-MM`, so each slice
+   has its own oracle dir; any other file keeps its directory name.
 3. **Baseline commands** — the existing test/lint/build commands the overlay
    should reuse for `command`-family checks (so it composes with, not replaces,
    the baseline oracle).
