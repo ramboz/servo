@@ -79,10 +79,10 @@ a turn "is **not completion attestation**" (`skills/oracle-hook/SKILL.md:81-82`)
    `.servo/` path list) documents the ledger and the verb, and states that the
    verb's `current` + `pass` result is servo-side evidence a future consumer
    could cite in a
-   [jig ADR-0069](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0069-commit-bound-verification-evidence.md)
+   [jig ADR-0083](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0083-commit-bound-verification-evidence.md)
    stamp (landing record / `Verified-by:` lines), with `stale` / `none`
    corresponding to its `none`. It also states that no consumer exists today
-   (no jig commit gate is proposed; ADR-0069's vocabulary has no servo token,
+   (no jig commit gate is proposed; ADR-0083's vocabulary has no servo token,
    and adding one is a jig-side change). Servo defines no stamp.
    `skills/oracle-hook/SKILL.md` notes that a turn let through fail-open now
    leaves a recorded non-pass outcome.

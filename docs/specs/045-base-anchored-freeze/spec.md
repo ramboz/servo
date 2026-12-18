@@ -14,8 +14,8 @@ use_cases: []
 > **Status: recorded, not yet built** — reserved alongside the ADR so the
 > decision has a home for its build; the ADR must be Accepted before 045-01
 > moves past DRAFT. Sibling for jig's gates:
-> [jig ADR-0068](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0068-base-anchored-gate-definitions.md)
-> / [jig spec 123](https://github.com/ramboz/jig/blob/main/docs/specs/123-base-anchored-gate-definitions/spec.md)
+> [jig ADR-0082](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0082-base-anchored-gate-definitions.md)
+> / [jig spec 148](https://github.com/ramboz/jig/blob/main/docs/specs/148-base-anchored-gate-definitions/spec.md)
 > (not merged yet).
 
 ## Overview

@@ -30,7 +30,7 @@ with a reason. Any score can then be traced to the exact content behind it.
   campaign and `gate.py`'s portable closure (`gate.py` / `required_runtime.py` /
   `gate_consumer.py`, vendored into targets) all load one implementation —
   never a static cross-skill import.
-- ⬜ [jig ADR-0069](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0069-commit-bound-verification-evidence.md)
+- ⬜ [jig ADR-0083](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0083-commit-bound-verification-evidence.md)
   Accepted, so field naming is checked against its vocabulary once.
 
 **Acceptance Criteria:**

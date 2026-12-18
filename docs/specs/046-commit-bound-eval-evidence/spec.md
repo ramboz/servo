@@ -13,12 +13,12 @@ use_cases: []
 > **Status: recorded, not yet built** — reserved alongside the jig decision it
 > serves so the servo half has a home for its build. No servo ADR: the
 > cross-repo decision is
-> [jig ADR-0069](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0069-commit-bound-verification-evidence.md)
+> [jig ADR-0083](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0083-commit-bound-verification-evidence.md)
 > (Proposed; jig's half is
-> [jig spec 124](https://github.com/ramboz/jig/blob/main/docs/specs/124-commit-bound-verification-evidence/spec.md);
+> [jig spec 149](https://github.com/ramboz/jig/blob/main/docs/specs/149-commit-bound-verification-evidence/spec.md);
 > neither merged yet). Servo's changes stay inside existing contracts: additive
 > gate payload fields (ADR-0002 clause 2) and additive `state.json` keys
-> (ADR-0004). 046-01 should not move past DRAFT before jig ADR-0069 is Accepted,
+> (ADR-0004). 046-01 should not move past DRAFT before jig ADR-0083 is Accepted,
 > so the vocabulary below matches the accepted text.
 
 ## Overview
@@ -63,24 +63,24 @@ what was judged. The fingerprint can, and it already exists.
   answers whether the latest evidence still describes the current tree:
   `current`, `stale`, or `none`.
 
-**Vocabulary alignment with jig ADR-0069.** jig owns the landing stamp: an
+**Vocabulary alignment with jig ADR-0083.** jig owns the landing stamp: an
 in-tree landing record mirrored as `Verified-by:` stamp lines in the commit
-message or PR body (ADR-0069's H-6 — git trailers were rejected because squash
+message or PR body (ADR-0083's H-6 — git trailers were rejected because squash
 merges drop them), from a closed vocabulary that includes `none`. Servo defines
 no stamp. It only produces evidence a future consumer could cite: an
 `evaluated_tree` on every evaluation, and an `evidence` verb whose `current` +
 `pass` result is what a "verified by servo oracle" value would mean, and whose
 `none` / `stale` correspond to jig's `none`. 046-02 documents that mapping in
-`docs/architecture.md`. No consumer is owned today: jig spec 124 does not read
+`docs/architecture.md`. No consumer is owned today: jig spec 149 does not read
 servo evidence, no jig artifact proposes a commit gate (R-002 lists it as an
 unowned
 [open question](https://github.com/ramboz/jig/blob/main/docs/research/R-002-claude-code-verification-assessment.md#open-questions)),
-and ADR-0069's closed vocabulary has no servo token — adding one would be a
+and ADR-0083's closed vocabulary has no servo token — adding one would be a
 jig-side change.
 
 **Non-goals.**
 - The stamp lines / landing record and the off / observe / enforce gate modes —
-  jig ADR-0069 / ADR-0070, jig specs 124 / 125. Any commit gate that would
+  jig ADR-0083 / ADR-0070, jig specs 149 / 125. Any commit gate that would
   consume this evidence (unowned, above).
 - Making the loop commit its fix. `docs/refinement-todo.md:484` ("Does the
   dispatched loop commit its fix?") stays open; this spec makes the

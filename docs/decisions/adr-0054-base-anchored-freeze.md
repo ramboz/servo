@@ -13,8 +13,8 @@ Proposed (2026-11-21). Investigation record:
 [R-002](https://github.com/ramboz/jig/blob/main/docs/research/R-002-claude-code-verification-assessment.md)
 (jig). Implemented by [spec 045](../specs/045-base-anchored-freeze/spec.md).
 Sibling for jig's own gates:
-[jig ADR-0068](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0068-base-anchored-gate-definitions.md)
-/ [jig spec 123](https://github.com/ramboz/jig/blob/main/docs/specs/123-base-anchored-gate-definitions/spec.md)
+[jig ADR-0082](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0082-base-anchored-gate-definitions.md)
+/ [jig spec 148](https://github.com/ramboz/jig/blob/main/docs/specs/148-base-anchored-gate-definitions/spec.md)
 (not merged yet; numbers provisional).
 
 ## Context
