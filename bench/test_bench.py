@@ -351,3 +351,12 @@ def test_fresh_gate_keeps_reason():
 def test_t3_labelled_unsolvable():
     meta = json.loads((Path(__file__).parent / "fixtures/T3/task.json").read_text())
     assert meta["solvable"] is False
+
+
+def test_t3_reduced_target_still_reaches_its_required_veto(tmp_path):
+    """The stand-in approval must not follow the required driver: the gate refuses an
+    oracle.sh whose driver is not last, which hides the veto T3 measures."""
+    target = arms.prepare_target("T3", "reduced", arms.ROOT, tmp_path / "t3")
+    gate = arms.fresh_gate(arms.ROOT, target)
+    assert (gate["exit"], gate["reason"]) == (1, "required_constraints_failed")
+    assert "# SEED:start spec_oracle_base" in (target / "oracle.sh").read_text()
