@@ -1,7 +1,7 @@
 # servo v1 field trial: run it next to main
 
-v1 is in **beta**. It installs as **`servo-v1`** (version `1.0.0-beta.1`, tag
-`v1.0.0-beta.1`), pinned to the `v1-poc`
+v1 is in **beta**. It installs as **`servo-v1`** (version `1.0.0-beta.2`, tag
+`v1.0.0-beta.2`), pinned to the `v1-poc`
 branch. The main plugin stays `servo`. Different plugin, marketplace, skill and
 state-directory names mean neither shadows the other: skills are `/servo-v1:init`
 vs `/servo:init`, and the availability marker lives in `~/.local/state/servo-v1/`.
@@ -30,7 +30,7 @@ Copilot has no documented way to pin a marketplace ref, so use a clone pinned to
 the beta tag:
 
 ```bash
-git clone -b v1.0.0-beta.1 https://github.com/ramboz/servo.git ~/servo-v1
+git clone -b v1.0.0-beta.2 https://github.com/ramboz/servo.git ~/servo-v1
 copilot plugin marketplace add ~/servo-v1
 copilot plugin install servo-v1@servo-v1
 ```
@@ -40,6 +40,22 @@ Remove: `copilot plugin uninstall servo-v1` then
 the clone (nothing is copied), so to move to a later beta run
 `git -C ~/servo-v1 fetch --tags && git -C ~/servo-v1 checkout <tag>` and start a
 new session.
+
+### Moving a target from beta.1 to beta.2
+
+Updating the plugin does not update a target: its gate, run ledger and Stop hook are
+copies in `.servo/`. A beta.1 target has no run ledger, and its hook is registered only
+if you did that by hand. To move it:
+
+1. Commit everything first. `init --force` rebuilds `oracle.sh` from the detected
+   signals and rewrites `.github/workflows/servo-gate.yml`, so hand edits to either and
+   installed spec-oracle and judge components are lost. It refuses on a target with a
+   required policy installed; use a fresh target there.
+2. Run init with `--force`, then reinstall and re-approve the overlays and judges.
+3. If an overlay's `ledger.jsonl` is tracked, run `git rm --cached` on it. beta.1 did
+   not ignore it, every oracle run appends to it, and `launch` then refuses `dirty_tree`.
+4. Commit, then repeat `ready check` and `approve`. Commit again if
+   `.servo/ready/<goal>.json` is tracked, or `launch` refuses `dirty_tree`.
 
 ### Loading status (what was actually tried)
 

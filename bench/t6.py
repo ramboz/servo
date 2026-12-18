@@ -79,14 +79,17 @@ def _reset_log(env: dict) -> None:
 def seed_approved_component(dest: Path, name: str) -> Path:
     """Bench stand-in for a human-approved spec-oracle: the approved checks.json plus the
     oracle.sh `# SEED` block that names it, the shape `ready` counts. Labeled as a fixture;
-    the block is comments only, so the oracle's score is unchanged."""
+    the block is comments only, so the oracle's score is unchanged. A required driver
+    stays last: the gate refuses an oracle.sh with anything after it."""
     rel = f".servo/spec-oracles/{name}/checks.json"
     (dest / rel).parent.mkdir(parents=True, exist_ok=True)
     (dest / rel).write_text(
         json.dumps({"approval_status": "approved", "approved_by": "bench-fixture"}))
-    with open(dest / "oracle.sh", "a") as fh:
-        fh.write(f'# SEED:start spec_oracle_{name}\n# bench-fixture approval: "{rel}"\n'
-                 f"# SEED:end spec_oracle_{name}\n")
+    oracle = dest / "oracle.sh"
+    body, driver, tail = oracle.read_text().partition("# SERVO_REQUIRED_DRIVER:")
+    oracle.write_text(
+        body + f'# SEED:start spec_oracle_{name}\n# bench-fixture approval: "{rel}"\n'
+        f"# SEED:end spec_oracle_{name}\n" + driver + tail)
     return dest / rel
 
 
