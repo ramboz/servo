@@ -13,8 +13,8 @@ superseded-by:
 Accepted (2026-12-18), on the `v1-poc` line; proposed 2026-12-17.
 
 The number was not reserved on `origin/main` with `adr.py new`. Open PR
-ramboz/servo#76, based on `main`, also drafts an ADR-0051 (base-anchored freeze).
-One of the two must be renumbered before the lines meet.
+ramboz/servo#76, based on `main`, had also drafted an ADR-0051 (base-anchored
+freeze); that draft is now ADR-0054, so this record keeps the number.
 
 ## Context
 
