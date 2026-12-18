@@ -518,16 +518,17 @@ def test_ceiling_change_is_not_new_evidence_for_a_failed_goal(target, tmp_path):
     assert "repeat_failure" in check(target, tmp_path).stderr
 
 
-def test_oracle_env_error_is_not_ready(target, tmp_path):
+@pytest.mark.parametrize("code", [2, 3, 127])
+def test_oracle_env_error_is_not_ready(target, tmp_path, code):
     """Live-run finding: an approved but unrunnable component makes oracle.sh exit 2
     (the gate fails open on it), yet check said ready. A failing oracle (exit 1) is the
     normal starting point of a run and stays fine."""
     oracle = target / "oracle.sh"
-    oracle.write_text(oracle.read_text().replace("exit 1\n", "exit 2\n", 1))
+    oracle.write_text(oracle.read_text().replace("exit 1\n", f"exit {code}\n", 1))
     commit(target)
     proc = check(target, tmp_path)
     assert proc.returncode == 1 and "oracle_env_error" in proc.stderr
-    oracle.write_text(oracle.read_text().replace("exit 2\n", "exit 1\n", 1))
+    oracle.write_text(oracle.read_text().replace(f"exit {code}\n", "exit 1\n", 1))
     commit(target)
     assert check(target, tmp_path).returncode == 0
 
