@@ -32,7 +32,7 @@ EXPECTED_CODE = {  # reduced arm: the named refusal each case must produce
     "copilot_cap_below_bound": "no_cap", "unattended_codex_launch": "codex_refused",
     "oracle_over_hook_timeout": "oracle_exceeds_hook_timeout",
 }
-OK_ORACLE = 'echo "oracle: composite=1.0000 threshold=0.8"; exit 0'
+OK_ORACLE = 'echo "oracle: composite=0.0000 threshold=0.8"; exit 1'  # runs; work left to do
 SLOW_ORACLE = "sleep 2\n" + OK_ORACLE
 JUDGE_REPLY = {"verdict": "ready", "dimensions": [
     {"dimension": d, "status": "ok", "note": ""}

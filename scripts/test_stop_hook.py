@@ -164,6 +164,22 @@ def test_copilot_runs_the_gate_once_per_stop(env):
     assert [r["decision"] for r in ledger.read(book)] == ["block", "block", "plateau"]
 
 
+@pytest.mark.parametrize("main,sub", [  # fields as Copilot CLI 1.0.128 sent them
+    ({"sessionId": "m"}, {"sessionId": "a", "agentId": "a", "agentType": "code-review",
+                          "parentAgentId": "m"}),
+    ({"session_id": "m"}, {"session_id": "a", "agent_id": "a", "agent_type": "code-review",
+                           "parent_agent_id": "m"})])
+def test_a_subagent_stop_is_not_the_runs_stop(env, main, sub):
+    """Live slice run: Copilot fires agentStop for a subagent too. Gating it would tell a
+    reviewer to fix the code, and its plateau would be recorded as the run's end."""
+    book = env["tmp"] / "ledger.jsonl"
+    extra = {ledger.RUN_ID_ENV: "r1", ledger.LEDGER_ENV: str(book)}
+    assert [stop(env, sub, **extra) for _ in range(3)] == ["", "", ""]
+    assert not (env["tmp"] / ".servo/runs/a.jsonl").exists() and not book.exists()
+    assert "block" in stop(env, main, **extra)  # the main agent is still gated, from turn 1
+    assert [r["turn"] for r in log_of(env, "m")] == [1]
+
+
 def test_claude_code_gates_every_stop(env):
     """Claude Code logs no `hook.start`: no stop id, so each run is a turn of its own."""
     transcript = env["tmp"] / "t.jsonl"

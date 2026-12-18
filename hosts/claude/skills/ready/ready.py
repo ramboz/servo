@@ -436,10 +436,15 @@ def cmd_check(args) -> int:
         target, budget_usd=args.budget_usd, credits=args.credits,
         perimeter=args.mutation_perimeter, host=args.host))
     seconds, oracle_exit = measure_oracle(target)
-    if oracle_exit == 2:
+    if oracle_exit not in (0, 1, None):  # the gate reads any other code as an env error
         checks.append(_check("oracle_env_error", "concern",
-                             "oracle.sh exited 2 (environment error, e.g. a component that "
-                             "is approved but not elaborated); the gate would fail open"))
+                             f"oracle.sh exited {oracle_exit} (environment error, e.g. a component "
+                             "that is approved but not elaborated); the gate would fail open"))
+    elif oracle_exit == 0:
+        checks.append(_check("oracle_already_passes", "concern",
+                             "oracle.sh already passes, so the gate would accept the first stop "
+                             "with nothing done; add a check that fails until the goal is met, "
+                             "or raise THRESHOLD in oracle.sh (before installing required checks)"))
     verdict, reasons = compose(checks)
     artifact = {
         "schema_version": SCHEMA_VERSION, "goal_id": args.goal, "objective": objective,
