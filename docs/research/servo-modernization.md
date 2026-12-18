@@ -791,5 +791,7 @@ every session. Those results still stand. A reduced-arm re-run launches through
 `init`, spec-oracle, `ready check`, `launch`, then the printed command. The hook
 blocked twice, then stopped on plateau. The ledger settled at exactly the host's
 reported $0.1265, and a relaunch was refused as a repeat failure. The run found three
-blockers, now fixed; see the plan's "Live verification". Copilot is still unverified
-live.
+blockers, now fixed; see the plan's "Live verification". On Copilot (the owner's Mac),
+`agentStop` blocked every turn, the run settled at exactly Copilot's 10.37 credits from
+its usage file, and the relaunch was refused. That run also found that Copilot runs the
+Claude-format hook as well, so the hook ran twice per turn; fixed in 61ccf36.
