@@ -6,6 +6,11 @@ last_verified: 2026-07-12
 # Product vision: servo
 
 > Status: Active. Refined as specs land.
+>
+> **On `v1-poc`:** most of this file still describes the `main` design (agent
+> loop, heartbeat, race). The v1 kernel is recorded in
+> [servo-modernization](research/servo-modernization.md) and
+> [servo-v1-poc-plan](research/servo-v1-poc-plan.md); where they differ, they win.
 
 ## Vision
 
@@ -95,9 +100,10 @@ to evaluate repeatably. They want to:
 - Run agent loops headlessly against that compiled evaluation
 - Install meta-judge hooks that score every `Stop` and emit retry suggestions
 - Race worktree variants in parallel and pick the winner by score
-- Put the whole evaluate-then-execute pipeline on a **schedule** — letting
-  servo surface work from the project's own signals (CI failures, open issues,
-  recent commits) and queue it unattended, instead of hand-kicking each loop
+- Run that pipeline on their host's own schedule (Claude scheduled tasks,
+  Copilot `/every`, or a dispatcher such as hopper), with servo deciding
+  readiness, capping spend across runs and gating every run. Servo keeps no
+  queue and no scheduler (v1)
 
 Servo is **not** a substitute for deciding what to build, and generated criteria
 must never silently become product truth. The prerequisite is *evaluable intent*:
@@ -119,11 +125,11 @@ whole-pass dispatch remain refused until the requested hard budget/context
 contract is established ([ADR-0043](decisions/adr-0043-copilot-capability-boundaries.md)).
 The soft native credit cap is not a substitute for that monetary policy.
 
-Continuous evaluation extends that audience to teams that want scheduled,
-read-only discovery with explicitly opted-in, oracle-gated follow-up. Servo
-ships the heartbeat, not the scheduler; its mechanics and controls are defined
-in [architecture](architecture.md#runtime-artifacts) and
-[spec 011](specs/011-heartbeat/spec.md).
+Continuous evaluation extends that audience to teams that run work on a
+schedule. In v1 the host or a dispatcher finds and schedules the work; servo
+ships no heartbeat, discovery or queue. It keeps the run ledger behind the
+cross-run spend ceiling and the repeat-failure stop
+([servo-modernization](research/servo-modernization.md)).
 
 ## Core problem
 
@@ -182,9 +188,9 @@ Live status, dependencies, and per-spec scope belong in the
   by default.
 - **Signal-aware, not signal-prescriptive.** Probe what's there. If lint isn't
   configured, don't compile it into the composite.
-- **Scheduled operation is a separate risk surface.** It is explicit opt-in,
-  read-only while discovering work, and oracle- and budget-gated before
-  execution. Detailed enforcement belongs in architecture and spec 011.
+- **Scheduled operation is a separate risk surface.** The scheduler is the
+  host's. Every scheduled run still passes `ready` (an approved verdict, a
+  per-run cap within the cross-run ceiling) and is gated by the oracle.
 
 ## Vision statement
 

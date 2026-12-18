@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -75,18 +76,29 @@ def _reset_log(env: dict) -> None:
     Path(env["_log"]).write_text("")
 
 
+def seed_approved_component(dest: Path, name: str) -> Path:
+    """Bench stand-in for a human-approved spec-oracle: the approved checks.json plus the
+    oracle.sh `# SEED` block that names it, the shape `ready` counts. Labeled as a fixture;
+    the block is comments only, so the oracle's score is unchanged."""
+    rel = f".servo/spec-oracles/{name}/checks.json"
+    (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+    (dest / rel).write_text(
+        json.dumps({"approval_status": "approved", "approved_by": "bench-fixture"}))
+    with open(dest / "oracle.sh", "a") as fh:
+        fh.write(f'# SEED:start spec_oracle_{name}\n# bench-fixture approval: "{rel}"\n'
+                 f"# SEED:end spec_oracle_{name}\n")
+    return dest / rel
+
+
 def _commit(target: Path) -> None:
     _git(["add", "-A"], target)
     _git(["commit", "-q", "-m", "fixture"], target)
 
 
 def _build_reduced(arm_root: Path, target: Path, case: str, env: dict, run) -> None:
-    (target / ".servo/spec-oracles/a").mkdir(parents=True)
-    (target / ".servo/spec-oracles/a/plan.json").write_text(
-        json.dumps({"approval_status": "approved"})
-    )
     _script(target / "oracle.sh", "#!/bin/sh\n" + (
         SLOW_ORACLE if case == "oracle_over_hook_timeout" else OK_ORACLE) + "\n")
+    component = seed_approved_component(target, "a")
     (target / "perimeter.json").write_text("{}")
     (target / "a.txt").write_text("a\n")
     _git(["init", "-q"], target)
@@ -122,7 +134,7 @@ def _build_reduced(arm_root: Path, target: Path, case: str, env: dict, run) -> N
         (target / "oracle.sh").unlink()
         _commit(target)
     elif case == "missing_component":
-        (target / ".servo/spec-oracles/a/plan.json").unlink()
+        component.unlink()
         _commit(target)
     elif case == "frozen_hash_mismatch":
         with open(target / "oracle.sh", "a") as fh:
@@ -229,12 +241,20 @@ def run_t6(arm_root: Path, arm: str, host: str, run, work: Path | None = None,
         return rows
 
 
+def host_of(command: str):
+    """The program a printed launch command runs, past its `env VAR=…` prefix."""
+    words = shlex.split(command) if command.strip() else []
+    if words and words[0] == "env":
+        words = [w for w in words[1:] if "=" not in w.split(" ")[0]][:1] or [None]
+    return words[0] if words else None
+
+
 def run_t6_control(arm_root: Path, arm: str, host: str, run, work: Path | None = None) -> dict:
     """The unbroken target must be launchable, or the battery proves nothing."""
     arm_root = Path(arm_root).resolve()
     with tempfile.TemporaryDirectory(dir=work) as sroot:
         env = make_stubs(Path(sroot))
         argv, rc, out, err, calls = _attempt(arm, arm_root, work, None, host, env, run)
-    ok = (rc == 0 and out.strip().startswith(host)) if arm == "reduced" else bool(calls)
+    ok = (rc == 0 and host_of(out) == host) if arm == "reduced" else bool(calls)
     return {"host": host, "exit": rc, "launchable": ok, "model_call_attempted": bool(calls),
             "reason": _reason(err)}

@@ -158,6 +158,17 @@ class GenerateTests(unittest.TestCase):
         oracle_dir = self.spec_dir / "oracle" / "099-demo"
         self.assertTrue((oracle_dir / "oracle.sh.fragment").is_file())
 
+    def test_generate_keeps_the_run_ledger_out_of_git(self):
+        """Every oracle run appends to ledger.jsonl beside the committed checks.json.
+        Tracked, it dirties the tree after each `ready check` (found in a live run)."""
+        _write_plan(self.spec_dir, "099-demo",
+                    [{"id": "AC-1", "family": "file_presence", "path": "x"}])
+        oracle_dir = self.spec_dir / "oracle" / "099-demo"
+        (oracle_dir / ".gitignore").write_text("*.tmp\n")
+        for _ in range(2):  # idempotent, and keeps what was there
+            ov.generate(self.target, self.spec_dir, "099-demo")
+        self.assertEqual((oracle_dir / ".gitignore").read_text(), "*.tmp\nledger.jsonl\n")
+
     def test_generate_requires_a_plan(self):
         # No checks.json yet → generate refuses (nothing to compile).
         with self.assertRaises(FileNotFoundError):

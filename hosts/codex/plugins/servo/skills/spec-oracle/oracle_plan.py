@@ -47,9 +47,13 @@ RESIDUAL_REVIEW = "human or craft-review pass"
 def iso_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-_AC_ITEM_RE = re.compile(r"^\s*(\d+)\.\s+(.*\S)\s*$")
+_AC_ITEM_RE = re.compile(r"^\s*(\d+)[.)]\s+(.*\S)\s*$")  # `1.` (jig v2) or `1)` (v3)
+# jig v3 `lint` accepts any heading or bold label naming acceptance criteria.
 _AC_OPENER_RE = re.compile(
-    r"^\s*(?:#{1,6}\s+|\*\*\s*)acceptance\s+criteria\b", re.IGNORECASE)
+    r"^\s*(?:#{1,6}\s+|\*\*\s*)[^\n]*?acceptance\s+criteria\b", re.IGNORECASE)
+# A jig v3 slice is identified by its path: docs/specs/NNN-name/slice-MM-x.md -> NNN-MM.
+_V3_SLICE_PATH_RE = re.compile(r"(\d+)-[^/]+/slice-(\d+)-[^/]*\.md$")
+_SLICE_ID_RE = re.compile(r"^\d+-\d+$")
 _SLICE_HEADING_RE = re.compile(
     r"^#{1,6}\s+Slice\s+([0-9A-Za-z][0-9A-Za-z._-]*)\b", re.IGNORECASE)
 _HEADING_RE = re.compile(r"^#{1,6}\s+\S")
@@ -104,7 +108,8 @@ def extract_acs(source_text: str, spec_id: str | None = None) -> list:
         m = _AC_ITEM_RE.match(line)
         if m:
             flush()
-            slice_id = _slice_id_for_line(lines, idx)
+            slice_id = (None if _SLICE_ID_RE.match(spec_id or "")
+                        else _slice_id_for_line(lines, idx))
             scope = slice_id if slice_id is not None else (spec_id or "SPEC")
             counters[scope] = counters.get(scope, 0) + 1
             items_in_section += 1
@@ -232,8 +237,10 @@ def classify_acs(acs: list) -> list:
     return [classify_one(ac) for ac in acs]
 
 def _spec_id_from_path(spec_path: Path) -> str:
-    """spec_id = the spec file's parent directory name."""
-    return spec_path.parent.name
+    """A slice file's id (`NNN-MM`, from its path, so slices of one spec never share an
+    oracle dir); otherwise the spec file's parent directory name."""
+    m = _V3_SLICE_PATH_RE.search(spec_path.as_posix())
+    return f"{m.group(1)}-{m.group(2)}" if m else spec_path.parent.name
 
 def build_plan(source_text: str, *, spec_id: str, source_spec_path: str,
                source_hash: str) -> dict:

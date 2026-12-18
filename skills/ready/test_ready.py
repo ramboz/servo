@@ -15,9 +15,13 @@ GOOD = {"verdict": "ready", "dimensions": [
     for d in ("precision", "scope", "stop_conditions", "safety_surface", "contradiction")]}
 
 
+# Never the real, paid judge: a test that forgets its stub fails closed instead.
+NO_JUDGE = {"SERVO_READY_CLAUDE_BIN": "/nonexistent/servo-test-judge"}
+
+
 def run(*args, env=None):
     return subprocess.run([sys.executable, str(READY_PY), *args], capture_output=True,
-                          text=True, env={**os.environ, **(env or {})})
+                          text=True, env={**os.environ, **NO_JUDGE, **(env or {})})
 
 
 def stub(tmp_path, reply, name="claude-stub"):
@@ -28,13 +32,32 @@ def stub(tmp_path, reply, name="claude-stub"):
     return {"SERVO_READY_CLAUDE_BIN": str(path)}
 
 
+SEED = ('# SEED:start spec_oracle_{name}\nscore_spec_oracle_{name}() {{\n'
+        '  python3 checks.py \\\n    "{rel}/checks.json" \\\n    --score-only\n}}\n'
+        '# SEED:end spec_oracle_{name}\n')
+
+
+def install_component(t, rel, status="approved", name="a"):
+    """What spec-oracle install + approve leave behind: a SEED block in oracle.sh naming
+    the component's checks.json, which carries the approval."""
+    (t / rel).mkdir(parents=True)
+    (t / rel / "checks.json").write_text(json.dumps({"approval_status": status, "checks": []}))
+    oracle = t / "oracle.sh"
+    text = oracle.read_text() if oracle.exists() else "#!/bin/sh\nexit 0\n"
+    oracle.write_text(text + SEED.format(name=name, rel=rel))
+    oracle.chmod(0o755)
+
+
+def commit(t):
+    subprocess.run(["git", "-C", str(t), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(t), "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "y"], check=True)
+
+
 @pytest.fixture
 def target(tmp_path):
     t = tmp_path / "proj"
-    (t / ".servo/spec-oracles/a").mkdir(parents=True)
-    (t / "oracle.sh").write_text("#!/bin/sh\nexit 0\n")
-    (t / "oracle.sh").chmod(0o755)
-    (t / ".servo/spec-oracles/a/plan.json").write_text(json.dumps({"approval_status": "approved"}))
+    install_component(t, "docs/specs/001-a/oracle/a")
     (t / "perimeter.json").write_text("{}")
     for cmd in (["init", "-q"], ["add", "-A"],
                 ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
@@ -80,12 +103,34 @@ def test_judge_failure_fails_closed(target, tmp_path, reply):
     assert proc.returncode == 1 and "judge_unavailable" in proc.stderr
 
 
+def test_judge_failure_names_the_host_error(target, tmp_path):
+    """W18: an expired `claude` login came back as a bare "ValueError" and read as a
+    problem with the objective. The reason must carry the host's own error text."""
+    env = stub(tmp_path, None)
+    Path(env["SERVO_READY_CLAUDE_BIN"]).write_text(
+        "#!/bin/sh\necho '{\"is_error\": true, \"result\": \"Failed to authenticate: "
+        "this login reached its time limit\"}'\nexit 1\n")
+    proc = run("check", "--target", str(target), "--goal", "g", "--prompt", "Make tests pass.",
+               "--budget-usd", "5", env=env)
+    assert proc.returncode == 1 and "judge_unavailable" in proc.stderr
+    assert "Failed to authenticate" in proc.stderr
+
+
+def test_judge_crash_names_its_stderr(target, tmp_path):
+    env = stub(tmp_path, None)
+    Path(env["SERVO_READY_CLAUDE_BIN"]).write_text("#!/bin/sh\necho 'boom: no tty' >&2\nexit 3\n")
+    proc = run("check", "--target", str(target), "--goal", "g", "--prompt", "Make tests pass.",
+               "--budget-usd", "5", env=env)
+    assert proc.returncode == 1 and "boom: no tty" in proc.stderr
+
+
 def test_missing_cap_is_not_ready(target, tmp_path):
     assert check(target, tmp_path, extra=()).returncode == 1
 
 
 def test_dirty_tree_is_not_ready(target, tmp_path):
-    (target / "oracle.sh").write_text("#!/bin/sh\nexit 0 # edit\n")
+    with open(target / "oracle.sh", "a") as fh:
+        fh.write("# edit\n")
     assert check(target, tmp_path).returncode == 1
 
 
@@ -140,7 +185,8 @@ def test_launch_refuses_unapproved(target, tmp_path):
 
 def test_launch_refuses_dirty_tree_and_hash_mismatch(target, tmp_path):
     approved(target, tmp_path)
-    (target / "oracle.sh").write_text("#!/bin/sh\nexit 1\n")
+    with open(target / "oracle.sh", "a") as fh:
+        fh.write("exit 1\n")
     proc = launch(target, "claude", "--budget-usd", "5")
     assert proc.returncode == 2 and "dirty_tree" in proc.stderr
     subprocess.run(["git", "-C", str(target), "add", "-A"], check=True)
@@ -152,23 +198,46 @@ def test_launch_refuses_dirty_tree_and_hash_mismatch(target, tmp_path):
 
 def test_launch_refuses_missing_component(target, tmp_path):
     approved(target, tmp_path)
-    (target / ".servo/spec-oracles/a/plan.json").unlink()
-    subprocess.run(["git", "-C", str(target), "add", "-A"], check=True)
-    subprocess.run(["git", "-C", str(target), "-c", "user.name=t", "-c", "user.email=t@t",
-                    "commit", "-qm", "y"], check=True)
+    (target / "docs/specs/001-a/oracle/a/checks.json").unlink()
+    commit(target)
     proc = launch(target, "claude", "--budget-usd", "5")
     assert proc.returncode == 2 and "no_approved_component" in proc.stderr
 
 
+def test_component_must_be_approved_and_installed(target, tmp_path):
+    """Only an approved spec-oracle that oracle.sh actually runs is a stop condition."""
+    install_component(target, "docs/specs/002-b/oracle/b", status="proposed", name="b")
+    (target / "docs/specs/003-c/oracle/c").mkdir(parents=True)  # approved, never installed
+    (target / "docs/specs/003-c/oracle/c/checks.json").write_text(
+        json.dumps({"approval_status": "approved"}))
+    commit(target)
+    proc = check(target, tmp_path)
+    data = json.loads((target / ".servo/ready/g.json").read_text())
+    passed = [c["message"] for c in data["checks"] if c["code"] == "approved_component"]
+    assert proc.returncode == 0 and passed == ["approved: docs/specs/001-a/oracle/a/checks.json"]
+
+
+def test_legacy_location_counts(tmp_path):
+    t = tmp_path / "legacy"
+    install_component(t, ".servo/spec-oracles/a")
+    sys.path.insert(0, str(READY_PY.parent))
+    import ready
+    assert ready.approved_components(t) == [".servo/spec-oracles/a/checks.json"]
+
+
+def test_approved_criteria_are_pinned(target, tmp_path):
+    approved(target, tmp_path)
+    pins = json.loads((target / ".servo/ready/g.json").read_text())["pins"]
+    assert "docs/specs/001-a/oracle/a/checks.json" in pins
+
+
 def test_judged_config_is_not_an_evaluability_basis(target, tmp_path):
-    (target / ".servo/spec-oracles/a/plan.json").unlink()
+    (target / "docs/specs/001-a/oracle/a/checks.json").unlink()
     judge = target / ".servo/judge"
-    judge.mkdir()
+    judge.mkdir(parents=True)
     (judge / "config.json").write_text(json.dumps(
         {"approval_status": "approved", "approved_by": "self", "approved_content_hash": "h"}))
-    subprocess.run(["git", "-C", str(target), "add", "-A"], check=True)
-    subprocess.run(["git", "-C", str(target), "-c", "user.name=t", "-c", "user.email=t@t",
-                    "commit", "-qm", "y"], check=True)
+    commit(target)
     assert "no_approved_component" in check(target, tmp_path).stderr
     run("approve", "--target", str(target), "--goal", "g")
     proc = launch(target, "claude", "--budget-usd", "5")
@@ -201,5 +270,263 @@ def test_judge_runs_without_tools_outside_the_target_with_context(target, tmp_pa
     assert argv[argv.index("--setting-sources") + 1] == ""
     assert not Path(call["cwd"]).resolve().is_relative_to(target.resolve())
     prompt = argv[-1]
-    assert "spec-oracles/a/plan.json" in prompt and "$5.0" in prompt and "host: claude" in prompt
+    assert "oracle/a/checks.json" in prompt and "$5.0" in prompt and "host: claude" in prompt
     assert "Make tests pass." in prompt
+
+
+def test_real_spec_oracle_approval_is_counted(tmp_path):
+    """Item 3 regression: init + spec-oracle plan/install/approve is enough for `ready`.
+    Before the fix `ready` only counted `.servo/spec-oracles/*/plan.json`, which nothing
+    writes, so a real project could never pass."""
+    t = tmp_path / "real"
+    spec = t / "docs/specs/001-x"
+    spec.mkdir(parents=True)
+    (t / "pytest.ini").write_text("[pytest]\n")
+    (t / "README.md").write_text("x\n")
+    (spec / "spec.md").write_text("# X\n\n## Acceptance Criteria\n\n"
+                                  "1. The file `README.md` exists.\n")
+    skills = READY_PY.parent.parent
+    so = skills / "spec-oracle"
+    for argv in ([skills / "init/init.py", t, "--no-register-hooks"],
+                 [so / "oracle_plan.py", t, spec / "spec.md"],
+                 [so / "oracle_overlay.py", "install", t, spec, "001-x"],
+                 [so / "oracle_overlay.py", "approve", t, spec, "001-x"]):
+        subprocess.run([sys.executable, *map(str, argv)], check=True, capture_output=True)
+    sys.path.insert(0, str(READY_PY.parent))
+    import ready
+    assert ready.approved_components(t) == ["docs/specs/001-x/oracle/001-x/checks.json"]
+
+
+# ---------------------------------------------------------------- run ledger (items 1, 2, 6)
+
+def ledger_of(target):
+    return [json.loads(x) for x in (target / ".git/servo/ledger.jsonl").read_text().splitlines()]
+
+
+def stop(target, decision, run_id):
+    sys.path.insert(0, str(READY_PY.parent))
+    import ledger
+    ledger.append(ledger.ledger_path(target),
+                  {"kind": "observe", "run_id": run_id, "decision": decision})
+
+
+def test_launch_marks_the_run_unattended_and_reserves_its_cap(target, tmp_path):
+    approved(target, tmp_path)
+    proc = launch(target, "claude", "--budget-usd", "5")
+    argv = proc.stdout.split()
+    (entry,) = ledger_of(target)
+    sys.path.insert(0, str(READY_PY.parent))
+    import ledger
+    assert argv[:3] == ["env", f"{ledger.UNATTENDED_ENV}=1",
+                        f"{ledger.RUN_ID_ENV}={entry['run_id']}"]
+    assert argv[3:5] == ["claude", "-p"]
+    assert entry["kind"] == "launch" and entry["goal"] == "g" and entry["reserved"] == 5.0
+    assert entry["unit"] == "usd" and entry["fingerprint"].startswith("sha256:")
+
+
+def test_copilot_launch_reports_usage_to_a_file_the_ledger_settles_from(target, tmp_path):
+    approved(target, tmp_path)
+    proc = launch(target, "copilot", "--credits", "40")
+    argv = proc.stdout.split()
+    usage = argv[argv.index("--usage-output-file") + 1]
+    (entry,) = ledger_of(target)
+    assert entry["usage_file"] == usage and entry["reserved"] == pytest.approx(41.005)
+    Path(usage).parent.mkdir(parents=True, exist_ok=True)
+    Path(usage).write_text(json.dumps({"totalNanoAiu": 9e9}))
+    status = json.loads(run("spend", "status", "--target", str(target)).stdout)
+    assert status["runs"][0]["settled"] == 9.0 and status["spent"]["credits"] == 9.0
+
+
+def test_copilot_launch_trusts_the_folder_for_that_run(target, tmp_path):
+    """W18 (second live check): `copilot -p` in a folder it does not trust skips the
+    repository's hooks, so the printed command ran ungated. `--trust-folder` trusts
+    the folder for that one run, and saves nothing."""
+    approved(target, tmp_path)
+    assert "--trust-folder" in launch(target, "copilot", "--credits", "40").stdout.split()
+
+
+def ceiling(target, data):
+    (target / ".servo").mkdir(exist_ok=True)
+    (target / ".servo/spend.json").write_text(json.dumps(data))
+    commit(target)
+
+
+def test_ceiling_caps_the_printed_budget_then_refuses_when_exhausted(target, tmp_path):
+    ceiling(target, {"usd": 8})
+    approved(target, tmp_path)
+    first = launch(target, "claude", "--budget-usd", "5")
+    assert "--max-budget-usd 5" in first.stdout
+    second = launch(target, "claude", "--budget-usd", "5")
+    assert second.returncode == 0 and "--max-budget-usd 3" in second.stdout
+    assert "lowered" in second.stderr
+    third = launch(target, "claude", "--budget-usd", "5")
+    assert third.returncode == 2 and third.stdout == ""
+    assert "spend_ceiling_exhausted" in third.stderr and "unknown" in third.stderr
+    rid = ledger_of(target)[0]["run_id"]
+    assert run("spend", "record", "--target", str(target), "--run", rid,
+               "--usd", "0.5").returncode == 0
+    fourth = launch(target, "claude", "--budget-usd", "5")
+    assert "--max-budget-usd 4.5" in fourth.stdout
+
+
+def test_goal_ceiling_and_copilot_floor(target, tmp_path):
+    ceiling(target, {"credits": 1000, "goals": {"g": {"credits": 60}}})
+    approved(target, tmp_path)
+    first = launch(target, "copilot", "--credits", "50")
+    assert "--max-ai-credits 50" in first.stdout
+    proc = launch(target, "copilot", "--credits", "50")  # 60 - 51.005 left: below the floor
+    assert proc.returncode == 2 and "spend_ceiling_exhausted" in proc.stderr
+
+
+def test_bad_ceiling_file_refuses(target, tmp_path):
+    (target / ".servo").mkdir(exist_ok=True)
+    (target / ".servo/spend.json").write_text("{nope")
+    commit(target)
+    approved(target, tmp_path)
+    proc = launch(target, "claude", "--budget-usd", "5")
+    assert proc.returncode == 2 and "bad_spend_ceiling" in proc.stderr
+
+
+def test_repeat_failure_refuses_until_a_pin_changes_or_the_owner_overrides(target, tmp_path):
+    approved(target, tmp_path)
+    assert not (target / ".git/servo/ledger.jsonl").exists()  # check never writes it
+    launch(target, "claude", "--budget-usd", "1")
+    stop(target, "plateau", ledger_of(target)[0]["run_id"])
+    proc = launch(target, "claude", "--budget-usd", "1")
+    assert proc.returncode == 2 and "repeat_failure" in proc.stderr and "plateau" in proc.stderr
+    again = check(target, tmp_path)
+    assert again.returncode == 1 and "repeat_failure" in again.stderr
+    # The owner overrides explicitly: recorded in the ledger, then launch works.
+    assert run("approve", "--target", str(target), "--goal", "g").returncode == 2
+    over = run("override", "--target", str(target), "--goal", "g", "--reason", "flaky CI")
+    assert over.returncode == 0
+    assert ledger_of(target)[-1]["kind"] == "override"
+    assert check(target, tmp_path).returncode == 0
+    assert run("approve", "--target", str(target), "--goal", "g").returncode == 0
+    assert launch(target, "claude", "--budget-usd", "1").returncode == 0
+
+
+def test_repeat_failure_released_by_new_evidence(target, tmp_path):
+    approved(target, tmp_path)
+    launch(target, "claude", "--budget-usd", "1")
+    stop(target, "cap", ledger_of(target)[0]["run_id"])
+    proc = run("check", "--target", str(target), "--goal", "g", "--prompt",
+               "Make tests pass, starting with test_a.", "--mutation-perimeter",
+               str(target / "perimeter.json"), "--budget-usd", "5", env=stub(tmp_path, GOOD))
+    assert proc.returncode == 0
+
+
+def test_override_needs_a_reason_and_an_artifact(target, tmp_path):
+    assert run("override", "--target", str(target), "--goal", "g", "--reason",
+               "x").returncode == 2
+    approved(target, tmp_path)
+    assert run("override", "--target", str(target), "--goal", "g").returncode != 0
+
+
+# ---------------------------------------------------------------- jig v3 slices (item 5)
+
+SLICE = "---\nstatus: {status}\n---\n# Slice 02\n\n## Acceptance Criteria\n\n1. Tests pass.\n"
+
+
+def write_slice(target, status="ready", rel="docs/specs/007-limit/slice-02-limit.md"):
+    path = target / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(SLICE.format(status=status))
+    commit(target)
+    return path
+
+
+def check_slice(target, tmp_path, path, *goal):
+    return run("check", "--target", str(target), *goal, "--slice", str(path),
+               "--mutation-perimeter", str(target / "perimeter.json"), "--budget-usd", "5",
+               env=stub(tmp_path, GOOD))
+
+
+def test_slice_is_the_brief_and_its_id_the_default_goal(target, tmp_path):
+    path = write_slice(target)
+    proc = check_slice(target, tmp_path, path)
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads((target / ".servo/ready/007-02.json").read_text())
+    assert data["slice"] == {"id": "007-02", "path": "docs/specs/007-limit/slice-02-limit.md"}
+    assert "1. Tests pass." in data["objective"] and "status:" not in data["objective"]
+    assert "Jig-Spec: 007-02" in data["objective"]
+    assert "docs/specs/007-limit/slice-02-limit.md" in data["pins"]
+
+
+def test_slice_must_be_ready(target, tmp_path):
+    for status in ("draft", "done"):
+        proc = check_slice(target, tmp_path, write_slice(target, status))
+        assert proc.returncode == 2 and "slice_not_ready" in proc.stderr
+
+
+def test_slice_needs_frontmatter_and_a_slice_path(target, tmp_path):
+    bad = write_slice(target, rel="notes/slice.md")
+    proc = check_slice(target, tmp_path, bad)
+    assert proc.returncode == 2 and "not_a_slice" in proc.stderr
+    path = write_slice(target)
+    path.write_text("# no frontmatter\n")
+    commit(target)
+    proc = check_slice(target, tmp_path, path)
+    assert proc.returncode == 2 and "not_a_slice" in proc.stderr
+
+
+def test_editing_the_slice_after_approval_refuses_launch(target, tmp_path):
+    path = write_slice(target)
+    assert check_slice(target, tmp_path, path).returncode == 0
+    assert run("approve", "--target", str(target), "--goal", "007-02").returncode == 0
+    path.write_text(path.read_text() + "2. Also fast.\n")
+    commit(target)
+    proc = run("launch", "--target", str(target), "--goal", "007-02", "--host", "claude",
+               "--budget-usd", "1")
+    assert proc.returncode == 2 and "frozen_hash_mismatch" in proc.stderr
+
+
+def test_goal_is_required_without_a_slice(target, tmp_path):
+    proc = run("check", "--target", str(target), "--prompt", "x")
+    assert proc.returncode == 2 and "bad_goal_id" in proc.stderr
+
+
+def test_ceiling_is_pinned_at_approval(target, tmp_path):
+    """Owner, 2026-12-17: a ceiling changed after approval needs fresh approval."""
+    ceiling(target, {"usd": 8})
+    approved(target, tmp_path)
+    assert ".servo/spend.json" in json.loads((target / ".servo/ready/g.json").read_text())["pins"]
+    ceiling(target, {"usd": 800})  # raised in a later commit, e.g. by a run
+    proc = launch(target, "claude", "--budget-usd", "5")
+    assert proc.returncode == 2 and proc.stdout == ""
+    assert "spend_ceiling_changed" in proc.stderr and "approve" in proc.stderr
+    approved(target, tmp_path)
+    commit(target)  # the helper tracked the ready artifact; keep the tree clean
+    assert launch(target, "claude", "--budget-usd", "5").returncode == 0
+
+
+def test_ceiling_added_or_removed_after_approval_refuses(target, tmp_path):
+    approved(target, tmp_path)
+    ceiling(target, {"usd": 8})
+    assert "spend_ceiling_changed" in launch(target, "claude", "--budget-usd", "5").stderr
+    approved(target, tmp_path)
+    (target / ".servo/spend.json").unlink()
+    commit(target)
+    assert "spend_ceiling_changed" in launch(target, "claude", "--budget-usd", "5").stderr
+
+
+def test_ceiling_change_is_not_new_evidence_for_a_failed_goal(target, tmp_path):
+    approved(target, tmp_path)
+    launch(target, "claude", "--budget-usd", "1")
+    stop(target, "plateau", ledger_of(target)[0]["run_id"])
+    ceiling(target, {"usd": 50})
+    assert "repeat_failure" in check(target, tmp_path).stderr
+
+
+def test_oracle_env_error_is_not_ready(target, tmp_path):
+    """Live-run finding: an approved but unrunnable component makes oracle.sh exit 2
+    (the gate fails open on it), yet check said ready. A failing oracle (exit 1) is the
+    normal starting point of a run and stays fine."""
+    oracle = target / "oracle.sh"
+    oracle.write_text(oracle.read_text().replace("exit 0\n", "exit 2\n", 1))
+    commit(target)
+    proc = check(target, tmp_path)
+    assert proc.returncode == 1 and "oracle_env_error" in proc.stderr
+    oracle.write_text(oracle.read_text().replace("exit 2\n", "exit 1\n", 1))
+    commit(target)
+    assert check(target, tmp_path).returncode == 0

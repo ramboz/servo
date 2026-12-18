@@ -11,49 +11,28 @@ Compile a target project's signals into a runnable Tier-0 oracle — the first *
 
 ## When to use this skill
 
-Use when the user is asking to **install servo on a project for the first time** (or re-install with `--force`). The helper is at `${PLUGIN_ROOT}/skills/init/init.py`. Tier 1 (unattended run driver) and Tier 2 (hooks + worktree race) are forward-looking — only Tier 0 is shipped in spec 001.
+Use when the user is asking to **install servo on a project for the first time** (or re-install with `--force`). The helper is at `${PLUGIN_ROOT}/skills/init/init.py`.
 
-This skill is the *scaffolder*. It does not run loops, install hooks, or score code at runtime. Those are future siblings (`/servo-v1:ready`, `the Stop hook`, `/servo:variant-race`, `/servo-v1:quality-gate`).
+This skill is the *scaffolder*. It writes the oracle, vendors the gate and the Stop hook, registers the hook with the hosts, and writes the `servo-gate` CI check. It does not run or launch anything: `/servo-v1:ready` decides and prints a capped launch command, and the host runs it.
 
 ## Q&A flow
 
-Ask the following five questions in order. Each is **independently skippable** — if the user says "skip", says "I don't know", or doesn't give a clear answer, omit the corresponding flag and let the helper fall back to filesystem inference. **Never invent answers.** Skipping every question is a legitimate, supported path (see "Pure inference" below).
+Ask the following three questions in order. Each is **independently skippable** — if the user says "skip", says "I don't know", or doesn't give a clear answer, omit the corresponding flag and let the helper fall back to filesystem inference. **Never invent answers.** Skipping every question is a legitimate, supported path (see "Pure inference" below).
 
 ### 1. Project type
 
 > "Is this project a service, a library, a plugin, or are you unsure?"
 
-- **service** → component bias toward CI checks
-- **library** → component bias toward test coverage
-- **plugin** → component bias toward shape-of-installable
-- **unsure** / skip → no bias; rely on filesystem signals alone
+Informational: the helper has no `--project-type` flag. Filesystem signals decide the components.
 
-This answer is informational at slice 001-05 (the helper doesn't yet honor a `--project-type` flag). Recorded for future Tier-1+ slices where it will tune weight defaults.
+### 2. Stop hook registration
 
-### 2. Tier
+> "Register servo's Stop hook for this project with Claude Code and Copilot? It runs the gate when a session stops and keeps an unattended run working while the score is below threshold (at most 3 flat turns or 20 turns). It gates only runs that `/servo-v1:ready` launched; in a session a person is attending it does nothing. yes / no"
 
-> "Which tier do you want? Tier 0 only (oracle), Tier 0 + 1 (oracle + unattended run driver), or all three (Tier 0 + 1 + 2 with hooks + worktree race)?"
+- **yes** / **skip** → default: the helper merges a `Stop` entry into `.claude/settings.json` (other settings kept) and writes `.github/hooks/servo-stop.json` (`agentStop`). Tell the user to commit both, so worktrees and fresh clones get them.
+- **no** → pass `--no-register-hooks`. `.servo/stop-hook.sh` is still written; without registration a launched run has no continuation driver and no spend or repeat-failure record.
 
-- **Tier 0** → ships now. Drops `oracle.sh` + manifest + refinement-todo.
-- **Tier 1** → future. If the user picks this, tell them: "Tier 1 templates ship in a future spec (003-unattended run). Tier 0 will install now; come back when 003 lands."
-- **Tier 2** → future, same handling — point at spec 004 (`stop hook`) and 005 (`variant-race`).
-- **skip** → assume Tier 0.
-
-### 3. Loop guardrails
-
-> "Use default loop guardrails (max-iterations=5, cost-ceiling=$2), or set custom values?"
-
-If the user picks **custom**, ask for the iteration cap and the cost ceiling separately. Record both. Tier 1 is not yet shipped, so the values are informational at this slice.
-
-If the user picks **defaults** or **skips**, omit and continue.
-
-### 4. Hook installation
-
-> "Install the Claude Code hook now (Tier 2 only)? yes / no / skip"
-
-Tier 2 is not yet shipped, so this is informational. If the user says **yes**, note that the hook installer will be implemented by spec 004 (`stop hook`) and install Tier 0 anyway. If **no** or **skip**, continue.
-
-### 5. Existing servo install
+### 3. Existing servo install
 
 If `<target>/.servo/install.json` already exists, ask:
 
@@ -92,7 +71,10 @@ If the helper exits with return code 2 (environment error — target missing, ta
 # Pure inference — all questions skipped:
 python3 "${PLUGIN_ROOT}/skills/init/init.py" <target>
 
-# After question 5 = proceed (existing install present):
+# After question 2 = no:
+python3 "${PLUGIN_ROOT}/skills/init/init.py" <target> --no-register-hooks
+
+# After question 3 = proceed (existing install present):
 python3 "${PLUGIN_ROOT}/skills/init/init.py" <target> --force
 
 # Audit only (no scaffolding) — useful for previewing detection results:
@@ -103,11 +85,14 @@ python3 "${PLUGIN_ROOT}/skills/init/init.py" detect <target>
 
 ## After the install
 
-When the helper exits 0, three files have landed in the target:
+When the helper exits 0, these have landed in the target:
 
 - `<target>/oracle.sh` — runnable, executable. The user can `bash oracle.sh` to score now.
-- `<target>/.servo/install.json` — manifest the future runtime skills (002–005) will read.
+- `<target>/.servo/install.json` — the manifest (`hooks_registered` lists what was registered).
 - `<target>/.servo/refinement-todo.md` — explicit list of deferred decisions: at minimum a `Threshold` entry, plus `Weights` and `Ambiguous test runner` when applicable.
+- `<target>/.servo/gate.py`, `ledger.py` and `stop-hook.sh` — the vendored gate, run ledger and Stop hook.
+- `<target>/.github/workflows/servo-gate.yml` — the required CI check.
+- Unless `--no-register-hooks`: `.claude/settings.json` (`Stop`) and `.github/hooks/servo-stop.json` (`agentStop`). Copilot runs both for each stop; the second copy repeats the first one's decision, so the gate runs once per stop.
 
 Tell the user where these landed and invite them to scan the refinement-todo before their next commit.
 
@@ -117,7 +102,7 @@ Tell the user where these landed and invite them to scan the refinement-todo bef
 
 ```
 user: set up servo on this project
-assistant: [asks Q1–Q5 in order, user skips each]
+assistant: [asks Q1–Q3 in order, user skips each]
         → python3 .../init.py /path/to/repo
         → "servo: installed tier-0 at /path/to/repo"
 ```
@@ -126,12 +111,12 @@ assistant: [asks Q1–Q5 in order, user skips each]
 
 ```
 user: set up servo here
-assistant: [asks Q5: existing install detected — proceed or abort?]
+assistant: [asks Q3: existing install detected — proceed or abort?]
 user: proceed
 assistant: → python3 .../init.py /path/to/repo --force
 ```
 
-**Existing install, helper refuses (user didn't get question 5)**:
+**Existing install, helper refuses (user didn't get question 3)**:
 
 ```
 assistant: → python3 .../init.py /path/to/repo

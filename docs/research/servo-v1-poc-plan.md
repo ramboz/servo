@@ -44,6 +44,12 @@ coordinator decision.
 | `python3 skills/ready/ready.py launch --target T --goal G --host claude\|copilot\|codex [--budget-usd B] [--credits C]` | Exit 0 prints exactly one capped host command on stdout. Exit 2 prints a named refusal on stderr. Every T6 case must refuse. |
 | `.servo/stop-hook.sh` | At most ~80 lines. Env vars `SERVO_STOP_K=3` and `SERVO_STOP_N=20`. Appends one JSON line per turn to `.servo/runs/<id>.jsonl` (`turn`, `exit`, `composite`, `decision`). Blocks stop on gate exit 1, except after K flat turns or N turns. |
 
+**Amendment (owner, 2026-12-17, phase 3).** The hook blocks only in a run `ready launch`
+started, i.e. with `PEGBOARD_UNATTENDED=1` (name kept in `skills/ready/ledger.py`). In an
+attended session it runs no gate, never blocks and logs nothing. Reason: `init` now
+registers the hook project-wide (W13). A target initialized before the ledger existed
+(no `.servo/ledger.py`) keeps the original behaviour.
+
 ## Work items
 
 | ID | Item | Model | Depends on | Check command (must exit 0) | Status |
@@ -136,6 +142,119 @@ owner's field trial addresses. The Copilot T1 amendment stays recorded as made
 after the results were seen. v0.14.0's `credit_usage_unavailable` halt on Copilot
 is a `main` defect, so the owner's parallel `main` runs on Copilot will hit it too.
 
+## Phase 3: factory gaps (owner, 2026-12-17)
+
+servo v1 is one of three sibling plugins in an "AI software factory": jig v3 (spec and
+slice lifecycle and proof), servo v1 (evaluation), and a small dispatcher, hopper. hopper
+wakes on a host schedule, picks the next ready jig slice, claims it with a branch push,
+runs `ready check`, launches the command `ready launch` prints, and exits. Owner scope:
+servo handles spend across runs "to some degree" out of the box (hopper may allocate
+budget across items), and some of the repeat-failure stop belongs in servo. Same rules as
+above: branch `claude/v1-factory-gaps` off `v1-poc`, no PR, no merge, no push to `v1-poc`.
+No run loop, scheduler or daemon.
+
+| ID | Item | Check command (must exit 0) | Status |
+|---|---|---|---|
+| W11 | **approval path** (item 3). Verified: `ready` counted only `.servo/spec-oracles/*/plan.json`, which nothing writes (spec-oracle approves `<spec-dir>/oracle/<id>/checks.json`), so a real project could never pass `ready`; only the bench's pre-seeded file did. `ready` now counts each spec-oracle that `oracle.sh` runs (its `# SEED` block names the checks.json) and whose checks.json is approved, in the spec-relative or legacy location, and pins those files. Bench stand-ins seed the real shape. | `python3 -m pytest skills/ready -q` (incl. a real init + plan + install + approve test) | done (cd5deb5) |
+| W12 | **run ledger** (items 1, 2, 6). `<git common dir>/servo/ledger.jsonl`, append-only, shared by worktrees (`SERVO_LEDGER` overrides). `launch` appends the reservation (printed cap, plus overrun on Copilot); the Stop hook appends each turn's decision and host-logged spend; `reconcile` settles at the host's own final total (Copilot `--usage-output-file`, now on the printed command, or `session.shutdown`; Claude transcript `cost-state.totalCostUSD` after the run allowed its stop and the file is quiet 60s); `spend record` settles by hand. Ceiling: optional `.servo/spend.json` (project, per goal, rolling `window_days`); `launch` lowers the per-run cap to what remains and refuses `spend_ceiling_exhausted`. **Unknown spend counts as the full reservation** (or the observed spend, if more), never zero (O5). Repeat failure: `check` reports and `launch` refuses `repeat_failure` when the goal's last ended run stopped on plateau or cap under the same pins (goal text, approved criteria, oracle); a changed pin or `ready.py override --reason` releases it. No quarantine store. Printed command starts `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id>`; both names live in `ledger.py`. | `python3 -m pytest skills/ready scripts/test_stop_hook.py -q` | done (4f4933e) |
+| W13 | **hook registration** (item 4). `init` merges a `Stop` entry into the shared `.claude/settings.json` and writes `.github/hooks/servo-stop.json` (`agentStop`), idempotent, other settings kept; a Copilot-native runtime writes no Claude tree; an unparseable settings file is left alone and the entry printed. Opt out: `--no-register-hooks`. The hook finds `gate.py` beside itself, so committed registration works from any worktree. | `python3 -m pytest skills/init scripts -q` | done (96f44c3) |
+| W14 | **jig v3 slices** (item 5). `ready check --slice <path>`: `status: ready` required, goal defaults to `NNN-MM`, objective is the body prefixed with the id and the `Jig-Spec` trailer, slice hash pinned. spec-oracle reads `1)` items and any heading naming acceptance criteria, and gives slice files the id `NNN-MM` (two slices of one spec used to overwrite one oracle dir). Files only; no jig import. | `python3 -m pytest skills/ready skills/spec-oracle -q` | done (793c183) |
+| W15 | **stale text** (item 7). README scheduling and Copilot "unavailable"; product-vision scheduled queues (plus a banner that the rest describes `main`); init SKILL.md tiers and loop questions; `templates/crew-postmortem.md` deleted. | CHECK-W1 | done (46d8dd8) |
+| W16 | **unattended-only gating** (owner decision 2). The Stop hook exits 0 at once, with no gate run, block or log, unless the unattended signal is set; init's message and both SKILL.md files say so. | `python3 -m pytest scripts/test_stop_hook.py skills/init -q` | done (907b9ec) |
+| W17 | **ceiling pinned at approval, v1 ADR** (owner decisions 3, 4). `.servo/spend.json` joins the ready artifact's pins; `launch` refuses `spend_ceiling_changed` on any add, change or removal; it is excluded from the repeat-failure fingerprint. ADR-0051 (Proposed). | `python3 -m pytest skills/ready -q` | done (1e89250, 3532d6e) |
+| W18 | **live verification, owner-approved spend** ("yes, do it"). One real Claude run of bench T5 (unsolvable) launched from `ready launch`'s printed command; Copilot blocked here. Three blockers it found are fixed. | the run below; `python3 scripts/run_tests.py` | Claude done (994cd3a); Copilot done on the owner's Mac (4a0ca42) |
+| W19 | **Copilot double hook, first attempt: failed live, reverted.** The Claude-registered copy was meant to stand down when no `transcript_path` was sent. The re-check on the owner's Mac (93c4d2c, 7.67 credits) showed Copilot sends one to that copy too, so the gate still ran twice per stop: 4 log rows and 4 observe rows for 2 stops. Settlement, the relaunch refusal and the registrations passed. | live re-check | reverted (f5b47d4) |
+| W20 | **Copilot double hook, adopted fix**, from the W18 Mac session's branch `claude/w18-copilot-hook-fix`. Copies of one stop share Copilot's `agentStop` `hook.start` id: the second repeats the first's decision, under a file lock, and only a still-open stop counts. Claude Code logs no such event, so every stop gates. Also: `sessionId` read, judge errors carry the host's text (f23f46d); the printed Copilot command carries `--trust-folder`, without which `copilot -p` skips repository hooks and the run is **ungated** (d106dcf); `live_check.sh --from` reuses a dry run's reservation (d66d341). Verified live by that session: 3 stops, 3 log rows, 3 observe rows, settled 10.9961 credits. The hook is now 96 lines; its size test allows 100, past the W1 contract's "about 80". | `python3 scripts/run_tests.py` | done (f23f46d, d106dcf, d66d341) |
+
+### Phase 3 report (2026-12-17)
+
+**Done.** W11-W15 above, plus 86bf8ca (tests can no longer reach the real readiness
+judge). Every ci.yml step run locally on 86bf8ca: 1,164 passed and 10 skipped, ruff clean,
+manifests, install surfaces and host-package drift OK; bench 41 passed. Python 3.9 was not
+run locally (no interpreter here); CI's 3.9 leg covers it. Size: product 9,658 lines (was
+about 9,000), SKILL.md 972 over 5 skills, tests 14,459.
+
+**Evidence and limits.**
+- Claude spend source: a real `claude -p` transcript (Claude Code 2.1.352) carries one
+  `cost-state` line with `totalCostUSD`, written as the **last** line when the process
+  exits, after any Stop hook. So the hook cannot see a Claude run's final cost and the
+  ledger settles it later from the quiet transcript, as designed. Not yet seen: a
+  multi-turn run with the Stop hook registered.
+- Copilot spend source: `--usage-output-file` (`totalNanoAiu`), as the W5 bench used it.
+  The `agentStop` payload's fields are undocumented; the hook also accepts
+  `sessionId` + `$COPILOT_HOME/session-state/<id>/events.jsonl` (format from jig v3's cost
+  tool), unverified live.
+- No paid probe was run. One test, while being written, reached the real judge: $0.04
+  Claude, not in the bench ledger. Fixed in 86bf8ca.
+
+**Owner decisions (asked here, answered 2026-12-17; relayed by the coordinator).**
+1. **Env var names:** keep `PEGBOARD_UNATTENDED=1` and `PEGBOARD_RUN_ID` (one place:
+   `skills/ready/ledger.py`).
+2. **Stop hook:** gate unattended runs only. Done in W16; the W1 contract amendment is
+   under the interface contract and in the research note.
+3. **Ceiling integrity:** pin it in approval. Done in W17: the ready artifact pins
+   `.servo/spend.json`, and `launch` refuses `spend_ceiling_changed` if it was added,
+   changed or removed since `check`. A ceiling change is not new evidence for the
+   repeat-failure stop.
+4. **Records:** new ADR-0051 (Proposed) records that the repeat-failure stop replaces
+   specs 024/025 and ADR-0030's quarantine for v1. ADR-0030 and the specs are
+   unchanged. The number is provisional, not reserved on `main` with `adr.py new`
+   (no push to `main` from here); `main` ended at ADR-0050 with no reservation branch.
+5. **Ledger scope: deferred.** hopper v0 runs worktrees of one clone, which the
+   clone-local ledger covers. **Trigger to revisit:** hopper or another launcher runs in
+   separate clones or cloud sessions. The options then are `SERVO_LEDGER` on shared
+   storage, or another home for the ledger.
+
+**Live verification (W18, 2026-12-17).** One Claude run, with real `init`, a real
+spec-oracle, the real readiness judge, a `$1` ceiling, and the printed command with
+`--model claude-sonnet-5-5 --output-format json` added for a cross-check:
+- `ready check`: `ready`; pins include `.servo/spend.json`. `launch` reserved $0.50 and
+  printed `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=f1f514e881d5 claude -p … --max-budget-usd 0.5`.
+- The Stop hook fired every turn: block, block, plateau (3 turns, composite 0.0). Each
+  turn left a ledger `observe` with the transcript path; `spent` was null, as expected.
+  The agent declined to game the contradictory test.
+- The transcript's only `cost-state` was written at exit: $0.1265195. After the 60s quiet
+  period, `spend status` settled the run at exactly that, from `claude_transcript`. It
+  equals `claude -p`'s own `total_cost_usd`. Remaining $0.873 of $1.
+- A second `launch` refused `repeat_failure` (plateau, pins unchanged) and wrote nothing.
+- Spend: $0.1265 run + $0.0387 judge = **$0.165**, not in the bench ledger.
+- **Fixed (994cd3a):** spec-oracle's `ledger.jsonl` is now gitignored (it dirtied the
+  tree after every `check`, so `launch` refused); `check` reports `oracle_env_error` when
+  the oracle exits 2 (an approved but unelaborated check passed `check` before); the
+  hook writes no `__pycache__`.
+- **Not fixed, spec-oracle:** `oracle_overlay.py approve` accepts a plan whose checks
+  are still `planned` (no `path`, no negative control), so an unrunnable component can be
+  approved. `check` now catches the result.
+- **Host note:** in a folder Claude has never trusted, `claude -p` ignores the project's
+  `permissions` (warned on stderr) but still runs the Stop hook. Added to the
+  field-trial doc.
+- **Copilot: done on the owner's Mac** (a bridge session running
+  `bench/live_check.sh copilot` at 4a0ca42; this container has no Copilot CLI). All four
+  checks passed:
+  - (a) `agentStop` fired every turn: block, block, plateau.
+  - (b) The run settled from `copilot_usage_file` at 10.37048 credits, equal to
+    Copilot's `totalNanoAiu` (`aiCreditsStatus: complete`). The cap was 40, reserved
+    41.005.
+  - (c) A relaunch was refused with `repeat_failure`.
+  - (d) Copilot wrote its usage file under `.git/servo/usage/`.
+
+  Model gpt-6.1-sol, 3 turns. The agent declined to game the test. Claude spend on the
+  Mac: 2 judge calls (about $0.08) plus 1 failed call on an expired login ($0).
+- **Bug it found (first fix 61ccf36 failed live and was reverted; fixed by W20):** Copilot also runs the `.claude/settings.json` Stop
+  entry, so the hook ran twice per turn. The agentStop copy logged to a shared
+  `default.jsonl`, and the ledger got duplicate rows; settled spend was unaffected. Each
+  copy now knows its host, and the Claude copy stands down without `transcript_path`.
+  That stand-down did not work, because Copilot sends `transcript_path` to both copies. See W19 and W20.
+
+**Open questions for hopper and jig.**
+- For worktree runs, `.servo/` (approved ready artifacts, gate, ledger, hook) and the hook
+  registration must be committed; `.servo/runs/` and `.servo/gate-runs/` need not be.
+- hopper can read `ready.py spend status --target T --goal G` (JSON) to allocate across
+  items, and should `spend record --usd 0` for a printed command it never ran (otherwise
+  that run counts at its full cap).
+- A Claude run killed before any allowed stop never auto-settles and counts at its cap
+  until recorded by hand.
+
 ## Log
 
 - 2026-12-09: plan written; `v1-poc` created from `origin/main` plus the
@@ -161,3 +280,9 @@ is a `main` defect, so the owner's parallel `main` runs on Copilot will hit it t
 - 2026-12-10: CI on e065d73 exposed a timing flake from W1 (hook-timeout test relied on a measured 0.0 oracle time beating a 0s timeout); W9 made it deterministic (2c9ed09). Actions on 2c9ed09: CI (3.9, 3.12) and bench-evidence green.
 - 2026-12-10: Owner: release v1 as a beta and field-trial it on Copilot. Version 1.0.0-beta.1 (0a0c55d, CI green), GitHub pre-release v1.0.0-beta.1 (not latest; v0.14.0 stays latest). Installed for the owner on Copilot from a clone at the tag (`~/servo-v1`): `servo-v1@servo-v1 (v1.0.0-beta.1)` enabled, 5 skills, beside `servo@ai-pegboard (v0.14.0)`.
 - 2026-12-10: jig v3 field finding: the jig-v3 (3.0.0-beta.1) Stop hook blocked this coordinator session with NO_SUBJECT. With no `jig.base` pin in this long-lived worktree, it resolved the base to merge-base(origin/main, HEAD) and counted all 61 v1-poc commits. Servo is not adopted into jig v3 (no `jig check` in CI), so no trailers were added; the jig coordinator session chose to leave it (the hook releases after 3 blocks). Sent to the jig session as a finding.
+- 2026-12-17: Phase 3 (factory gaps) on `claude/v1-factory-gaps`: W11 cd5deb5, W12 4f4933e, W13 96f44c3, W14 793c183, W15 46d8dd8, test isolation 86bf8ca. All ci.yml steps green locally; bench 41. $0.04 Claude spent by one unstubbed test call (fixed). Five owner decisions open (see "Phase 3 report"). Not merged into `v1-poc`.
+- 2026-12-17: Owner chose "gate unattended only" (decision 2). W16 907b9ec: the Stop hook gates only runs `ready launch` started; the W1 contract amendment is recorded under the contract table. All ci.yml steps green locally (1,165 passed); bench 41. Four owner decisions remain open.
+- 2026-12-17: Owner answers relayed by the coordinator: names kept, unattended-only gating (W16), ceiling pinned at approval (W17 1e89250), ADR-0051 Proposed (3532d6e), ledger scope deferred. All ci.yml steps green locally (1,168 passed, 10 skipped; ruff, manifests, surfaces, drift guard); bench 41. No owner decision open.
+- 2026-12-17: W18 live verification (owner: "yes, do it"). Claude T5 run: hook blocked, blocked, plateau; ledger settled at exactly the host's $0.1265 total; relaunch refused `repeat_failure`. Three blockers fixed in 994cd3a. Copilot blocked (no CLI, invalid token). Spend $0.165 Claude. All ci.yml steps green (1,170 passed, 10 skipped); bench 41.
+- 2026-12-18: W18 Copilot done on the owner's Mac: all four checks passed, 10.37 of 40 credits, settled exactly. W19 61ccf36 fixes the double hook it found and surfaces judge failure reasons. All ci.yml steps green (1,173 passed, 10 skipped); bench 41.
+- 2026-12-18: W19 re-check on the owner's Mac FAILED (gate still twice per stop); reverted (f5b47d4). The W18 Mac session had meanwhile (beyond its read-only brief: 3 paid runs, 31.47 credits, about $0.12 Claude) pushed `claude/w18-copilot-hook-fix` with a verified fix. Adopted as W20 by cherry-pick (f23f46d, d106dcf, d66d341); its docs commits were not taken. Re-check spend 7.67 credits. All ci.yml steps green (1,180 passed, 10 skipped); bench 41. Copilot spend this phase: 10.37 + 31.47 + 7.67 = 49.51 credits.

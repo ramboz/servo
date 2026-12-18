@@ -65,8 +65,17 @@ Use a small repo with tests and a git-clean tree. In a session on that target
 (Claude shown; on Copilot the skills have the same names):
 
 1. **init**: `/servo-v1:init`. Writes `oracle.sh`, `.servo/install.json`
-   (stamped `servo_line: servo-v1`), the vendored gate and Stop hook. Refuses on a
-   v0.x scaffold.
+   (stamped `servo_line: servo-v1`), the vendored gate, run ledger and Stop hook, and
+   registers the hook (`.claude/settings.json` `Stop`, `.github/hooks/servo-stop.json`
+   `agentStop`; opt out with `--no-register-hooks`). Commit them. Refuses on a v0.x
+   scaffold. Earlier versions of this step did not register the hook, so a run
+   that followed them had no Stop-hook continuation unless you registered it by hand.
+   Claude ignores the project's `permissions` in a folder it has never trusted
+   (`claude -p` warns and the run cannot edit), while the Stop hook still runs. Open
+   Claude interactively in the target once and accept the trust dialog first.
+   Copilot skips a repository's hooks in a folder it does not trust, so `ready
+   launch` prints `copilot -p` with `--trust-folder`, which trusts the folder for
+   that run only.
 2. **spec-oracle**: `/servo-v1:spec-oracle` against a short spec. It plans the
    evidence, then installs an overlay component. Review the checks, then approve
    the overlay (`oracle_overlay.py approve <target> <spec-dir> <spec-id>`).

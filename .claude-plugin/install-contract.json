@@ -14,7 +14,7 @@
       },
       {
         "name": "ready",
-        "files": ["SKILL.md", "ready.py"]
+        "files": ["SKILL.md", "ready.py", "ledger.py"]
       }
     ],
     "agents": [],
@@ -52,8 +52,7 @@
       ".git/**",
       "docs/**",
       "dist/**",
-      "mcp-server.log",
-      "templates/crew-postmortem.md"
+      "mcp-server.log"
     ]
   },
   "scaffold": {

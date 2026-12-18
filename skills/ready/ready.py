@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """servo ready: decide whether an unattended run may start, then launch it capped.
 
-    ready.py check   --target T --goal G [--prompt TEXT | --brief-file F]
+    ready.py check   --target T --goal G [--prompt TEXT | --brief-file F | --slice S]
                      [--budget-usd B | --credits C] [--mutation-perimeter F]
     ready.py approve --target T --goal G      # human step: proposed -> approved
     ready.py launch  --target T --goal G --host claude|copilot|codex
                      [--budget-usd B] [--credits C] [--max-continues N]
+    ready.py override --target T --goal G --reason TEXT   # owner: relaunch after plateau/cap
+    ready.py spend status --target T [--goal G]           # ceiling, charged, remaining (JSON)
+    ready.py spend record --target T --run R --usd X|--credits X
 
 `check` merges the former suitability, readiness and planner budget gates into
 one fail-closed, three-state verdict (ADR-0029): `ready | needs_tightening |
@@ -15,7 +18,10 @@ The artifact starts `approval_status: proposed`; only `approve` (a human) flips 
 
 `launch` prints exactly one host command with the host's native cap on stdout and
 exits 0, or prints a named refusal on stderr and exits 2. Servo owns no run loop:
-continuation is the Stop hook's job, the spend cap is the host's.
+continuation is the Stop hook's job, the per-run cap is the host's. Across runs, the
+run ledger (`ledger.py`) holds each run's reservation and settled spend against the
+optional ceiling in `.servo/spend.json`, and refuses a goal whose last run ended in
+plateau or cap under unchanged pins.
 """
 
 from __future__ import annotations
@@ -24,13 +30,18 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ledger  # noqa: E402  (sibling module, vendored with ready.py)
 
 SCHEMA_VERSION = 1
 READY, TIGHTEN, UNSAFE = "ready", "needs_tightening", "unsafe_for_autonomy"
@@ -85,18 +96,31 @@ def judged_configs(target: Path) -> list:
     return found
 
 
+_SEED_BLOCK = re.compile(r"^# SEED:start (spec_oracle_\S+)\n(.*?)^# SEED:end \1$", re.M | re.S)
+_CHECKS_REF = re.compile(r'"([^"\n]+/checks\.json)"')
+
+
 def approved_components(target: Path) -> list:
-    """Approved spec-oracle plans only. A frozen judged config is signal, never an
-    evaluability basis (ADR-0050), so it is pinned but not counted here."""
+    """Approved spec-oracle components that oracle.sh actually runs: each `# SEED` block
+    `oracle_overlay.py install` wrote names its `checks.json`, which `approve` stamps
+    `approval_status: approved`, wherever the spec lives. A frozen judged config is
+    signal, never an evaluability basis (ADR-0050), so it is pinned but not counted here."""
+    try:
+        text = oracle_script(target).read_text(errors="replace")
+    except OSError:
+        return []
     names = []
-    for plan in sorted((target / ".servo/spec-oracles").glob("*/plan.json")):
-        try:
-            data = json.loads(plan.read_text())
-        except (OSError, ValueError):
-            continue
-        if isinstance(data, dict) and data.get("approval_status") == "approved":
-            names.append(str(plan.relative_to(target)))
-    return names
+    for _, block in _SEED_BLOCK.findall(text):
+        for ref in _CHECKS_REF.findall(block):
+            path = Path(ref) if Path(ref).is_absolute() else target / ref
+            try:
+                data = json.loads(path.read_text())
+                rel = str(path.resolve().relative_to(target.resolve()))
+            except (OSError, ValueError):
+                continue
+            if isinstance(data, dict) and data.get("approval_status") == "approved":
+                names.append(rel)
+    return sorted(set(names))
 
 
 def tree_state(target: Path) -> str:
@@ -119,21 +143,49 @@ def oracle_script(target: Path) -> Path:
 
 
 def measure_oracle(target: Path):
-    """Wall-clock seconds of one real oracle run, or None if it cannot be measured."""
+    """(wall-clock seconds, exit code) of one real oracle run; (None, None) if it cannot
+    be measured."""
     start = time.monotonic()
     try:
-        subprocess.run([str(oracle_script(target))], cwd=str(target), capture_output=True,
-                       timeout=ORACLE_TIMEOUT)
+        done = subprocess.run([str(oracle_script(target))], cwd=str(target),
+                              capture_output=True, timeout=ORACLE_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
-        return None
-    return round(time.monotonic() - start, 3)
+        return None, None
+    return round(time.monotonic() - start, 3), done.returncode
 
 
-def pin_hashes(target: Path) -> dict:
+CEILING = ".servo/spend.json"
+
+
+def pin_hashes(target: Path, slice_rel=None) -> dict:
     pins = {"oracle.sh": sha256_file(oracle_script(target))}
+    if (target / CEILING).is_file():  # a changed spend ceiling needs fresh approval
+        pins[CEILING] = sha256_file(target / CEILING)
+    if slice_rel:
+        pins[slice_rel] = sha256_file(target / slice_rel)
+    for rel in approved_components(target):
+        pins[rel] = sha256_file(target / rel)
     for config in judged_configs(target):
         pins[str(config.relative_to(target))] = sha256_file(config)
     return pins
+
+
+def fingerprint(objective: str, pins: dict) -> str:
+    """The goal's evidence: its text, the approved criteria and the oracle (the pins).
+    The spend ceiling is pinned too, but a new budget is not new evidence."""
+    pins = {k: v for k, v in pins.items() if k != CEILING}
+    blob = json.dumps({"objective": objective, "pins": pins}, sort_keys=True)
+    return "sha256:" + hashlib.sha256(blob.encode()).hexdigest()
+
+
+def repeat_failure_check(target: Path, goal: str, objective: str, pins: dict):
+    entries = ledger.read(ledger.ledger_path(target))
+    hit = ledger.repeat_failure(entries, goal, fingerprint(objective, pins))
+    if hit is None:
+        return None
+    return (f"the last run of {goal!r} ({hit['run_id']}) ended in {hit['decision']} and the "
+            "goal text, approved criteria and oracle are unchanged; change one (new "
+            "evidence) or run `ready.py override --reason ...`")
 
 
 def deterministic_checks(target, *, budget_usd, credits, perimeter) -> list:
@@ -247,9 +299,13 @@ def run_judge(objective: str, context: str = "") -> list:
                 [binary, "-p", "--output-format", "json", *JUDGE_ISOLATION,
                  _JUDGE_PROMPT.format(objective=objective, context=context)],
                 capture_output=True, text=True, timeout=JUDGE_TIMEOUT, cwd=scratch)
-        envelope = json.loads(proc.stdout)
+        try:
+            envelope = json.loads(proc.stdout)
+        except ValueError:
+            raise ValueError(f"exit {proc.returncode}: "
+                             + (proc.stderr or proc.stdout).strip()) from None
         if proc.returncode or envelope.get("is_error"):
-            raise ValueError("judge call failed")
+            raise ValueError(f"exit {proc.returncode}: {envelope.get('result', '')}")
         text = str(envelope.get("result", ""))
         verdict = json.loads(text[text.index("{"):text.rindex("}") + 1])
         rows = verdict["dimensions"]
@@ -257,9 +313,11 @@ def run_judge(objective: str, context: str = "") -> list:
             raise ValueError("incomplete judge reply")
     except (OSError, ValueError, KeyError, TypeError, AttributeError,
             subprocess.TimeoutExpired) as exc:
+        detail = (f"no reply in {JUDGE_TIMEOUT}s" if isinstance(exc, subprocess.TimeoutExpired)
+                  else " ".join(str(exc).split())[:240])  # the host's own words, one line
         return [_check("judge_unavailable", "concern",
-                       f"could not obtain the one-shot readiness verdict ({type(exc).__name__}); "
-                       "fail closed")]
+                       f"could not obtain the one-shot readiness verdict ({type(exc).__name__}"
+                       + (f": {detail}" if detail else "") + "); fail closed")]
     checks = [_check(f"judge_{r['dimension']}", "concern", str(r.get("note") or "deficient"))
               for r in rows if r.get("status") == "concern"]
     if verdict["verdict"] == UNSAFE:
@@ -304,34 +362,90 @@ def load_artifact(target: Path, goal: str) -> dict:
     return data
 
 
+_SLICE_PATH = re.compile(r"(\d+)-[^/]+/slice-(\d+)-[^/]*\.md$")
+
+
+def frontmatter(text: str):
+    """jig's frontmatter: the leading `---` block as lower-cased values; None if absent."""
+    lines = text.split("\n")
+    if not lines or lines[0].strip() != "---":
+        return None
+    for i, line in enumerate(lines[1:], 1):
+        if line.strip() == "---":
+            pairs = (ln.partition(":") for ln in lines[1:i])
+            return {k.strip(): v.strip().lower() for k, sep, v in pairs if sep}, \
+                "\n".join(lines[i + 1:]).lstrip("\n")
+    return None
+
+
+def read_slice(target: Path, path: Path):
+    """A jig v3 slice as the brief: `status: ready` frontmatter, id `NNN-MM` from its path
+    (`docs/specs/NNN-name/slice-MM-x.md`). Files only: no jig code is imported."""
+    path = path if path.is_absolute() else Path.cwd() / path
+    try:
+        rel = path.resolve().relative_to(target).as_posix()
+        text = path.read_text()
+    except (OSError, ValueError) as exc:
+        raise Refusal("not_a_slice", f"cannot read a slice inside the target: {exc}") from exc
+    match, parsed = _SLICE_PATH.search(rel), frontmatter(text)
+    if not match or parsed is None:
+        raise Refusal("not_a_slice", f"{rel} is not a jig slice "
+                      "(docs/specs/NNN-name/slice-MM-x.md with `status:` frontmatter)")
+    meta, body = parsed
+    if meta.get("status") != "ready":
+        raise Refusal("slice_not_ready", f"{rel} has status {meta.get('status')!r}; "
+                                         "only a `ready` slice may run unattended")
+    sid = f"{match.group(1)}-{match.group(2)}"
+    objective = (f"Build jig slice {sid} ({rel}). Its acceptance criteria are the contract; "
+                 f"commit with the trailer `Jig-Spec: {sid}`.\n\n{body}")
+    return objective, {"id": sid, "path": rel}
+
+
+def read_brief(target: Path, args):
+    """(objective, slice info or None). Sets the goal id from a slice when none is given."""
+    if args.slice is not None:
+        objective, info = read_slice(target, args.slice)
+        args.goal = args.goal or info["id"]
+        return objective, info
+    artifact_path(target, args.goal or "")  # a bad or missing goal refuses before the judge
+    if args.prompt is not None:
+        return args.prompt, None
+    if args.brief_file is not None:
+        return args.brief_file.read_text(), None
+    goal_file = target / ".servo" / "goals" / f"{args.goal}.md"
+    if not goal_file.is_file():
+        raise Refusal("no_objective", "pass --prompt, --brief-file, --slice or write "
+                                      ".servo/goals/<goal>.md")
+    return goal_file.read_text(), None
+
+
 def cmd_check(args) -> int:
     target = args.target.resolve()
     if not oracle_script(target).is_file():
         raise Refusal("no_oracle", f"no oracle.sh in {target}; run /servo-v1:init first")
-    if args.prompt is not None:
-        objective = args.prompt
-    elif args.brief_file is not None:
-        objective = args.brief_file.read_text()
-    else:
-        goal_file = target / ".servo" / "goals" / f"{args.goal}.md"
-        if not goal_file.is_file():
-            raise Refusal(
-                "no_objective", "pass --prompt, --brief-file or write .servo/goals/<goal>.md"
-            )
-        objective = goal_file.read_text()
+    objective, slice_info = read_brief(target, args)
     if not objective.strip():
         raise Refusal("no_objective", "the objective is empty")
     checks = deterministic_checks(target, budget_usd=args.budget_usd, credits=args.credits,
                                   perimeter=args.mutation_perimeter)
+    pins = pin_hashes(target, slice_info and slice_info["path"])
+    repeat = repeat_failure_check(target, args.goal, objective, pins)
+    if repeat:
+        checks.append(_check("repeat_failure", "concern", repeat))
     checks += run_judge(objective, judge_context(
         target, budget_usd=args.budget_usd, credits=args.credits,
         perimeter=args.mutation_perimeter, host=args.host))
+    seconds, oracle_exit = measure_oracle(target)
+    if oracle_exit == 2:
+        checks.append(_check("oracle_env_error", "concern",
+                             "oracle.sh exited 2 (environment error, e.g. a component that "
+                             "is approved but not elaborated); the gate would fail open"))
     verdict, reasons = compose(checks)
     artifact = {
         "schema_version": SCHEMA_VERSION, "goal_id": args.goal, "objective": objective,
-        "verdict": verdict, "reasons": reasons, "checks": checks,
+        "verdict": verdict, "reasons": reasons, "checks": checks, "slice": slice_info,
         "approval_status": "proposed",
-        "pins": pin_hashes(target), "oracle_seconds": measure_oracle(target),
+        "pins": pins, "oracle_seconds": seconds,
         "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     path = artifact_path(target, args.goal)
@@ -369,12 +483,17 @@ def verify_launch(target: Path, args, data: dict) -> None:
     if tree_state(target) != "clean":
         raise Refusal("dirty_tree", "the work tree must be clean (tracked files) and in git")
     pins = data.get("pins") or {}
+    ceiling = target / CEILING
+    now = sha256_file(ceiling) if ceiling.is_file() else None
+    if now != pins.get(CEILING):
+        raise Refusal("spend_ceiling_changed", f"{CEILING} was added, changed or removed since "
+                      "approval; re-run check and approve to accept the new ceiling")
     try:
         for rel, want in pins.items():
             if sha256_file(target / rel) != want:
                 raise Refusal("frozen_hash_mismatch", f"{rel} changed since ready check; "
                                                       "re-run check and approve again")
-        current = pin_hashes(target)
+        current = pin_hashes(target, (data.get("slice") or {}).get("path"))
     except OSError as exc:
         raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}") from exc
     if set(current) != set(pins):
@@ -397,36 +516,138 @@ def verify_launch(target: Path, args, data: dict) -> None:
         raise Refusal("no_cap", "Claude needs a positive --budget-usd")
 
 
+def load_ceiling(target: Path) -> dict:
+    path = target / ".servo" / "spend.json"
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        raise Refusal("bad_spend_ceiling", f"{path} is unreadable: {exc}") from exc
+    if not isinstance(data, dict):
+        raise Refusal("bad_spend_ceiling", f"{path} must be a JSON object")
+    return data
+
+
+def budget_within_ceiling(target: Path, args, book: Path) -> tuple:
+    """(unit, printed cap, reservation) after the cumulative ceiling. Unknown spend of
+    earlier runs counts at their full reservation (ledger.charge), never as zero."""
+    if args.host == "codex":
+        return None, None, None
+    unit, asked = ("usd", args.budget_usd) if args.host == "claude" else ("credits", args.credits)
+    overrun = COPILOT_OVERRUN if unit == "credits" else 0.0
+    entries = ledger.reconcile(book)
+    left = ledger.remaining(entries, load_ceiling(target), unit, args.goal)
+    cap = asked if left is None else min(asked, round(left - overrun, 4))
+    floor = COPILOT_MIN_CREDITS + COPILOT_OVERRUN if unit == "credits" else 0.0
+    if cap <= 0 or cap < floor:
+        unsettled = [r for r in ledger.runs(entries).values()
+                     if r.get("unit") == unit and r["settled"] is None]
+        raise Refusal("spend_ceiling_exhausted",
+                      f"{max(left, 0):g} {unit} left under the ceiling in .servo/spend.json "
+                      f"(needs at least {max(floor, 0.01):g}); {len(unsettled)} run(s) with "
+                      "unknown spend count at their full cap until settled "
+                      "(`ready.py spend status`)")
+    if cap < asked:
+        print(f"ready: per-run cap lowered from {asked:g} to {cap:g} {unit} "
+              "(what remains under the ceiling)", file=sys.stderr)
+    return unit, cap, round(cap + overrun, 4)
+
+
 def cmd_launch(args) -> int:
     target = args.target.resolve()
     data = load_artifact(target, args.goal)
     verify_launch(target, args, data)
     objective = data["objective"]
+    repeat = repeat_failure_check(target, args.goal, objective, data.get("pins") or {})
+    if repeat:
+        raise Refusal("repeat_failure", repeat)
+    book = ledger.ledger_path(target)
+    unit, cap, reserved = budget_within_ceiling(target, args, book)
+    run_id = uuid.uuid4().hex[:12]
+    env = ["env", f"{ledger.UNATTENDED_ENV}=1", f"{ledger.RUN_ID_ENV}={run_id}"]
+    usage_file = None
     if args.host == "claude":
-        command = ["claude", "-p", objective, "--max-budget-usd", f"{args.budget_usd:g}"]
+        command = ["claude", "-p", objective, "--max-budget-usd", f"{cap:g}"]
     elif args.host == "copilot":
-        command = ["copilot", "-p", objective, "--autopilot",
+        usage_file = str(book.parent / "usage" / f"{run_id}.json")
+        # A -p run in an untrusted folder skips the repository's hooks, so the gate
+        # would never run; --trust-folder trusts it for this run only (W18).
+        command = ["copilot", "-p", objective, "--trust-folder", "--autopilot",
                    "--max-autopilot-continues", str(args.max_continues),
-                   "--max-ai-credits", f"{args.credits:g}"]
+                   "--max-ai-credits", f"{cap:g}", "--usage-output-file", usage_file]
     else:
         command = ["codex", "exec", objective]
-    print(" ".join(shlex.quote(part) for part in command))
+    ledger.append(book, {"kind": "launch", "run_id": run_id, "goal": args.goal,
+                         "host": args.host, "unit": unit, "reserved": reserved,
+                         "fingerprint": fingerprint(objective, data.get("pins") or {}),
+                         **({"usage_file": usage_file} if usage_file else {})})
+    print(" ".join(shlex.quote(part) for part in env + command))
+    return 0
+
+
+def cmd_override(args) -> int:
+    target = args.target.resolve()
+    data = load_artifact(target, args.goal)
+    if not args.reason.strip():
+        raise Refusal("no_reason", "an override needs a --reason")
+    fp = fingerprint(data["objective"],
+                     pin_hashes(target, (data.get("slice") or {}).get("path")))
+    ledger.append(ledger.ledger_path(target), {"kind": "override", "goal": args.goal,
+                                               "fingerprint": fp, "reason": args.reason})
+    print(f"ready: override recorded for {args.goal}; re-run check and approve")
+    return 0
+
+
+def cmd_spend(args) -> int:
+    target = args.target.resolve()
+    book = ledger.ledger_path(target)
+    if args.spend == "record":
+        if (args.usd is None) == (args.credits is None):
+            raise Refusal("bad_record", "pass exactly one of --usd or --credits")
+        known = ledger.runs(ledger.read(book)).get(args.run)
+        if known is None:
+            raise Refusal("unknown_run", f"no launched run {args.run!r} in {book}")
+        ledger.append(book, {"kind": "settle", "run_id": args.run, "source": args.source,
+                             "spent": args.usd if args.usd is not None else args.credits})
+        print(f"ready: recorded spend for run {args.run}")
+        return 0
+    entries = ledger.reconcile(book)
+    ceiling = load_ceiling(target)
+    all_runs = [r for r in ledger.runs(entries).values()
+                if args.goal is None or r.get("goal") == args.goal]
+    keys = ("run_id", "goal", "host", "unit", "reserved", "observed", "settled", "end", "at")
+    report = {
+        "ledger": str(book), "ceiling": ceiling,
+        "spent": {u: round(sum(ledger.charge(r) for r in all_runs if r.get("unit") == u), 4)
+                  for u in ("usd", "credits")},
+        "remaining": {u: ledger.remaining(entries, ceiling, u, args.goal or "")
+                      for u in ("usd", "credits")},
+        "unknown_runs": sum(1 for r in all_runs if r.get("unit") and r["settled"] is None),
+        "runs": [{k: r.get(k) for k in keys} for r in all_runs],
+    }
+    print(json.dumps(report, indent=2))
     return 0
 
 
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog="ready.py", description=__doc__.split("\n")[0])
     sub = top.add_subparsers(dest="command", required=True)
-    for name in ("check", "approve", "launch"):
+    for name in ("check", "approve", "launch", "override"):
         p = sub.add_parser(name)
         p.add_argument("--target", type=Path, required=True)
-        p.add_argument("--goal", required=True)
-        if name != "approve":
+        p.add_argument("--goal", required=name != "check",
+                       help="goal id (check: defaults to the slice id with --slice)")
+        if name == "override":
+            p.add_argument("--reason", required=True)
+        if name in ("check", "launch"):
             p.add_argument("--budget-usd", type=float)
             p.add_argument("--credits", type=float)
         if name == "check":
-            p.add_argument("--prompt")
-            p.add_argument("--brief-file", type=Path)
+            brief = p.add_mutually_exclusive_group()
+            brief.add_argument("--prompt")
+            brief.add_argument("--brief-file", type=Path)
+            brief.add_argument("--slice", type=Path, help="a jig v3 slice file as the brief")
             p.add_argument("--mutation-perimeter")
             p.add_argument("--host", choices=("claude", "copilot", "codex"))
         if name == "launch":
@@ -435,15 +656,24 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--hook-timeout", type=float, default=HOOK_TIMEOUT_DEFAULT)
             p.add_argument("--bg", action="store_true")
             p.add_argument("--allow-codex", action="store_true")
+    spend = sub.add_parser("spend").add_subparsers(dest="spend", required=True)
+    status = spend.add_parser("status")
+    status.add_argument("--target", type=Path, required=True)
+    status.add_argument("--goal")
+    record = spend.add_parser("record")
+    record.add_argument("--target", type=Path, required=True)
+    record.add_argument("--run", required=True)
+    record.add_argument("--usd", type=float)
+    record.add_argument("--credits", type=float)
+    record.add_argument("--source", default="manual")
     return top
 
 
 def main(argv=None) -> int:
     args = parser().parse_args(argv)
     try:
-        return {"check": cmd_check, "approve": cmd_approve, "launch": cmd_launch}[args.command](
-            args
-        )
+        return {"check": cmd_check, "approve": cmd_approve, "launch": cmd_launch,
+                "override": cmd_override, "spend": cmd_spend}[args.command](args)
     except Refusal as refusal:
         print(f"ready: refused ({refusal.code}): {refusal}", file=sys.stderr)
         return 2

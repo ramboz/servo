@@ -25,7 +25,9 @@ Goal or criteria → reviewed evaluation → `oracle.sh` → guarded execution �
 - Compile project signals and acceptance criteria into an executable oracle.
 - Author frozen deterministic and model-judged evaluation components.
 - Run quality gates, or launch a capped unattended run with `/servo-v1:ready`.
-- Schedule read-only discovery and oracle-gated follow-up work.
+- Keep a spend ceiling across runs and refuse to relaunch a goal that stalled.
+  Servo schedules and supervises nothing: the host (or a dispatcher) runs the
+  command `ready launch` prints.
 
 ## Principles Servo encodes
 
@@ -71,11 +73,11 @@ copilot plugin marketplace add ~/servo-v1
 copilot plugin install servo-v1@servo-v1
 ```
 
-Copilot scaffolding and quality gates work without Claude or Jig. Native autonomy
-is **unavailable**: `--host copilot` refuses before dispatch; the minimum-30 soft
-AI-credit cap cannot replace hard USD/context safeguards ([ADR-0043](https://github.com/ramboz/servo/blob/main/docs/decisions/adr-0043-copilot-capability-boundaries.md)).
-Claude goal/background/Routine behavior is unchanged. Copilot's `agentStop` is
-advisory; per-turn continuation is unproved.
+Copilot scaffolding and quality gates work without Claude or Jig. Unattended
+Copilot runs are available: `ready launch --host copilot` prints `copilot -p
+--autopilot --max-ai-credits C` (a soft cap: at least 30 credits plus the measured
+overrun), and `init` registers servo's Stop hook as `agentStop`. In the v1 bench it
+fired every turn and blocked (risk R2 in `docs/research/servo-v1-poc-plan.md`).
 
 ## Extension points
 
@@ -146,7 +148,7 @@ Supported Stop-hook and report paths retain the
 native overall payload and exact artifact hashes. Pure readers never recapture
 or rescore. Repair implementation after FAIL, acquisition/bindings after
 UNKNOWN, and obtain new reviewed approvals for policy changes. Customized
-hooks require explicit migration; native Copilot autonomy remains unavailable.
+hooks require explicit migration.
 
 ## Repository structure (for contributors)
 
@@ -164,7 +166,7 @@ and release-please. See
 ## Status
 
 The project-owned evaluation workflow is available for Claude Code, Codex and
-GitHub Copilot CLI; native Copilot autonomy remains unavailable. Live capability status and
+GitHub Copilot CLI; unattended runs on Claude and Copilot go through `/servo-v1:ready`. Live capability status and
 sequencing are maintained in the
 [status board](https://github.com/ramboz/servo/blob/main/docs/specs/README.md).
 

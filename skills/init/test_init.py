@@ -95,6 +95,7 @@ class GreenfieldScaffoldTests(unittest.TestCase):
         self.assertTrue(gate.is_file() and hook.is_file() and ci.is_file())
         self.assertTrue(hook.stat().st_mode & stat.S_IXUSR)
         self.assertNotIn("__GATE_PY__", hook.read_text())
+        self.assertTrue((self.target / ".servo" / "ledger.py").is_file())
         self.assertIn(".servo/gate.py", ci.read_text())
 
     def test_install_json_exists_and_parses(self):
@@ -1267,3 +1268,68 @@ class RefuseV0ScaffoldTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HookRegistrationTests(unittest.TestCase):
+    """Item 4: init registers the Stop hook with each host, unless opted out."""
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="servo-hooks-")
+        self.target = Path(self.tmpdir) / "proj"
+        self.target.mkdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def stop_commands(self):
+        settings = json.loads((self.target / ".claude/settings.json").read_text())
+        return [h["command"] for group in settings["hooks"]["Stop"] for h in group["hooks"]]
+
+    def test_registers_claude_and_copilot_stop_hooks(self):
+        result = run_scaffold(self.target)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.stop_commands(), ['sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh"'])
+        copilot = json.loads((self.target / ".github/hooks/servo-stop.json").read_text())
+        (entry,) = copilot["hooks"]["agentStop"]
+        self.assertEqual(entry["bash"], "sh .servo/stop-hook.sh")
+        self.assertGreaterEqual(entry["timeoutSec"], 30)
+        self.assertIn("--no-register-hooks", result.stdout)
+        manifest = json.loads((self.target / ".servo/install.json").read_text())
+        self.assertEqual(manifest["hooks_registered"],
+                         [".claude/settings.json", ".github/hooks/servo-stop.json"])
+
+    def test_merges_existing_settings_and_is_idempotent(self):
+        (self.target / ".claude").mkdir()
+        (self.target / ".claude/settings.json").write_text(json.dumps({
+            "permissions": {"allow": ["Bash(ls)"]},
+            "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "jig stop"}]}]}}))
+        self.assertEqual(run_scaffold(self.target).returncode, 0)
+        self.assertEqual(run_scaffold(self.target, "--force").returncode, 0)
+        settings = json.loads((self.target / ".claude/settings.json").read_text())
+        self.assertEqual(settings["permissions"], {"allow": ["Bash(ls)"]})
+        self.assertEqual(self.stop_commands(),
+                         ["jig stop", 'sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh"'])
+
+    def test_opt_out_writes_no_registration(self):
+        result = run_scaffold(self.target, "--no-register-hooks")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.target / ".claude/settings.json").exists())
+        self.assertFalse((self.target / ".github/hooks").exists())
+        self.assertIn("not registered", result.stdout)
+        manifest = json.loads((self.target / ".servo/install.json").read_text())
+        self.assertEqual(manifest["hooks_registered"], [])
+
+    def test_unreadable_settings_are_left_alone_with_exact_steps(self):
+        (self.target / ".claude").mkdir()
+        (self.target / ".claude/settings.json").write_text("{ not json")
+        result = run_scaffold(self.target)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.target / ".claude/settings.json").read_text(), "{ not json")
+        self.assertIn('"Stop"', result.stderr)
+        self.assertIn(".servo/stop-hook.sh", result.stderr)
+
+    def test_hook_finds_the_gate_beside_itself(self):
+        """Committed registration runs in other worktrees and clones: no absolute path."""
+        run_scaffold(self.target)
+        hook = (self.target / ".servo/stop-hook.sh").read_text()
+        self.assertNotIn(str(self.target), hook)
