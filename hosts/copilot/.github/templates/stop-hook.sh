@@ -4,13 +4,13 @@
 # Register as the agent host's Stop hook (timeout >= SERVO_GATE_TIMEOUT + 5s).
 # Gate exit: 0 pass -> allow stop; 1 below threshold -> block (keep working);
 # 2 env error -> allow stop (fail open: never trap a session on a broken oracle).
-# Brakes: K flat turns (plateau) or N turns (cap). Logs: .servo/runs/, run ledger.
-# Arg: the host it is registered for (claude|copilot); see the stand-down below.
+# Brakes: block at most until K flat turns (plateau) or N turns (cap).
+# One JSON line per turn to .servo/runs/<session>.jsonl and the run ledger.
 set -u
 INPUT=$(cat)
 TARGET="${CLAUDE_PROJECT_DIR:-$PWD}"
 GATE="${SERVO_GATE_PY:-$(dirname "$0")/gate.py}"  # beside the hook: any worktree
-export TARGET GATE INPUT PYTHONDONTWRITEBYTECODE=1 SERVO_HOOK_HOST="${1:-}"
+export TARGET GATE INPUT PYTHONDONTWRITEBYTECODE=1
 export SERVO_STOP_K="${SERVO_STOP_K:-3}" SERVO_STOP_N="${SERVO_STOP_N:-20}"
 export SERVO_GATE_TIMEOUT="${SERVO_GATE_TIMEOUT:-25}"
 exec python3 - <<'PY'
@@ -30,13 +30,12 @@ try:
     event = json.loads(os.environ["INPUT"] or "{}")
 except ValueError:
     event = {}
-event = event if isinstance(event, dict) else {}
-if os.environ["SERVO_HOOK_HOST"] == "claude" and not event.get("transcript_path"):
-    sys.exit(0)  # Copilot also runs Claude's entry: its own agentStop copy acts instead
-sid = event.get("session_id") or event.get("sessionId") or "default"  # Copilot: camelCase
-session = re.sub(r"[^A-Za-z0-9_.-]", "_", str(sid))
+if not isinstance(event, dict):
+    event = {}
+session = re.sub(r"[^A-Za-z0-9_.-]", "_", str(event.get("session_id") or "default"))
 log = target / ".servo/runs" / (session + ".jsonl")
 log.parent.mkdir(parents=True, exist_ok=True)
+
 history = []
 if log.exists():
     for line in log.read_text().splitlines():
@@ -44,6 +43,7 @@ if log.exists():
             history.append(json.loads(line))
         except ValueError:
             pass
+
 run_id = str(uuid.uuid4())
 env = {**os.environ, "SERVO_GATE_RUN_ID": run_id,
        "SERVO_GATE_RESULT_DIR": str(target / ".servo/gate-runs" / run_id)}

@@ -575,13 +575,11 @@ def v0_scaffold_markers(target: Path) -> list[str]:
 
 
 HOOK_TIMEOUT = 30  # seconds; the hook's gate run is capped at 25 (stop-hook.sh)
-# Each entry names its host: Copilot also runs Claude's entry (live W18 run), and the
-# hook's Claude copy stands down when no transcript_path says Claude Code is running.
-CLAUDE_HOOK_COMMAND = 'sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh" claude'
+CLAUDE_HOOK_COMMAND = 'sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh"'
 CLAUDE_HOOK = {"hooks": [{"type": "command", "command": CLAUDE_HOOK_COMMAND,
                           "timeout": HOOK_TIMEOUT}]}
 COPILOT_HOOKS = {"version": 1, "hooks": {"agentStop": [{
-    "type": "command", "bash": "sh .servo/stop-hook.sh copilot", "cwd": ".",
+    "type": "command", "bash": "sh .servo/stop-hook.sh", "cwd": ".",
     "timeoutSec": HOOK_TIMEOUT}]}}
 
 
@@ -594,23 +592,22 @@ def _register_claude_hook(target: Path) -> bool:
         settings = json.loads(path.read_text()) if path.exists() else {}
         hooks = settings.setdefault("hooks", {})
         stop = hooks.setdefault("Stop", [])
-        ours = [h for g in stop for h in g.get("hooks", [])
-                if ".servo/stop-hook.sh" in h.get("command", "")]
+        known = [h.get("command", "") for g in stop for h in g.get("hooks", [])]
     except (OSError, ValueError, AttributeError, TypeError):
         print(f"servo: {path} is not a JSON object; left it unchanged. Add this to its "
               '"hooks" yourself:\n' + json.dumps({"Stop": [CLAUDE_HOOK]}, indent=2),
               file=sys.stderr)
         return False
-    if not ours:
+    if not any(".servo/stop-hook.sh" in c for c in known):
         stop.append(CLAUDE_HOOK)
-    for hook in ours:  # upgrade an earlier registration in place
-        hook["command"] = CLAUDE_HOOK_COMMAND
-    _write_json_atomic(path, settings)
+        _write_json_atomic(path, settings)
     return True
 
 
 def _register_copilot_hook(target: Path) -> bool:
-    _write_json_atomic(target / ".github" / "hooks" / "servo-stop.json", COPILOT_HOOKS)
+    path = target / ".github" / "hooks" / "servo-stop.json"
+    if not path.exists():
+        _write_json_atomic(path, COPILOT_HOOKS)
     return True
 
 

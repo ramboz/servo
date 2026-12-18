@@ -1288,11 +1288,10 @@ class HookRegistrationTests(unittest.TestCase):
     def test_registers_claude_and_copilot_stop_hooks(self):
         result = run_scaffold(self.target)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.stop_commands(),
-                         ['sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh" claude'])
+        self.assertEqual(self.stop_commands(), ['sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh"'])
         copilot = json.loads((self.target / ".github/hooks/servo-stop.json").read_text())
         (entry,) = copilot["hooks"]["agentStop"]
-        self.assertEqual(entry["bash"], "sh .servo/stop-hook.sh copilot")
+        self.assertEqual(entry["bash"], "sh .servo/stop-hook.sh")
         self.assertGreaterEqual(entry["timeoutSec"], 30)
         self.assertIn("--no-register-hooks", result.stdout)
         manifest = json.loads((self.target / ".servo/install.json").read_text())
@@ -1309,7 +1308,7 @@ class HookRegistrationTests(unittest.TestCase):
         settings = json.loads((self.target / ".claude/settings.json").read_text())
         self.assertEqual(settings["permissions"], {"allow": ["Bash(ls)"]})
         self.assertEqual(self.stop_commands(),
-                         ["jig stop", 'sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh" claude'])
+                         ["jig stop", 'sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh"'])
 
     def test_opt_out_writes_no_registration(self):
         result = run_scaffold(self.target, "--no-register-hooks")
