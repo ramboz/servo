@@ -1,5 +1,5 @@
 ---
-status: Proposed
+status: Accepted
 date: 2026-12-17
 deciders: ramboz
 supersedes: ADR-0030 (part A, durable cross-run quarantine) for the v1 line; specs 024 and 025
@@ -10,9 +10,11 @@ superseded-by:
 
 ## Status
 
-Proposed (2026-12-17), on the `v1-poc` line. The number is provisional: it was
-not reserved on `origin/main` with `adr.py new`. No ADR on `main` past ADR-0050
-and no reservation branch existed when it was written.
+Accepted (2026-12-18), on the `v1-poc` line; proposed 2026-12-17.
+
+The number was not reserved on `origin/main` with `adr.py new`. Open PR
+ramboz/servo#76, based on `main`, also drafts an ADR-0051 (base-anchored freeze).
+One of the two must be renumbered before the lines meet.
 
 ## Context
 

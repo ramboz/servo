@@ -775,7 +775,7 @@ and still supervises nothing. Details and commits are in the plan's "Phase 3" se
 - **Spend (gap 3).** `launch` reserves the printed cap; the run settles at the host's
   own final total. **Unknown spend counts as the full cap (O5).** The ceiling lives in
   `.servo/spend.json` and is pinned at approval.
-- **Repeat failure.** This replaces ADR-0030's quarantine for v1 (ADR-0051, Proposed).
+- **Repeat failure.** This replaces ADR-0030's quarantine for v1 (ADR-0051, Accepted).
 - **Approval path.** Before W11, a real project could never pass `ready`.
 - **Hooks.** `init` registers the Stop hook; jig v3 slices are accepted as briefs.
 
