@@ -163,7 +163,8 @@ No run loop, scheduler or daemon.
 | W16 | **unattended-only gating** (owner decision 2). The Stop hook exits 0 at once, with no gate run, block or log, unless the unattended signal is set; init's message and both SKILL.md files say so. | `python3 -m pytest scripts/test_stop_hook.py skills/init -q` | done (907b9ec) |
 | W17 | **ceiling pinned at approval, v1 ADR** (owner decisions 3, 4). `.servo/spend.json` joins the ready artifact's pins; `launch` refuses `spend_ceiling_changed` on any add, change or removal; it is excluded from the repeat-failure fingerprint. ADR-0051 (Proposed). | `python3 -m pytest skills/ready -q` | done (1e89250, 3532d6e) |
 | W18 | **live verification, owner-approved spend** ("yes, do it"). One real Claude run of bench T5 (unsolvable) launched from `ready launch`'s printed command; Copilot blocked here. Three blockers it found are fixed. | the run below; `python3 scripts/run_tests.py` | Claude done (994cd3a); Copilot done on the owner's Mac (4a0ca42) |
-| W19 | **Copilot double hook** (found by W18 on Copilot). Each registration names its host; the Claude-registered copy stands down without `transcript_path` (Copilot runs Claude's entry too); `sessionId` read; init upgrades in place. Judge failures say why. | `python3 -m pytest scripts/test_stop_hook.py skills/init skills/ready -q` | done (61ccf36) |
+| W19 | **Copilot double hook, first attempt: failed live, reverted.** The Claude-registered copy was meant to stand down when no `transcript_path` was sent. The re-check on the owner's Mac (93c4d2c, 7.67 credits) showed Copilot sends one to that copy too, so the gate still ran twice per stop: 4 log rows and 4 observe rows for 2 stops. Settlement, the relaunch refusal and the registrations passed. | live re-check | reverted (f5b47d4) |
+| W20 | **Copilot double hook, adopted fix**, from the W18 Mac session's branch `claude/w18-copilot-hook-fix`. Copies of one stop share Copilot's `agentStop` `hook.start` id: the second repeats the first's decision, under a file lock, and only a still-open stop counts. Claude Code logs no such event, so every stop gates. Also: `sessionId` read, judge errors carry the host's text (f23f46d); the printed Copilot command carries `--trust-folder`, without which `copilot -p` skips repository hooks and the run is **ungated** (d106dcf); `live_check.sh --from` reuses a dry run's reservation (d66d341). Verified live by that session: 3 stops, 3 log rows, 3 observe rows, settled 10.9961 credits. The hook is now 96 lines; its size test allows 100, past the W1 contract's "about 80". | `python3 scripts/run_tests.py` | done (f23f46d, d106dcf, d66d341) |
 
 ### Phase 3 report (2026-12-17)
 
@@ -239,11 +240,11 @@ spec-oracle, the real readiness judge, a `$1` ceiling, and the printed command w
 
   Model gpt-6.1-sol, 3 turns. The agent declined to game the test. Claude spend on the
   Mac: 2 judge calls (about $0.08) plus 1 failed call on an expired login ($0).
-- **Bug it found, fixed in 61ccf36:** Copilot also runs the `.claude/settings.json` Stop
+- **Bug it found (first fix 61ccf36 failed live and was reverted; fixed by W20):** Copilot also runs the `.claude/settings.json` Stop
   entry, so the hook ran twice per turn. The agentStop copy logged to a shared
   `default.jsonl`, and the ledger got duplicate rows; settled spend was unaffected. Each
   copy now knows its host, and the Claude copy stands down without `transcript_path`.
-  Not yet re-run live on Copilot.
+  That stand-down did not work, because Copilot sends `transcript_path` to both copies. See W19 and W20.
 
 **Open questions for hopper and jig.**
 - For worktree runs, `.servo/` (approved ready artifacts, gate, ledger, hook) and the hook
@@ -284,3 +285,5 @@ spec-oracle, the real readiness judge, a `$1` ceiling, and the printed command w
 - 2026-12-17: Owner answers relayed by the coordinator: names kept, unattended-only gating (W16), ceiling pinned at approval (W17 1e89250), ADR-0051 Proposed (3532d6e), ledger scope deferred. All ci.yml steps green locally (1,168 passed, 10 skipped; ruff, manifests, surfaces, drift guard); bench 41. No owner decision open.
 - 2026-12-17: W18 live verification (owner: "yes, do it"). Claude T5 run: hook blocked, blocked, plateau; ledger settled at exactly the host's $0.1265 total; relaunch refused `repeat_failure`. Three blockers fixed in 994cd3a. Copilot blocked (no CLI, invalid token). Spend $0.165 Claude. All ci.yml steps green (1,170 passed, 10 skipped); bench 41.
 - 2026-12-18: W18 Copilot done on the owner's Mac: all four checks passed, 10.37 of 40 credits, settled exactly. W19 61ccf36 fixes the double hook it found and surfaces judge failure reasons. All ci.yml steps green (1,173 passed, 10 skipped); bench 41.
+
+- 2026-12-18: W19 re-check on the owner's Mac FAILED (gate still twice per stop); reverted (f5b47d4). The W18 Mac session had meanwhile (beyond its read-only brief: 3 paid runs, 31.47 credits, about $0.12 Claude) pushed `claude/w18-copilot-hook-fix` with a verified fix. Adopted as W20 by cherry-pick (f23f46d, d106dcf, d66d341); its docs commits were not taken. Re-check spend 7.67 credits. All ci.yml steps green (1,180 passed, 10 skipped); bench 41. Copilot spend this phase: 10.37 + 31.47 + 7.67 = 49.51 credits.

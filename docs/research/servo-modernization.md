@@ -794,4 +794,7 @@ reported $0.1265, and a relaunch was refused as a repeat failure. The run found 
 blockers, now fixed; see the plan's "Live verification". On Copilot (the owner's Mac),
 `agentStop` blocked every turn, the run settled at exactly Copilot's 10.37 credits from
 its usage file, and the relaunch was refused. That run also found that Copilot runs the
-Claude-format hook as well, so the hook ran twice per turn; fixed in 61ccf36.
+Claude-format hook as well, so the hook ran twice per turn. A first fix failed live.
+The adopted fix lets the copies of one stop share Copilot's own stop id. A second live
+check found that `copilot -p` skips repository hooks in an untrusted folder, so the
+printed command now carries `--trust-folder`.
