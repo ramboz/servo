@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/ramboz/servo/compare/v0.14.0...v0.14.1) (2026-12-18)
+
+
+### Documentation
+
+* **specs:** draft five verification specs and three ADRs from jig R-002 ([#76](https://github.com/ramboz/servo/issues/76)) ([80c2831](https://github.com/ramboz/servo/commit/80c28312dc66c22d9ab5a52447f6358de438b18f))
+
 ## [0.14.0](https://github.com/ramboz/servo/compare/v0.13.0...v0.14.0) (2026-11-20)
 
 
