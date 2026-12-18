@@ -74,7 +74,8 @@ else:
 
     turn = len(history) + 1
     recent = [h.get("composite") for h in history[-(K - 1):]] + [composite]
-    flat = K > 1 and turn >= K and None not in recent and max(recent) - min(recent) < 1e-9
+    flat = K > 1 and turn >= K and (set(recent) == {None} or (  # never scored: no progress
+        None not in recent and max(recent) - min(recent) < 1e-9))
     if code != 1:
         decision = "pass" if code == 0 else "env_error"
     elif turn >= N:
