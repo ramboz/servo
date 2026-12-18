@@ -159,6 +159,39 @@ def host_log(event: dict):
     return str(log) if log.is_file() else None
 
 
+def stop_id(event: dict, tail_bytes: int = 65536):
+    """The host's own id for this stop, or None. Copilot logs one `hook.start` for each
+    agentStop and then runs every registered copy of the hook (W18: the one in
+    `.claude/settings.json` and the one in `.github/hooks/`), so the copies can tell they
+    answer the same stop. Claude Code logs no such event: None, and every run gates."""
+    log = host_log(event)
+    if not log:
+        return None
+    try:
+        with open(log, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - tail_bytes))
+            tail = fh.read().decode(errors="replace")
+    except OSError:
+        return None
+    for line in reversed(tail.splitlines()):
+        if "agentStop" not in line:
+            continue
+        try:
+            entry = json.loads(line)
+            data = entry.get("data") or {}
+        except (ValueError, AttributeError):
+            continue
+        if data.get("hookType") != "agentStop":
+            continue
+        # Only a stop still open names this one: the newest agentStop event must be its
+        # start. An ended or missing one would replay an old decision and skip the gate.
+        if entry.get("type") == "hook.start" and data.get("hookInvocationId"):
+            return str(data["hookInvocationId"])
+        return None
+    return None
+
+
 def observed_spend(log):
     """(spent so far, final?) from a host log, or (None, False). Claude: the running
     `cost-state.totalCostUSD`. Copilot: credits, final once `session.shutdown` is logged.

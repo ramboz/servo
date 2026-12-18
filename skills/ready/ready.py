@@ -299,9 +299,13 @@ def run_judge(objective: str, context: str = "") -> list:
                 [binary, "-p", "--output-format", "json", *JUDGE_ISOLATION,
                  _JUDGE_PROMPT.format(objective=objective, context=context)],
                 capture_output=True, text=True, timeout=JUDGE_TIMEOUT, cwd=scratch)
-        envelope = json.loads(proc.stdout)
+        try:
+            envelope = json.loads(proc.stdout)
+        except ValueError:
+            raise ValueError(f"exit {proc.returncode}: "
+                             + (proc.stderr or proc.stdout).strip()) from None
         if proc.returncode or envelope.get("is_error"):
-            raise ValueError("judge call failed")
+            raise ValueError(f"exit {proc.returncode}: {envelope.get('result', '')}")
         text = str(envelope.get("result", ""))
         verdict = json.loads(text[text.index("{"):text.rindex("}") + 1])
         rows = verdict["dimensions"]
@@ -309,9 +313,11 @@ def run_judge(objective: str, context: str = "") -> list:
             raise ValueError("incomplete judge reply")
     except (OSError, ValueError, KeyError, TypeError, AttributeError,
             subprocess.TimeoutExpired) as exc:
+        detail = (f"no reply in {JUDGE_TIMEOUT}s" if isinstance(exc, subprocess.TimeoutExpired)
+                  else " ".join(str(exc).split())[:240])  # the host's own words, one line
         return [_check("judge_unavailable", "concern",
-                       f"could not obtain the one-shot readiness verdict ({type(exc).__name__}); "
-                       "fail closed")]
+                       f"could not obtain the one-shot readiness verdict ({type(exc).__name__}"
+                       + (f": {detail}" if detail else "") + "); fail closed")]
     checks = [_check(f"judge_{r['dimension']}", "concern", str(r.get("note") or "deficient"))
               for r in rows if r.get("status") == "concern"]
     if verdict["verdict"] == UNSAFE:

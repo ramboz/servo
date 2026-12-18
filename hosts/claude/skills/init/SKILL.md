@@ -115,7 +115,7 @@ When the helper exits 0, these have landed in the target:
 - `<target>/.servo/refinement-todo.md` — explicit list of deferred decisions: at minimum a `Threshold` entry, plus `Weights` and `Ambiguous test runner` when applicable.
 - `<target>/.servo/gate.py`, `ledger.py` and `stop-hook.sh` — the vendored gate, run ledger and Stop hook.
 - `<target>/.github/workflows/servo-gate.yml` — the required CI check.
-- Unless `--no-register-hooks`: `.claude/settings.json` (`Stop`) and `.github/hooks/servo-stop.json` (`agentStop`).
+- Unless `--no-register-hooks`: `.claude/settings.json` (`Stop`) and `.github/hooks/servo-stop.json` (`agentStop`). Copilot runs both for each stop; the second copy repeats the first one's decision, so the gate runs once per stop.
 
 Tell the user where these landed and invite them to scan the refinement-todo before their next commit.
 

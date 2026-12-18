@@ -79,7 +79,7 @@ def test_turn_cap(env):
 
 
 def test_hook_is_small():
-    assert len(HOOK.read_text().splitlines()) <= 85
+    assert len(HOOK.read_text().splitlines()) <= 100
 
 
 def test_launched_run_records_its_end_in_the_ledger(env):
@@ -115,3 +115,78 @@ def test_without_vendored_ledger_the_hook_still_gates(env):
     """An init from before the ledger has no ledger.py: keep gating (the old contract)."""
     (env["tmp"] / "ledger.py").unlink()
     assert json.loads(fire(env, 1, 0.4))["decision"] == "block"
+
+
+def stop(env, event, **extra):
+    """One hook run with a raw event, as a host would send it."""
+    env["state"].write_text(json.dumps({"exit": 1, "composite": 0.0}))
+    proc = subprocess.run(["sh", str(HOOK)], input=json.dumps(event), text=True,
+                          capture_output=True, env={**env["env"], **extra})
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+def copilot_stop(env, session, n):
+    """What Copilot writes before running the hooks for its n-th agentStop."""
+    log = env["tmp"] / "copilot-home/session-state" / session / "events.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("a") as fh:
+        fh.write(json.dumps({"type": "hook.start", "data": {
+            "hookInvocationId": f"stop-{n}", "hookType": "agentStop",
+            "input": {"sessionId": session}}}) + "\n")
+    return {"COPILOT_HOME": str(env["tmp"] / "copilot-home")}
+
+
+def test_copilot_session_id_names_the_log(env):
+    """Copilot's native agentStop sends camelCase `sessionId`: the turn log is that
+    session's, not a `default.jsonl` that every later run would inherit."""
+    stop(env, {"sessionId": "c1"})
+    assert (env["tmp"] / ".servo/runs/c1.jsonl").exists()
+    assert not (env["tmp"] / ".servo/runs/default.jsonl").exists()
+
+
+def test_copilot_runs_the_gate_once_per_stop(env):
+    """W18 live runs: Copilot ran both registrations (`.claude/settings.json` with Claude
+    field names, `.github/hooks` with camelCase) on every agentStop, so the gate ran
+    twice a turn, the ledger got two rows and, once both shared a log, the plateau came
+    after two real turns. A second copy of one stop repeats the first's answer."""
+    book = env["tmp"] / "ledger.jsonl"
+    extra = {ledger.RUN_ID_ENV: "r1", ledger.LEDGER_ENV: str(book)}
+    answers = []
+    for n in range(1, 4):
+        home = copilot_stop(env, "c1", n)
+        first = stop(env, {"session_id": "c1"}, **home, **extra)
+        second = stop(env, {"sessionId": "c1"}, **home, **extra)
+        assert first == second
+        answers.append(first)
+    assert [bool(a) for a in answers] == [True, True, False]  # block, block, plateau
+    assert [r["decision"] for r in log_of(env, "c1")] == ["block", "block", "plateau"]
+    assert [r["decision"] for r in ledger.read(book)] == ["block", "block", "plateau"]
+
+
+def test_claude_code_gates_every_stop(env):
+    """Claude Code logs no `hook.start`: no stop id, so each run is a turn of its own."""
+    transcript = env["tmp"] / "t.jsonl"
+    transcript.write_text(json.dumps({"type": "cost-state", "totalCostUSD": 0.1}) + "\n")
+    event = {"session_id": "s1", "transcript_path": str(transcript)}
+    assert stop(env, event) and stop(env, event)
+    assert [r["turn"] for r in log_of(env, "s1")] == [1, 2]
+    assert all("stop" not in r for r in log_of(env, "s1"))
+
+
+def log_of(env, session):
+    path = env["tmp"] / ".servo/runs" / (session + ".jsonl")
+    return [json.loads(ln) for ln in path.read_text().splitlines()]
+
+
+def test_an_ended_stop_never_replays(env):
+    """Without an open stop the hook gates every run: turns advance, plateau still ends it."""
+    home = copilot_stop(env, "c1", 1)
+    log = Path(home["COPILOT_HOME"]) / "session-state/c1/events.jsonl"
+    stop(env, {"sessionId": "c1"}, **home)
+    with log.open("a") as fh:
+        fh.write(json.dumps({"type": "hook.end", "data": {
+            "hookInvocationId": "stop-1", "hookType": "agentStop"}}) + "\n")
+    answers = [stop(env, {"sessionId": "c1"}, **home) for _ in range(2)]
+    assert [r["turn"] for r in log_of(env, "c1")] == [1, 2, 3]
+    assert answers[-1] == ""  # plateau

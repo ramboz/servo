@@ -103,6 +103,27 @@ def test_judge_failure_fails_closed(target, tmp_path, reply):
     assert proc.returncode == 1 and "judge_unavailable" in proc.stderr
 
 
+def test_judge_failure_names_the_host_error(target, tmp_path):
+    """W18: an expired `claude` login came back as a bare "ValueError" and read as a
+    problem with the objective. The reason must carry the host's own error text."""
+    env = stub(tmp_path, None)
+    Path(env["SERVO_READY_CLAUDE_BIN"]).write_text(
+        "#!/bin/sh\necho '{\"is_error\": true, \"result\": \"Failed to authenticate: "
+        "this login reached its time limit\"}'\nexit 1\n")
+    proc = run("check", "--target", str(target), "--goal", "g", "--prompt", "Make tests pass.",
+               "--budget-usd", "5", env=env)
+    assert proc.returncode == 1 and "judge_unavailable" in proc.stderr
+    assert "Failed to authenticate" in proc.stderr
+
+
+def test_judge_crash_names_its_stderr(target, tmp_path):
+    env = stub(tmp_path, None)
+    Path(env["SERVO_READY_CLAUDE_BIN"]).write_text("#!/bin/sh\necho 'boom: no tty' >&2\nexit 3\n")
+    proc = run("check", "--target", str(target), "--goal", "g", "--prompt", "Make tests pass.",
+               "--budget-usd", "5", env=env)
+    assert proc.returncode == 1 and "boom: no tty" in proc.stderr
+
+
 def test_missing_cap_is_not_ready(target, tmp_path):
     assert check(target, tmp_path, extra=()).returncode == 1
 

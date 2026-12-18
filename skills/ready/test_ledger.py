@@ -190,3 +190,37 @@ def test_env_names_live_in_one_place():
                            "skills", "templates", "scripts"], capture_output=True, text=True)
     files = {Path(p).name for p in hits.stdout.split()}
     assert files <= {"ledger.py", "test_ledger.py", "SKILL.md"}, files
+
+
+def test_stop_id_is_the_latest_copilot_agent_stop(tmp_path, monkeypatch):
+    monkeypatch.setenv("COPILOT_HOME", str(tmp_path))
+    log = tmp_path / "session-state" / "abc" / "events.jsonl"
+    log.parent.mkdir(parents=True)
+    rows = [{"type": "hook.start", "data": {"hookType": "agentStop", "hookInvocationId": "a"}},
+            {"type": "hook.end", "data": {"hookType": "agentStop", "hookInvocationId": "a"}},
+            {"type": "hook.start", "data": {"hookType": "agentStop", "hookInvocationId": "b"}},
+            {"type": "hook.start", "data": {"hookType": "preToolUse", "hookInvocationId": "c"}}]
+    log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    assert ledger.stop_id({"sessionId": "abc"}) == "b"
+    assert ledger.stop_id({"session_id": "abc"}) == "b"
+
+
+def test_stop_id_is_none_without_a_host_stop_event(tmp_path):
+    transcript = tmp_path / "t.jsonl"
+    transcript.write_text(json.dumps({"type": "cost-state", "totalCostUSD": 0.1}) + "\n")
+    assert ledger.stop_id({"transcript_path": str(transcript)}) is None
+    assert ledger.stop_id({}) is None
+
+
+def test_stop_id_is_none_once_the_stop_has_ended(tmp_path, monkeypatch):
+    """Review of the W18 fix: if this stop's `hook.start` is not logged yet, the newest one
+    is the previous, ended stop. Replaying its decision would skip the gate for good
+    (the turn never advances), so only an open stop counts."""
+    monkeypatch.setenv("COPILOT_HOME", str(tmp_path))
+    log = tmp_path / "session-state" / "abc" / "events.jsonl"
+    log.parent.mkdir(parents=True)
+    rows = [{"type": "hook.start", "data": {"hookType": "agentStop", "hookInvocationId": "a"}},
+            {"type": "hook.end", "data": {"hookType": "agentStop", "hookInvocationId": "a"}},
+            {"type": "assistant.message", "data": {"content": "x"}}]
+    log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    assert ledger.stop_id({"sessionId": "abc"}) is None
