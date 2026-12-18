@@ -565,7 +565,9 @@ def cmd_launch(args) -> int:
         command = ["claude", "-p", objective, "--max-budget-usd", f"{cap:g}"]
     elif args.host == "copilot":
         usage_file = str(book.parent / "usage" / f"{run_id}.json")
-        command = ["copilot", "-p", objective, "--autopilot",
+        # A -p run in an untrusted folder skips the repository's hooks, so the gate
+        # would never run; --trust-folder trusts it for this run only (W18).
+        command = ["copilot", "-p", objective, "--trust-folder", "--autopilot",
                    "--max-autopilot-continues", str(args.max_continues),
                    "--max-ai-credits", f"{cap:g}", "--usage-output-file", usage_file]
     else:

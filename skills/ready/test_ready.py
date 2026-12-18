@@ -316,6 +316,14 @@ def test_copilot_launch_reports_usage_to_a_file_the_ledger_settles_from(target, 
     assert status["runs"][0]["settled"] == 9.0 and status["spent"]["credits"] == 9.0
 
 
+def test_copilot_launch_trusts_the_folder_for_that_run(target, tmp_path):
+    """W18 (second live check): `copilot -p` in a folder it does not trust skips the
+    repository's hooks, so the printed command ran ungated. `--trust-folder` trusts
+    the folder for that one run, and saves nothing."""
+    approved(target, tmp_path)
+    assert "--trust-folder" in launch(target, "copilot", "--credits", "40").stdout.split()
+
+
 def ceiling(target, data):
     (target / ".servo").mkdir(exist_ok=True)
     (target / ".servo/spend.json").write_text(json.dumps(data))

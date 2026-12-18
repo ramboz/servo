@@ -57,7 +57,7 @@ echo "target: $T"
 echo "launch: $CMD"
 [ "$DRY" = --dry-run ] && exit 0
 if [ "$HOST" = copilot ]; then
-  EXTRA="-s --allow-all-tools --trust-folder"
+  EXTRA="-s --allow-all-tools"  # trust: the printed command carries it
 else
   EXTRA="--model claude-sonnet-5-5 --output-format json"
 fi

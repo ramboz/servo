@@ -73,6 +73,9 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    Claude ignores the project's `permissions` in a folder it has never trusted
    (`claude -p` warns and the run cannot edit), while the Stop hook still runs. Open
    Claude interactively in the target once and accept the trust dialog first.
+   Copilot skips a repository's hooks in a folder it does not trust, so `ready
+   launch` prints `copilot -p` with `--trust-folder`, which trusts the folder for
+   that run only.
 2. **spec-oracle**: `/servo-v1:spec-oracle` against a short spec. It plans the
    evidence, then installs an overlay component. Review the checks, then approve
    the overlay (`oracle_overlay.py approve <target> <spec-dir> <spec-id>`).
