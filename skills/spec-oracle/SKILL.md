@@ -94,6 +94,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/spec-oracle/oracle_overlay.py" install <ta
 # 4. Approve — ONLY on explicit user instruction. Runs each check's negative
 #    control where one is defined (proving it can fail), records source +
 #    artifact hashes, and flips approval_status to approved.
+#    Refuses a check the engine could never run: an unknown family, or a missing
+#    `path` (file_presence, text_invariant) or `command`. Elaborate checks first.
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/spec-oracle/oracle_overlay.py" approve <target> <spec-dir> <spec-id>
 
 # 5. Run it — the overlay is now a normal component; score it with the gate or

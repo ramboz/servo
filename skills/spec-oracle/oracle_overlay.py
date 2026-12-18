@@ -330,6 +330,12 @@ def approve(target: Path, spec_dir: Path, spec_id: str) -> dict:
 
     engine = _load_engine()
     for check in plan.get("checks", []):
+        # A check the engine can never run (never elaborated, unknown family) makes every
+        # oracle run exit 2, and the gate fails open on that (W18 live run).
+        problem = engine.elaboration_error(check)
+        if problem:
+            raise ValueError(f"check {check.get('id')!r} cannot run ({problem}); "
+                             f"elaborate it in checks.json before approving")
         control = check.get("negative_control")
         if isinstance(control, dict):
             mutated = {**check, **control}

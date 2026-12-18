@@ -93,7 +93,8 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    launch` prints `copilot -p` with `--trust-folder`, which trusts the folder for
    that run only.
 2. **spec-oracle**: `/servo-v1:spec-oracle` against a short spec. It plans the
-   evidence, then installs an overlay component. Review the checks, then approve
+   evidence, then installs an overlay component. Review the checks and fill in each
+   one's `path` or `command` in `checks.json` (approve refuses one it can't run), then approve
    the overlay (`oracle_overlay.py approve <target> <spec-dir> <spec-id>`).
    Confirm with `/servo-v1:quality-gate`: it should fail, since the work is not done.
    If it passes, `ready check` refuses (`oracle_already_passes`): raise `THRESHOLD` in

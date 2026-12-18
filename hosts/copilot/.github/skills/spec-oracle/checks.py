@@ -428,6 +428,23 @@ DISPATCH = {
     "generated_artifact_command": _check_generated_artifact_command,
 }
 
+_REQUIRED_FIELD = {"file_presence": "path", "text_invariant": "path",
+                   "command": "command", "generated_artifact_command": "command"}
+
+
+def elaboration_error(check: dict):
+    """Why a check can never run (unknown family, missing required field), or None.
+    Static: nothing runs, so checks that need a live gate run are not misjudged."""
+    family = check.get("family")
+    if family == "residual_judgment":  # judged by a person; the engine reports n/a
+        return None
+    if family not in DISPATCH:
+        return f"unknown check family: {family!r}"
+    field = _REQUIRED_FIELD[family]
+    value = _as_argv(check.get(field)) if field == "command" else check.get(field)
+    return None if value else f"{family} check is missing its {field!r}"
+
+
 def run_check(check: dict, base_dir: Path) -> dict:
     """Run one check and return a fully-framed evidence record."""
     check_id = check.get("id") or check.get("check_id") or "<unknown>"
