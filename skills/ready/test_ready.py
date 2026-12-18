@@ -43,7 +43,7 @@ def install_component(t, rel, status="approved", name="a"):
     (t / rel).mkdir(parents=True)
     (t / rel / "checks.json").write_text(json.dumps({"approval_status": status, "checks": []}))
     oracle = t / "oracle.sh"
-    text = oracle.read_text() if oracle.exists() else "#!/bin/sh\nexit 0\n"
+    text = oracle.read_text() if oracle.exists() else "#!/bin/sh\nexit 1\n"
     oracle.write_text(text + SEED.format(name=name, rel=rel))
     oracle.chmod(0o755)
 
@@ -523,10 +523,22 @@ def test_oracle_env_error_is_not_ready(target, tmp_path):
     (the gate fails open on it), yet check said ready. A failing oracle (exit 1) is the
     normal starting point of a run and stays fine."""
     oracle = target / "oracle.sh"
-    oracle.write_text(oracle.read_text().replace("exit 0\n", "exit 2\n", 1))
+    oracle.write_text(oracle.read_text().replace("exit 1\n", "exit 2\n", 1))
     commit(target)
     proc = check(target, tmp_path)
     assert proc.returncode == 1 and "oracle_env_error" in proc.stderr
     oracle.write_text(oracle.read_text().replace("exit 2\n", "exit 1\n", 1))
     commit(target)
     assert check(target, tmp_path).returncode == 0
+
+
+def test_an_oracle_that_already_passes_is_not_ready(target, tmp_path):
+    """Live slice run: the untouched code scored 0.6 against the default 0.5 threshold, so
+    the gate would have accepted the first stop with none of the work done."""
+    oracle = target / "oracle.sh"
+    oracle.write_text(oracle.read_text().replace("exit 1\n", "exit 0\n", 1))
+    commit(target)
+    proc = check(target, tmp_path)
+    assert proc.returncode == 1 and "oracle_already_passes" in proc.stderr
+    assert run("approve", "--target", str(target), "--goal", "g").returncode != 0
+    assert launch(target, "claude", "--budget-usd", "5").returncode == 2

@@ -35,6 +35,8 @@ try:
 except ValueError:
     event = None
 event = event if isinstance(event, dict) else {}
+if event.get("parentAgentId") or event.get("parent_agent_id"):
+    sys.exit(0)  # Copilot also fires agentStop for a subagent: not the run's own stop
 sid = event.get("sessionId") or event.get("session_id")  # Copilot native / Claude
 session = re.sub(r"[^A-Za-z0-9_.-]", "_", str(sid or "default"))
 log = target / ".servo/runs" / (session + ".jsonl")

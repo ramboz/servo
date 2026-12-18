@@ -6,6 +6,32 @@ Each entry: heading, Deferred reason, Resolution trigger.
 
 ---
 
+## v1: spec-oracle plans no checks for ordinary behaviour criteria
+
+**Deferred:** `oracle_plan.py` sorts criteria into check families by keyword
+(`_classify_family`: "exits 0", "exists", "contains" and similar). In the first live run
+of a solvable jig slice (2026-12-18, v1 beta.2, Copilot) all five criteria came out as
+`residual_judgment` and `checks` was empty, even for testable ones such as
+"`slugify("Internationalization", max_length=5)` returns `inter`". The run passed only
+because the five command checks were written by hand before it. An unattended factory
+has nobody to write them, so a slice like this cannot get an oracle on its own.
+
+**Needs an owner decision:** who writes the checks. Options: (a) recognise call/result
+criteria ("`f(x)` returns `y`", "raises `E`") and generate command checks; (b) have a
+model draft them, kept honest by the negative-control and approval steps; (c) have jig's
+`spec` step write runnable criteria and servo only compile them. Whoever drafts them,
+approval stays a human step today; decide whether that still holds in a factory.
+
+**Related:** `ready check` refuses an oracle that already passes, but the default
+`THRESHOLD` of 0.5 still lets a run stop with some criteria unmet (start at 0.4, stop at
+0.6). Decide with the above whether criteria checks should all be required.
+
+**Resolution trigger:** before servo runs jig slices without a person preparing them.
+
+**Surfaced by:** the live slice run after v1 beta.2 (27.32 Copilot credits).
+
+---
+
 ## Native generic constraint actual-value extraction is unsupported
 
 **Deferred:** ADR-0042's native file-v1 supports real constraint-free scored

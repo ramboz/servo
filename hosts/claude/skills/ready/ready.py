@@ -440,6 +440,11 @@ def cmd_check(args) -> int:
         checks.append(_check("oracle_env_error", "concern",
                              "oracle.sh exited 2 (environment error, e.g. a component that "
                              "is approved but not elaborated); the gate would fail open"))
+    elif oracle_exit == 0:
+        checks.append(_check("oracle_already_passes", "concern",
+                             "oracle.sh already passes, so the gate would accept the first stop "
+                             "with nothing done; add a check that fails until the goal is met, "
+                             "or raise THRESHOLD in oracle.sh"))
     verdict, reasons = compose(checks)
     artifact = {
         "schema_version": SCHEMA_VERSION, "goal_id": args.goal, "objective": objective,
