@@ -582,6 +582,28 @@ class ApproveTests(unittest.TestCase):
             ov.approve(self.target, self.spec_dir, "099-demo")
         self.assertNotEqual(self._plan().get("approval_status"), "approved")
 
+    def test_approve_refuses_a_check_that_cannot_run(self):
+        """W18 live finding: the planner leaves checks `planned`, and approve froze one with
+        no `path`. The engine then exits 2 on every oracle run and the gate fails open.
+        Approve now runs each check once and refuses any environment error."""
+        for check in (
+            {"id": "AC-1", "family": "file_presence", "status": "planned"},  # never elaborated
+            {"id": "AC-1", "family": "no_such_family", "path": "present.txt"},
+        ):
+            _write_plan(self.spec_dir, "099-demo", [check])
+            with self.assertRaises(ValueError) as caught:
+                ov.approve(self.target, self.spec_dir, "099-demo")
+            self.assertIn("AC-1", str(caught.exception))
+            self.assertIn("elaborate", str(caught.exception))
+            self.assertNotEqual(self._plan().get("approval_status"), "approved")
+
+    def test_approve_accepts_a_check_that_fails_today(self):
+        """The work is not done yet at approval: a failing check is the normal start."""
+        _write_plan(self.spec_dir, "099-demo", [
+            {"id": "AC-1", "family": "file_presence", "path": "not-built-yet.txt"}])
+        ov.approve(self.target, self.spec_dir, "099-demo")
+        self.assertEqual(self._plan()["approval_status"], "approved")
+
     def test_approve_refuses_changed_source(self):
         spec = self.target / "spec.md"
         spec.write_text("# spec\n")
@@ -653,9 +675,11 @@ class GateIntegrationTests(unittest.TestCase):
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
 
     def test_env_error_path(self):
-        # A check that cannot be evaluated → score fn returns 2 → oracle rc=2.
+        # A check that cannot be evaluated at run time → score fn returns 2 → oracle rc=2.
+        # (A check missing its command is now refused at approval instead.)
         _write_plan(self.spec_dir, "099-demo",
-                    [{"id": "AC-1", "family": "command"}])  # missing command
+                    [{"id": "AC-1", "family": "command",
+                      "command": ["/nonexistent/servo-test-binary"]}])
         ov.install(self.target, self.spec_dir, "099-demo")
         ov.approve(self.target, self.spec_dir, "099-demo")  # freeze gate must pass to score
         res = self._gate()

@@ -291,11 +291,16 @@ def test_real_spec_oracle_approval_is_counted(tmp_path):
                                   "1. The file `README.md` exists.\n")
     skills = READY_PY.parent.parent
     so = skills / "spec-oracle"
-    for argv in ([skills / "init/init.py", t, "--no-register-hooks"],
-                 [so / "oracle_plan.py", t, spec / "spec.md"],
-                 [so / "oracle_overlay.py", "install", t, spec, "001-x"],
-                 [so / "oracle_overlay.py", "approve", t, spec, "001-x"]):
+    def step(*argv):
         subprocess.run([sys.executable, *map(str, argv)], check=True, capture_output=True)
+    step(skills / "init/init.py", t, "--no-register-hooks")
+    step(so / "oracle_plan.py", t, spec / "spec.md")
+    plan_file = spec / "oracle/001-x/checks.json"  # the human step: elaborate each check
+    plan = json.loads(plan_file.read_text())
+    plan["checks"][0]["path"] = "README.md"
+    plan_file.write_text(json.dumps(plan))
+    step(so / "oracle_overlay.py", "install", t, spec, "001-x")
+    step(so / "oracle_overlay.py", "approve", t, spec, "001-x")
     sys.path.insert(0, str(READY_PY.parent))
     import ready
     assert ready.approved_components(t) == ["docs/specs/001-x/oracle/001-x/checks.json"]

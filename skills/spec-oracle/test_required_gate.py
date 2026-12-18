@@ -148,6 +148,12 @@ weighted_sum="0" """.rstrip())
             with self.subTest(family=family):
                 self.plan["checks"][0].update(family=family, path="subject")
                 self.write_plan()
+                if family == "not-a-family":  # now refused one step earlier, at approval
+                    self.assertEqual(self.overlay("generate").returncode, 0)
+                    refused = self.overlay("approve")
+                    self.assertEqual(refused.returncode, 2)
+                    self.assertIn("unknown check family", refused.stderr)
+                    continue
                 self.install_required()
                 result, payload = self.gate()
                 self.assertEqual(result.returncode, 2)
