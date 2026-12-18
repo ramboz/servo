@@ -798,3 +798,8 @@ Claude-format hook as well, so the hook ran twice per turn. A first fix failed l
 The adopted fix lets the copies of one stop share Copilot's own stop id. A second live
 check found that `copilot -p` skips repository hooks in an untrusted folder, so the
 printed command now carries `--trust-folder`.
+
+**Final live checks (W21, 2026-12-18).** One run per host was made on the merged code.
+On Claude and on Copilot alike, the gate ran once per stop (block, block, plateau). The
+ledger settled at exactly the host's own figure ($0.1747; 10.50885 credits), and the
+relaunch was refused as a repeat failure. Nothing failed.
