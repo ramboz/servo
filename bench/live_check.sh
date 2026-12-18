@@ -6,7 +6,8 @@
 # approve, `ready launch`, and the printed command. It then waits for the run to
 # settle and prints `spend status`. Expect: hook block, block, plateau; the run
 # settled at the host's own total; a second launch refused `repeat_failure`.
-# --dry-run stops after printing the launch command (no agent run).
+# --dry-run stops after printing the launch command (no agent run). Each invocation,
+# dry or not, makes its own judge call: a dry run then a real run is two calls.
 # Spend: Claude cap $0.50 (ceiling $1); Copilot cap 40 credits (ceiling 100).
 set -eu
 HOST="${1:?usage: live_check.sh claude|copilot [--dry-run]}"

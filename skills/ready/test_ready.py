@@ -501,3 +501,16 @@ def test_oracle_env_error_is_not_ready(target, tmp_path):
     oracle.write_text(oracle.read_text().replace("exit 2\n", "exit 1\n", 1))
     commit(target)
     assert check(target, tmp_path).returncode == 0
+
+
+def test_judge_failure_says_why(target, tmp_path):
+    """Live W18 finding: an expired `claude` login read as a bare `ValueError`."""
+    bin_ = tmp_path / "claude-expired"
+    bin_.write_text("#!/bin/sh\necho '{\"is_error\": true, \"result\": \"Invalid API key. "
+                    "Please run /login\"}'\nexit 1\n")
+    bin_.chmod(0o755)
+    proc = run("check", "--target", str(target), "--goal", "g", "--prompt", "Make tests pass.",
+               "--mutation-perimeter", str(target / "perimeter.json"), "--budget-usd", "5",
+               env={"SERVO_READY_CLAUDE_BIN": str(bin_)})
+    assert proc.returncode == 1 and "judge_unavailable" in proc.stderr
+    assert "Invalid API key. Please run /login" in proc.stderr

@@ -300,8 +300,8 @@ def run_judge(objective: str, context: str = "") -> list:
                  _JUDGE_PROMPT.format(objective=objective, context=context)],
                 capture_output=True, text=True, timeout=JUDGE_TIMEOUT, cwd=scratch)
         envelope = json.loads(proc.stdout)
-        if proc.returncode or envelope.get("is_error"):
-            raise ValueError("judge call failed")
+        if proc.returncode or envelope.get("is_error"):  # e.g. an expired login: say so
+            raise ValueError(str(envelope.get("result") or "judge call failed")[:200])
         text = str(envelope.get("result", ""))
         verdict = json.loads(text[text.index("{"):text.rindex("}") + 1])
         rows = verdict["dimensions"]
@@ -310,8 +310,8 @@ def run_judge(objective: str, context: str = "") -> list:
     except (OSError, ValueError, KeyError, TypeError, AttributeError,
             subprocess.TimeoutExpired) as exc:
         return [_check("judge_unavailable", "concern",
-                       f"could not obtain the one-shot readiness verdict ({type(exc).__name__}); "
-                       "fail closed")]
+                       f"could not obtain the one-shot readiness verdict ({type(exc).__name__}: "
+                       f"{exc}); fail closed")]
     checks = [_check(f"judge_{r['dimension']}", "concern", str(r.get("note") or "deficient"))
               for r in rows if r.get("status") == "concern"]
     if verdict["verdict"] == UNSAFE:

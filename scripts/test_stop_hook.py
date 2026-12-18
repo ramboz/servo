@@ -115,3 +115,26 @@ def test_without_vendored_ledger_the_hook_still_gates(env):
     """An init from before the ledger has no ledger.py: keep gating (the old contract)."""
     (env["tmp"] / "ledger.py").unlink()
     assert json.loads(fire(env, 1, 0.4))["decision"] == "block"
+
+
+def test_claude_registration_stands_down_without_a_transcript(env):
+    """Copilot runs the `.claude/settings.json` Stop entry too, with no transcript_path
+    (live W18 run: the gate ran twice per turn). Only the copy registered for the host
+    that is running acts; Claude Code always sends transcript_path."""
+    env["state"].write_text(json.dumps({"exit": 1, "composite": 0.4}))
+    def run_as(host, event):
+        return subprocess.run(["sh", str(HOOK), host], input=json.dumps(event), text=True,
+                              capture_output=True, env=env["env"], check=True).stdout
+    assert run_as("claude", {"session_id": "s1"}) == ""
+    assert not (env["tmp"] / ".servo").exists()
+    out = run_as("claude", {"session_id": "s1", "transcript_path": str(env["tmp"] / "t")})
+    assert json.loads(out)["decision"] == "block"
+
+
+def test_copilot_session_id_names_the_log(env):
+    """Copilot's agentStop sends camelCase `sessionId`: never the shared default.jsonl."""
+    env["state"].write_text(json.dumps({"exit": 1, "composite": 0.4}))
+    subprocess.run(["sh", str(HOOK), "copilot"], input='{"sessionId": "cp1"}', text=True,
+                   capture_output=True, env=env["env"], check=True)
+    assert (env["tmp"] / ".servo/runs/cp1.jsonl").is_file()
+    assert not (env["tmp"] / ".servo/runs/default.jsonl").exists()
