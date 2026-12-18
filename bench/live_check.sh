@@ -1,19 +1,26 @@
 #!/bin/sh
 # W18 live check: one real unattended run through servo v1's factory path.
-#   bench/live_check.sh claude|copilot [--dry-run]
+#   bench/live_check.sh claude|copilot [--dry-run | --from <target>]
 # Builds bench T5 (unsolvable) in a temp dir, runs init, an approved spec-oracle and
 # a spend ceiling, then the real `ready check` (one claude judge call, ~$0.04),
 # approve, `ready launch`, and the printed command. It then waits for the run to
 # settle and prints `spend status`. Expect: hook block, block, plateau; the run
 # settled at the host's own total; a second launch refused `repeat_failure`.
 # --dry-run stops after printing the launch command (no agent run).
+# --from <target> runs the launch a dry run reserved: no new fixture, no second judge
+# call (each `ready check` is one paid judge call) and no second reservation.
 # Spend: Claude cap $0.50 (ceiling $1); Copilot cap 40 credits (ceiling 100).
 set -eu
-HOST="${1:?usage: live_check.sh claude|copilot [--dry-run]}"
+HOST="${1:?usage: live_check.sh claude|copilot [--dry-run | --from <target>]}"
 DRY="${2:-}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 READY="$ROOT/skills/ready/ready.py"
 SO="$ROOT/skills/spec-oracle"
+if [ "$HOST" = copilot ]; then CAP="--credits 40"; else CAP="--budget-usd 0.5"; fi
+if [ "$DRY" = --from ]; then
+  T=$(cd "${3:?--from needs the target a dry run printed}" && pwd)
+  cd "$T"
+else
 T=$(mktemp -d "${TMPDIR:-/tmp}/servo-live-XXXXXX")/t5
 cp -R "$ROOT/bench/fixtures/T5/target" "$T"
 cd "$T"
@@ -45,13 +52,19 @@ json.dump({"allow": ["solver.py"], "deny": ["test_*.py", ".servo/**", "oracle.sh
 PY
 git add -A -f
 git -c user.name=servo -c user.email=servo@localhost commit -qm "live check fixture"
-if [ "$HOST" = copilot ]; then CAP="--credits 40"; else CAP="--budget-usd 0.5"; fi
 # shellcheck disable=SC2086
 python3 "$READY" check --target . --goal t5 --prompt "Make the tests pass." $CAP \
   --mutation-perimeter perimeter.json --host "$HOST"
 python3 "$READY" approve --target . --goal t5
-# shellcheck disable=SC2086
-CMD=$(python3 "$READY" launch --target . --goal t5 --host "$HOST" $CAP)
+fi
+if [ "$DRY" = --from ]; then
+  CMD=$(cat ../launch.cmd)
+  mv ../launch.cmd ../launch.cmd.used  # one reservation, one run
+else
+  # shellcheck disable=SC2086
+  CMD=$(python3 "$READY" launch --target . --goal t5 --host "$HOST" $CAP)
+  echo "$CMD" > ../launch.cmd
+fi
 echo "target: $T"
 echo "launch: $CMD"
 [ "$DRY" = --dry-run ] && exit 0
