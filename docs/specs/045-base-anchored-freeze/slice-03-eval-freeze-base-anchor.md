@@ -1,6 +1,6 @@
 ---
 status: DRAFT
-dependencies: [045-01, 045-02, adr-0051, adr-0005, adr-0024]
+dependencies: [045-01, 045-02, adr-0054, adr-0005, adr-0024]
 last_verified: 2026-11-21
 arch_review: true
 ---
@@ -92,7 +92,7 @@ content-fidelity presets author and freeze their config only under `.servo/`
 - [ ] Reconciliation review passed.
 - [ ] `docs/refinement-todo.md` updated if any decisions were
       deferred during implementation (expected: an entry for giving preset
-      definitions a tracked home, per ADR-0051 Open questions).
+      definitions a tracked home, per ADR-0054 Open questions).
 
 ### Close-out (post-DONE)
 

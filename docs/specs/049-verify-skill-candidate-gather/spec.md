@@ -59,7 +59,7 @@ that posture: the declared source is pinned in the eval definition, the
 contract's content is environmental and its sha256 is recorded in every ledger
 row (as `capture_command` is, ADR-0032 §6). Stopping a change from rewriting the
 check that judges it is servo [spec 045](../045-base-anchored-freeze/spec.md) /
-[ADR-0051](../../decisions/adr-0051-base-anchored-freeze.md)'s territory. 045
+[ADR-0054](../../decisions/adr-0054-base-anchored-freeze.md)'s territory. 045
 anchors `checks.json`, `oracle.sh` and eval-authoring definitions to the base
 ref — which covers the pinned `source` this spec adds — but not the verify
 contract itself; whether it should join that list is a question for 045, not

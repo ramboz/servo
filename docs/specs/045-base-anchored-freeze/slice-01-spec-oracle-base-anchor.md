@@ -1,6 +1,6 @@
 ---
 status: DRAFT
-dependencies: [adr-0051, adr-0022, adr-0023]
+dependencies: [adr-0054, adr-0022, adr-0023]
 last_verified: 2026-11-21
 arch_review: true
 ---
@@ -24,7 +24,7 @@ rewrites its recorded hash in the same file is then refused. Where no base copy
 exists, the freeze runs against the working tree as it does today and says so.
 
 **DoR:**
-- ⬜ [ADR-0051](../../decisions/adr-0051-base-anchored-freeze.md) Accepted.
+- ⬜ [ADR-0054](../../decisions/adr-0054-base-anchored-freeze.md) Accepted.
 - ⬜ Home for the anchor resolver agreed at arch review. It must be reachable
   from `checks.py` (referenced or vendored), `gate.py`'s portable closure
   (045-02) and the eval harness (045-03) through the existing dynamic-load

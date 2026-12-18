@@ -5,7 +5,7 @@ last_verified: 2026-11-21
 frame_review: true
 ---
 
-# ADR-0051: Freeze verification anchors to the base ref
+# ADR-0054: Freeze verification anchors to the base ref
 
 ## Status
 

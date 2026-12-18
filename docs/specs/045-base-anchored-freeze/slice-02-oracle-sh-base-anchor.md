@@ -1,6 +1,6 @@
 ---
 status: DRAFT
-dependencies: [045-01, adr-0051, adr-0002, adr-0004]
+dependencies: [045-01, adr-0054, adr-0002, adr-0004]
 last_verified: 2026-11-21
 arch_review: true
 ---
@@ -34,7 +34,7 @@ mode's pins as they are.
 **DoR:**
 - ⬜ 045-01 DONE (the anchor resolver exists and is loadable from `gate.py`'s
   portable closure).
-- ⬜ [ADR-0051](../../decisions/adr-0051-base-anchored-freeze.md) Accepted
+- ⬜ [ADR-0054](../../decisions/adr-0054-base-anchored-freeze.md) Accepted
   (constraint 5: anchoring applies to unattended scoring only).
 
 **Acceptance Criteria:**

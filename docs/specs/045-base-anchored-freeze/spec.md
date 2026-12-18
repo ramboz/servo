@@ -8,7 +8,7 @@ use_cases: []
 
 # Spec 045: Base-anchored freeze
 
-> Implements [ADR-0051](../../decisions/adr-0051-base-anchored-freeze.md)
+> Implements [ADR-0054](../../decisions/adr-0054-base-anchored-freeze.md)
 > (Proposed). Investigation record:
 > [R-002](https://github.com/ramboz/jig/blob/main/docs/research/R-002-claude-code-verification-assessment.md).
 > **Status: recorded, not yet built** — reserved alongside the ADR so the
@@ -24,7 +24,7 @@ use_cases: []
 freeze today reads the values it checks against from the same working tree the
 runner edits, so a run that relaxes a check and rewrites its recorded hash, or
 deletes `--enforce-freeze` from the spliced block in `oracle.sh`, is scored as
-if nothing happened (ADR-0051 Context, facts 1–2).
+if nothing happened (ADR-0054 Context, facts 1–2).
 
 This spec moves the **expected values** to the base commit for every tracked
 gating artifact, in three slices:
@@ -111,7 +111,7 @@ the branch has modified is refused.
 SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
 
 - **Spike:** none needed. The git mechanics were probed (Assumptions) and the
-  decision is ADR-0051's.
+  decision is ADR-0054's.
 - **Interfaces** (the split axis): one slice per place a freeze is verified —
   `checks.py --enforce-freeze` (045-01), the gate and its unattended callers
   (045-02), the shared eval harness `validate_freeze` (045-03).
