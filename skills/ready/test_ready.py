@@ -37,13 +37,17 @@ SEED = ('# SEED:start spec_oracle_{name}\nscore_spec_oracle_{name}() {{\n'
         '# SEED:end spec_oracle_{name}\n')
 
 
+# What a real oracle.sh prints and returns while the work is not done yet.
+FAILING = 'echo "oracle: composite=0.0000 threshold=0.5"; exit 1\n'
+
+
 def install_component(t, rel, status="approved", name="a"):
     """What spec-oracle install + approve leave behind: a SEED block in oracle.sh naming
     the component's checks.json, which carries the approval."""
     (t / rel).mkdir(parents=True)
     (t / rel / "checks.json").write_text(json.dumps({"approval_status": status, "checks": []}))
     oracle = t / "oracle.sh"
-    text = oracle.read_text() if oracle.exists() else "#!/bin/sh\nexit 1\n"
+    text = oracle.read_text() if oracle.exists() else "#!/bin/sh\n" + FAILING
     oracle.write_text(text + SEED.format(name=name, rel=rel))
     oracle.chmod(0o755)
 
@@ -524,11 +528,11 @@ def test_oracle_env_error_is_not_ready(target, tmp_path, code):
     (the gate fails open on it), yet check said ready. A failing oracle (exit 1) is the
     normal starting point of a run and stays fine."""
     oracle = target / "oracle.sh"
-    oracle.write_text(oracle.read_text().replace("exit 1\n", f"exit {code}\n", 1))
+    oracle.write_text(oracle.read_text().replace(FAILING, f"exit {code}\n", 1))
     commit(target)
     proc = check(target, tmp_path)
     assert proc.returncode == 1 and "oracle_env_error" in proc.stderr
-    oracle.write_text(oracle.read_text().replace(f"exit {code}\n", "exit 1\n", 1))
+    oracle.write_text(oracle.read_text().replace(f"exit {code}\n", FAILING, 1))
     commit(target)
     assert check(target, tmp_path).returncode == 0
 
@@ -537,9 +541,43 @@ def test_an_oracle_that_already_passes_is_not_ready(target, tmp_path):
     """Live slice run: the untouched code scored 0.6 against the default 0.5 threshold, so
     the gate would have accepted the first stop with none of the work done."""
     oracle = target / "oracle.sh"
-    oracle.write_text(oracle.read_text().replace("exit 1\n", "exit 0\n", 1))
+    oracle.write_text(oracle.read_text().replace(FAILING, "exit 0\n", 1))
     commit(target)
     proc = check(target, tmp_path)
     assert proc.returncode == 1 and "oracle_already_passes" in proc.stderr
     assert run("approve", "--target", str(target), "--goal", "g").returncode != 0
     assert launch(target, "claude", "--budget-usd", "5").returncode == 2
+
+
+@pytest.mark.parametrize("body", [
+    "exit 1\n",
+    "echo 'oracle: composite=0.0000 threshold=100%'; exit 1\n",
+    "echo 'oracle: composite= threshold=0.5'; exit 1\n",
+    "echo 'oracle: composite=nan threshold=0.5'; exit 1\n",
+    "echo 'oracle: composite=0.0000 threshold=0.5' >&2; exit 1\n"])
+def test_an_oracle_that_fails_without_a_score_is_not_ready(target, tmp_path, body):
+    """A crashed oracle.sh (an unset variable under `set -u`, THRESHOLD=100%) also exits 1.
+    Check read that as work left to do, and the run could then never pass."""
+    oracle = target / "oracle.sh"
+    oracle.write_text(oracle.read_text().replace(FAILING, body, 1))
+    commit(target)
+    proc = check(target, tmp_path)
+    assert proc.returncode == 1 and "oracle_unscored" in proc.stderr
+    assert run("approve", "--target", str(target), "--goal", "g").returncode != 0
+
+
+@pytest.mark.parametrize("body,judged", [
+    (FAILING, True), ("exit 0\n", False), ("exit 1\n", False), ("exit 3\n", False)])
+def test_the_paid_judge_runs_only_for_a_usable_oracle(target, tmp_path, body, judged):
+    """The oracle run is free and the judge is paid: a refused oracle settles the verdict."""
+    oracle = target / "oracle.sh"
+    oracle.write_text(oracle.read_text().replace(FAILING, body, 1) + "# edited\n")
+    commit(target)
+    env, calls = stub(tmp_path, GOOD), tmp_path / "calls"
+    judge = Path(env["SERVO_READY_CLAUDE_BIN"])
+    judge.write_text(judge.read_text().replace("#!/bin/sh\n", f"#!/bin/sh\necho x >> '{calls}'\n"))
+    proc = run("check", "--target", str(target), "--goal", "g", "--prompt", "Make tests pass.",
+               "--budget-usd", "5", env=env)
+    assert calls.exists() is judged, proc.stderr
+    codes = [c["code"] for c in json.loads((target / ".servo/ready/g.json").read_text())["checks"]]
+    assert ("judge_skipped" in codes) is not judged

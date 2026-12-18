@@ -66,6 +66,18 @@ def test_plateau_after_k_flat_turns(env):
     assert [r["decision"] for r in log(env)] == ["block", "block", "plateau"]
 
 
+def test_a_gate_that_never_scores_is_a_plateau(env):
+    """An oracle.sh that breaks (exit 1, no score) cannot progress: stop at K turns, not N."""
+    assert fire(env, 1, None) != "" and fire(env, 1, None) != ""
+    assert fire(env, 1, None) == ""
+    assert [r["decision"] for r in log(env)] == ["block", "block", "plateau"]
+
+
+def test_one_missing_score_is_not_a_plateau(env):
+    for score in (0.5, None, 0.5, None):
+        assert fire(env, 1, score) != ""
+
+
 def test_progress_resets_plateau(env):
     for score in (0.2, 0.2, 0.3, 0.3):
         assert fire(env, 1, score) != ""

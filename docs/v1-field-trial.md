@@ -97,8 +97,9 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    the overlay (`oracle_overlay.py approve <target> <spec-dir> <spec-id>`).
    Confirm with `/servo-v1:quality-gate`: it should fail, since the work is not done.
    If it passes, `ready check` refuses (`oracle_already_passes`): raise `THRESHOLD` in
-   `oracle.sh` (default 0.5; 1.0 means every check must pass) or add a failing check.
-   Raise it before installing required checks: they pin that line of `oracle.sh`.
+   `oracle.sh` (default 0.5; 1.0 means every check must pass; a plain number, not `100%`)
+   or add a failing check. Raise it before installing required checks: they pin that line
+   of `oracle.sh`.
 3. **ready check**:
    Write a perimeter file first (any valid JSON; `check` only parses it, so keep
    it as a note of what the run may touch), e.g. `T/.servo/perimeter.json`:

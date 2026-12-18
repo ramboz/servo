@@ -40,8 +40,9 @@ only; it never imports jig.
 Deterministic checks: executable `oracle.sh`, at least one approved
 component (a spec-oracle that `oracle.sh` runs, whose `checks.json` was approved with
 `oracle_overlay.py approve`; its hash is pinned), a finite cap, a clean git tree (tracked files), a valid mutation
-perimeter, and an `oracle.sh` that runs and does not pass yet (`oracle_already_passes`:
-the gate would accept the first stop with nothing done). Judged check: one fresh `claude -p` call (no tools, run from a temp
+perimeter, and an `oracle.sh` that runs, prints a score (else `oracle_unscored`: it broke)
+and does not pass yet (`oracle_already_passes`: the gate would accept the first stop with
+nothing done). An oracle refused here skips the paid judge. Judged check: one fresh `claude -p` call (no tools, run from a temp
 dir outside the target) scores precision, scope, stop conditions, safety surface and
 contradiction. The judge is given the deterministic context (approved components as
 the stop condition, cap, perimeter, `--host`) and judges the objective given it, so a

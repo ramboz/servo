@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -142,16 +143,49 @@ def oracle_script(target: Path) -> Path:
     return target / "oracle.sh"
 
 
+# The line gate.py reads (`_ORACLE_SUMMARY_RE`); ready.py stays standalone, so a copy.
+_SCORE_RE = re.compile(r"oracle:\s+composite=(\S+)\s+threshold=(\S+)")
+
+
+def has_score(stdout: str) -> bool:
+    match = _SCORE_RE.search(stdout)
+    try:
+        return bool(match) and all(math.isfinite(float(v)) for v in match.groups())
+    except ValueError:
+        return False
+
+
 def measure_oracle(target: Path):
-    """(wall-clock seconds, exit code) of one real oracle run; (None, None) if it cannot
-    be measured."""
+    """(wall-clock seconds, exit code, printed a score?) of one real oracle run;
+    (None, None, False) if it cannot be measured."""
     start = time.monotonic()
     try:
         done = subprocess.run([str(oracle_script(target))], cwd=str(target),
                               capture_output=True, timeout=ORACLE_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
-        return None, None
-    return round(time.monotonic() - start, 3), done.returncode
+        return None, None, False
+    return (round(time.monotonic() - start, 3), done.returncode,
+            has_score(done.stdout.decode(errors="replace")))
+
+
+def oracle_concern(code, scored: bool):
+    """Why a run could not work against this oracle, or None. Exit 1 with a score is the
+    normal start of a run: the oracle works and the goal is not met yet."""
+    if code not in (0, 1, None):  # the gate reads any other code as an env error
+        return _check("oracle_env_error", "concern",
+                      f"oracle.sh exited {code} (environment error, e.g. a component "
+                      "that is approved but not elaborated); the gate would fail open")
+    if code == 0:
+        return _check("oracle_already_passes", "concern",
+                      "oracle.sh already passes, so the gate would accept the first stop "
+                      "with nothing done; add a check that fails until the goal is met, "
+                      "or raise THRESHOLD in oracle.sh (before installing required checks)")
+    if code == 1 and not scored:
+        return _check("oracle_unscored", "concern",
+                      "oracle.sh exited 1 without a readable `oracle: composite=X threshold=Y` "
+                      "line, so it broke rather than scored the work; run it by hand and check "
+                      "that THRESHOLD is a plain number such as 1.0")
+    return None
 
 
 CEILING = ".servo/spend.json"
@@ -432,19 +466,15 @@ def cmd_check(args) -> int:
     repeat = repeat_failure_check(target, args.goal, objective, pins)
     if repeat:
         checks.append(_check("repeat_failure", "concern", repeat))
-    checks += run_judge(objective, judge_context(
-        target, budget_usd=args.budget_usd, credits=args.credits,
-        perimeter=args.mutation_perimeter, host=args.host))
-    seconds, oracle_exit = measure_oracle(target)
-    if oracle_exit not in (0, 1, None):  # the gate reads any other code as an env error
-        checks.append(_check("oracle_env_error", "concern",
-                             f"oracle.sh exited {oracle_exit} (environment error, e.g. a component "
-                             "that is approved but not elaborated); the gate would fail open"))
-    elif oracle_exit == 0:
-        checks.append(_check("oracle_already_passes", "concern",
-                             "oracle.sh already passes, so the gate would accept the first stop "
-                             "with nothing done; add a check that fails until the goal is met, "
-                             "or raise THRESHOLD in oracle.sh (before installing required checks)"))
+    seconds, oracle_exit, scored = measure_oracle(target)
+    broken = oracle_concern(oracle_exit, scored)
+    if broken:  # settles the verdict: do not pay for the judge too
+        checks += [broken, _check("judge_skipped", "skipped",
+                                  "not judged: fix oracle.sh and check again")]
+    else:
+        checks += run_judge(objective, judge_context(
+            target, budget_usd=args.budget_usd, credits=args.credits,
+            perimeter=args.mutation_perimeter, host=args.host))
     verdict, reasons = compose(checks)
     artifact = {
         "schema_version": SCHEMA_VERSION, "goal_id": args.goal, "objective": objective,
