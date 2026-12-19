@@ -1,10 +1,12 @@
 ---
-status: DEFERRED
+status: draft
 dependencies: [013-01, 003, adr-0011]
 last_verified:
 ---
 
 ## Slice 013-02 - agent-loop adapter hints
+
+> jig v2 status: DEFERRED. jig v3 has no such status, so this is `draft`.
 
 **Goal:** Add an advisory phase-hint surface to servo's agent loop so callers
 can ask for a plan/run/evaluate rhythm without changing `gate.py` authority or

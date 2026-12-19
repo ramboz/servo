@@ -1,0 +1,17 @@
+# Files a PR could edit to weaken its own gate; changes need the owner's review.
+# Turn on "Require review from Code Owners" and a required `jig-check` status check
+# in the branch settings (see AGENTS.md).
+/.github/workflows/      @ramboz
+/.github/CODEOWNERS      @ramboz
+# pins which jig plugin version agents get
+/.claude/settings.json   @ramboz
+/docs/conventions.md     @ramboz
+/.jig/secret-allow       @ramboz
+# release and install surfaces
+/.github/release-please-config.json      @ramboz
+/.github/.release-please-manifest.json   @ramboz
+/.github/plugin/         @ramboz
+/.claude-plugin/         @ramboz
+/.codex-plugin/          @ramboz
+/.agents/                @ramboz
+/scripts/                @ramboz

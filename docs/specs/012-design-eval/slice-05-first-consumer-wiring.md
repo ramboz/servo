@@ -1,10 +1,12 @@
 ---
-status: DEFERRED
+status: draft
 dependencies: [adr-0009]
 last_verified: 2026-08-18
 ---
 
 ## Slice 012-05 — first-consumer-wiring
+
+> jig v2 status: DEFERRED. jig v3 has no such status, so this is `draft`.
 
 **Goal:** Wire the first real consumer end-to-end — author a project
 `config.json` with per-screen setups, capture references, freeze, install, and
@@ -26,3 +28,7 @@ unfinished mechanism work, and closing it would claim a live proof that has
 never been performed.
 
 _Not started; parked until the resolution trigger fires._
+
+### Acceptance Criteria
+
+1. To be written when this slice is taken up again.

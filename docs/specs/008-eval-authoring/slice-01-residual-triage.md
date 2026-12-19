@@ -15,21 +15,21 @@ call into an eval. The self-contained core of the single servo-owned guided skil
 
 ### Acceptance criteria
 
-- **AC1** `eval_authoring.py triage <plan>` reads a spec-006 plan's
+1. **AC1** `eval_authoring.py triage <plan>` reads a spec-006 plan's
   `residual_judgment` entries (and accepts a curated AC set from 008-05 in the same
   shape) and produces, per AC, a proposed classification `eval-able | human-residual`
   plus a one-line rationale.
-- **AC2** The classification is a *proposal a human confirms*. The tool never
+2. **AC2** The classification is a *proposal a human confirms*. The tool never
   auto-promotes an AC it reads as taste/policy/ADR-shaped into `eval-able`; when
   uncertain it defaults to `human-residual` (fail-closed, mirroring ADR-0015).
-- **AC3** `human-residual` ACs stay waived exactly as spec-006 already handles them
+3. **AC3** `human-residual` ACs stay waived exactly as spec-006 already handles them
   (no change to the waiver path); `eval-able` ACs are queued as input to 008-02.
-- **AC4** The triage decision + rationale are written to a project-owned,
+4. **AC4** The triage decision + rationale are written to a project-owned,
   inspectable artifact (co-located with the spec per ADR-0023), not plugin state.
-- **AC5** The tool's scaffolding output is structurally deterministic (stable
+5. **AC5** The tool's scaffolding output is structurally deterministic (stable
   ordering/format) even though the human's classification is judgment — so a
   re-run over the same plan diffs cleanly.
-- **AC6** Tests cover: a mixed plan (some eval-able, some taste) triaged correctly;
+6. **AC6** Tests cover: a mixed plan (some eval-able, some taste) triaged correctly;
   an all-taste plan yielding zero eval-able ACs without error; the artifact
   round-tripping into 008-02.
 

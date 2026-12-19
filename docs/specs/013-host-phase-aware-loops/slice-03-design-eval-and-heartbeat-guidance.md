@@ -1,10 +1,12 @@
 ---
-status: DEFERRED
+status: draft
 dependencies: [013-01, 011-03, 012, adr-0011]
 last_verified:
 ---
 
 ## Slice 013-03 - design-eval and heartbeat guidance
+
+> jig v2 status: DEFERRED. jig v3 has no such status, so this is `draft`.
 
 **Goal:** Extend servo's design-eval and heartbeat documentation so phase
 hints guide expensive or risky work: plan rubrics/candidates first, run only

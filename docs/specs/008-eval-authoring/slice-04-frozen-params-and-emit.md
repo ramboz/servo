@@ -16,21 +16,21 @@ runs.
 
 ### Acceptance criteria
 
-- **AC1** A guided step sets `n`, `δ`, threshold, and judge model+params, each with
+1. **AC1** A guided step sets `n`, `δ`, threshold, and judge model+params, each with
   a sane provisional default — inherited from the shipped fidelity presets
   (design-eval / content-fidelity `config.json`) as the starting point, tuned per
   eval — and a one-line plain-language trade-off note (the ADR-0005 knobs).
-- **AC2** Emits the eval definition in the exact shape spec-006's eval-family compile
+2. **AC2** Emits the eval definition in the exact shape spec-006's eval-family compile
   step consumes → a frozen `score_<name>` per ADR-0005.
-- **AC3** The emitted component is built on `skills/_common/fidelity_eval.py`
+3. **AC3** The emitted component is built on `skills/_common/fidelity_eval.py`
   (ADR-0024) for freeze/hash/n-sample/lower-bound/ledger/install-splice — **no
   parallel harness**; only the authoring-specific wrapper is new.
-- **AC4** Authoring stops at an **approved, compilable definition**. This slice does
+4. **AC4** Authoring stops at an **approved, compilable definition**. This slice does
   not freeze or run — spec-006 compiles + freezes (ADR-0022 against parsed ACs,
   ADR-0023 co-located artifacts); `gate.py` runs.
-- **AC5** A change to the rubric / dataset / model / `n` / `δ` / threshold refuses as
+5. **AC5** A change to the rubric / dataset / model / `n` / `δ` / threshold refuses as
   stale via the shared `validate_freeze` (inherited, not re-implemented).
-- **AC6** Tests cover: defaults applied when the author accepts them; the emitted
+6. **AC6** Tests cover: defaults applied when the author accepts them; the emitted
   definition compiling through spec-006 into a `score_<name>` that `gate.py` runs
   under the ADR-0002 exit contract; a param change triggering `spec_oracle_stale`.
 
