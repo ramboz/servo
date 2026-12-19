@@ -750,7 +750,8 @@ generated fragment at the shared plugin-sibling `checks.py` by absolute
 path, `--vendor-engine` opt-in restores the old copy-and-hash behavior).
 `approve()` (`oracle_overlay.py`) only hashes `checks.py` into
 `approved_artifacts` **when vendored** — the referenced (default) engine is
-never hashed, so a subsequent servo plugin upgrade that changes
+never hashed (since GH-93 only where the target has no servo-gate workflow: with it the
+engine is copied and hashed), so a subsequent servo plugin upgrade that changes
 `checks.py`'s behavior silently changes what an *already-approved* oracle
 runs, invisible to the `--enforce-freeze` gate (006-04 / 019-01). This is a
 real, if narrow, version-skew gap in the freeze's threat-model coverage —

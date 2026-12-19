@@ -171,8 +171,9 @@ python3 "$SERVO_ROOT/skills/spec-oracle/oracle_overlay.py" \
 python3 "$SERVO_ROOT/skills/quality-gate/gate.py" "$TARGET" --json
 ```
 
-For clone-portable engines use `--vendor-engine` on **both** generate and
-install. It includes `checks.py` and `required_runtime.py`. Generation and
+In a repo with the servo-gate workflow, generate copies the engine beside the plan and
+install keeps the approved mode. Elsewhere, use `--vendor-engine` on **both** generate and
+install for a clone-portable engine. It includes `checks.py` and `required_runtime.py`. Generation and
 installation do not approve; install consumes reviewed bytes without
 regenerating them. Shared-engine upgrades change identity and require review
 and reapproval. Local identity paths are target-relative; external/shared

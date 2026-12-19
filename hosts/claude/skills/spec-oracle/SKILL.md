@@ -87,9 +87,11 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/spec-oracle/oracle_plan.py" <target> <spec
 # 3. Install the overlay as an ordinary oracle.sh component (does not approve).
 #    <spec-dir> is the spec's own directory (the parent of <spec-path>).
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/spec-oracle/oracle_overlay.py" install <target> <spec-dir> <spec-id>
-#    By default the fragment references the shared checks.py (no per-overlay
-#    copy). Add --vendor-engine to copy checks.py alongside the plan for the
-#    documented clone-portability case (a Routine/CI without the servo plugin).
+#    In a repo with the servo-gate workflow (`init` adds it), checks.py is copied beside
+#    the plan, because CI has no servo plugin. Elsewhere the fragment points at this
+#    machine's plugin. --vendor-engine or --no-vendor-engine overrides that. Once approved,
+#    install keeps the mode and the copy that were approved. To change the mode, or take a
+#    newer plugin's engine, run generate, approve and install again.
 
 # 4. Approve — ONLY on explicit user instruction. Runs each check's negative
 #    control where one is defined (proving it can fail), records source +
