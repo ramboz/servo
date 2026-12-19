@@ -1,0 +1,166 @@
+---
+status: OPEN
+severity: high
+reported: 2026-12-19
+fix: waiting on the owner's choice (options below)
+---
+
+# Bug 008: ready-launch-grants-the-worker-no-tools
+
+> Found in a real end-to-end hopper pass on 2026-12-19, asked for by the owner and relayed by
+> the coordinating session. It used a throwaway local repo, jig v3.0.0-beta.12, servo
+> v1.0.0-beta.3 (`init`, spec-oracle plan/install/approve, `ready check` with a perimeter,
+> operator `approve`) and a real `claude` worker capped at $1.
+
+## Symptom
+
+`ready launch --host claude` printed
+`env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=37de5b8a492c claude -p '<slice>' --max-budget-usd 1`.
+hopper ran it as printed, which is its AC 4. Headless, the worker could not write `calc.py`, run
+pytest or commit. It reported that "writes to `calc.py` and `test_calc.py` still aren't approved,
+so the gate stays at 0.0", and servo's Stop hook ended the run as `plateau` after 2 turns.
+
+## Root cause
+
+`cmd_launch` (`skills/ready/ready.py:621-629`) builds the worker's command with a cap and the
+unattended signal, but grants no tools:
+
+- **Claude:** `claude -p <objective> --max-budget-usd <cap>`. There is no `--permission-mode`,
+  `--allowedTools` or `--settings`. In `-p` mode a tool call that would prompt is denied. A
+  target's committed `.claude/settings.json` allow-list would help only in a folder Claude
+  trusts. In an untrusted folder, `claude -p` ignores the project's `permissions`
+  (`docs/v1-field-trial.md`, step 1, from W18), and hopper's throwaway repo was never trusted.
+- **Copilot:** `copilot -p <objective> --trust-folder --autopilot …` has no `--allow-tool` or
+  `--allow-all-tools`. Spec 032-01 recorded that non-interactive tool use requires
+  `--allow-all-tools`.
+
+servo's own live check hid this on both hosts (`bench/live_check.sh:44-49, 71-74`):
+
+- Its Claude fixture writes `permissions: {defaultMode: acceptEdits, allow: [...]}` into the
+  target's `.claude/settings.json`.
+- Its Copilot run appends `-s --allow-all-tools` to the printed command.
+
+The W18 run also allowed its stop at plateau, so the missing grant never showed as a failure.
+
+The same class as bug 002 (`agent-loop-no-permission-mode`), on the v1 launch path. Bug 002's
+fix forwarded the target's own settings file. That doesn't work here, because in an untrusted
+folder those settings are ignored.
+
+## Repro (test, red on v1-poc 4568d82)
+
+The planned regression test, for `skills/ready/test_ready.py`. It fails on both hosts by
+assertion (`2 failed`). It will be committed with the fix, as one commit, for `jig teeth`:
+
+```python
+GRANTS = {"claude": ("--permission-mode", "--allowedTools", "--allowed-tools", "--settings"),
+          "copilot": ("--allow-tool", "--allow-all-tools", "--allow-all")}
+
+
+@pytest.mark.parametrize("host,cap", [("claude", ("--budget-usd", "1")),
+                                      ("copilot", ("--credits", "40"))])
+def test_launch_grants_the_headless_worker_its_tools(target, tmp_path, host, cap):
+    approved(target, tmp_path)
+    argv = launch(target, host, *cap).stdout.split()
+    assert any(flag in argv for flag in GRANTS[host]), argv
+```
+
+The fix will add tests for what the chosen option grants and denies.
+
+## What a fix must keep
+
+- **servo's gate runs.** The Stop hook is registered in the target's `.claude/settings.json`
+  (`init`) and `.github/hooks/`. A hook isn't a tool call, so permissions don't affect it.
+  But any option that stops Claude from loading project settings also drops the hook, and with
+  it the gate, continuation and the ledger's `observe`.
+- **The worker can't game the gate.** Today the only protection is the hash pins that
+  `launch` checks, plus the gate's own hash tripwires. A worker that may edit anything in the
+  folder can rewrite `oracle.sh`, an approved `checks.json`, `.servo/**`, `.claude/**` or
+  `.github/**` during the run. The Stop hook then scores the rewritten oracle. A grant should
+  deny those paths.
+- **jig's Stop hook, unattended.** With `PEGBOARD_UNATTENDED=1`, jig blocks on every
+  `jig check --turn` finding: a missing `Jig-Spec` trailer, or a missing or stale review. Its
+  next step is to launch a fresh reviewer, at most two per piece of work. After that it hands
+  off: it commits what it has, leaves the slice not done, and stops. So:
+  - The worker needs `git add` and `git commit`, to commit with trailers and to hand off.
+  - It needs to run jig's checker (`python3 <plugin>/bin/jig check --turn`).
+  - To satisfy jig's review demand, it would need the subagent tool. Without it, jig blocks
+    at most 3 times, then the worker hands off.
+  - `git push` should stay denied: hopper or the owner lands the work.
+
+## Options
+
+1. **Grant from the approved perimeter, deny everything else (recommended).**
+   - **Command:** `--permission-mode dontAsk`, so nothing prompts and anything not allowed is
+     denied, plus generated `--allowedTools` and `--disallowedTools`.
+   - **Edits:** `Edit` and `Write` only on the perimeter's `allow` globs. Reads anywhere in the
+     folder: `Read`, `Glob`, `Grep`.
+   - **Commands:** the target's test command, `./oracle.sh`, jig's checker, and
+     `git add`, `git commit`, `git status`, `git diff`.
+   - **Always denied:** the perimeter's `deny` globs, plus `oracle.sh`, approved oracle
+     component directories, `.servo/**`, `.claude/**`, `.github/**` and `git push`.
+   - **Why:** the flags are on the command line, so they apply even in an untrusted folder.
+     Project settings, and so both Stop hooks, still load.
+   - **What it needs:** the perimeter becomes a real input. It must have a schema, it must be
+     required by `launch`, and it must be pinned at `check` (see "Perimeter" below).
+2. **`--permission-mode acceptEdits` plus a short command allow-list.**
+   - **What changes:** this is smaller. Edits are accepted anywhere in the working
+     directories, and commands are limited as in option 1.
+   - **Drawback:** nothing stops the worker from editing `oracle.sh`, approved checks or
+     `.servo/` during the run, unless the same deny list is added. With that deny list, it
+     becomes option 1 without the perimeter.
+3. **Settings isolation (`--setting-sources`, `--restricted`, `--safe-mode`).** Not
+   recommended.
+   - **The problem:** each of these drops project settings, so servo's Stop hook (and the
+     gate) and the jig plugin don't load.
+   - **Partial workaround:** the hooks could be passed back with `--settings <json>`, but jig
+     would then need `--plugin-dir`.
+   - **Overall:** this costs more than it isolates. `--settings <json>` alone, which adds
+     settings without isolating, is just another way to pass option 1's permissions.
+4. **Rely on the target's committed `.claude/settings.json` allow-list** (the live check's
+   fixture), with `ready check` adding a concern when there is none.
+   - **The problem:** it fails in any folder Claude has never trusted, such as hopper's
+     throwaway repos and fresh clones, and Copilot ignores it.
+   - **Still useful:** as a `ready check` warning on top of option 1.
+5. **`bypassPermissions` or `--allow-all-tools`.** Widest; refused.
+
+**Copilot equivalent of option 1:**
+
+- **Flags:** `--allow-tool write`, `--allow-tool 'shell(<test command>)'`,
+  `--allow-tool 'shell(git add)'` and `--allow-tool 'shell(git commit)'`, plus
+  `--deny-tool 'shell(git push)'`. Keep `--trust-folder`.
+- **Limit:** Copilot's path scoping is the trusted folder and `--add-dir`. No per-path write
+  rule is known, so the perimeter's `deny` globs can't be enforced per tool on Copilot. The
+  pins at `launch` and the gate's tripwires stay the only defence there.
+- **Unverified:** this container has no Copilot CLI, so the flag syntax isn't checked here.
+
+## Perimeter
+
+Today `--mutation-perimeter` accepts any JSON (`{}` passes, `ready.py:262-266`). It isn't
+pinned, the artifact doesn't record its path, and nothing reads it after `check`. The judge is
+told only that a perimeter is "declared". So it bounds nothing.
+
+The shape ADR-0029 names, "allowlisted paths + protected denylist", is the one the live check
+already writes: `{"allow": ["solver.py"], "deny": ["test_*.py", ".servo/**", "oracle.sh"]}`.
+
+For option 1 to work:
+
+- `check` validates that shape and pins the file.
+- The artifact records the file's path.
+- `launch` reads the approved file. It refuses when there is none, or when the file changed
+  since approval.
+- The test command needs a home. Either the perimeter gains a `commands` list, or it's taken
+  from the approved oracle component.
+
+## What the owner decides
+
+1. Which option: 1 (recommended), 2, or another.
+2. Whether the perimeter becomes required, with a schema and a pin, which changes what `check`
+   accepts. Where the test command comes from.
+3. Whether the worker may spawn a reviewer (the subagent tool) for jig's unattended review
+   demand, or hands off after jig blocks.
+4. Copilot: accept the coarser enforcement above, or refuse unattended Copilot until it's
+   probed.
+5. Two small paid probes before the fix is called done:
+   - **Claude:** under $0.10, in an untrusted folder, checking that the command-line grants
+     apply and that both Stop hooks still fire.
+   - **Copilot:** about 31 credits, on the owner's Mac.
