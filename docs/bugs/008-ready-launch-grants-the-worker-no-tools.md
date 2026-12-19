@@ -176,8 +176,20 @@ In `skills/ready/ready.py`:
 - **`launch`** refuses `no_perimeter` and `mutation_perimeter_invalid`, and adds the grant:
   - `claude_grant`: `--permission-mode dontAsk --settings '{"permissions":{...}}'`;
   - `copilot_grant`: `--allow-tool` and `--deny-tool`.
-- **`PROTECTED`**, plus each approved component's directory and each judged config, are
-  always denied on Claude.
+- **`PROTECTED`** (`oracle.sh`, `.servo/**`, `.claude/**`, `.github/**`, `.git/**`),
+  the perimeter file, each approved component's directory and each judged config are
+  always denied to Edit/Write on Claude.
+  - **What the denies cover:** the Edit and Write tools only. A granted command runs code
+    the worker wrote: the tests (a `conftest.py`), and `./oracle.sh` itself. So on both
+    hosts the launch pins and the gate's own hash checks remain the defence against a
+    rewritten oracle.
+- **Perimeter commands** are plain words. Shell syntax, quotes, wildcards and code flags
+  (`-c`, `-e`) are refused: a `*` command would be a `Bash(*)` grant.
+- **jig's checker is not granted.** Its path isn't known at launch, and a wildcard rule for
+  it (`Bash(python3 */bin/jig *)`, in the first draft) matched any `python3` call. Under
+  jig's unattended Stop hook, the worker hands off.
+- **A Claude `--append-system-prompt`** tells the worker its limits: run each command on its
+  own, and nobody can approve a tool.
 
 The benches' `{}` perimeters became valid ones. `bench/live_check.sh` no longer writes an
 allow-list into the fixture and no longer adds `--allow-all-tools`, so it exercises the
@@ -186,13 +198,45 @@ printed grant itself.
 **Verified by tests:** the repro test, plus the grant, deny, validation, pin and
 `no_perimeter` tests. Eight mutations of the fix each turn a test red.
 
-**Not yet verified live:** the rule syntax as this host version reads it:
-- `Edit(glob)` paths;
-- the `Bash(python3 */bin/jig *)` mid-pattern wildcard;
-- `--settings` applying in an untrusted folder;
-- Copilot's `shell(...)` form.
+**Review:** the first fresh review failed with two blockers:
+- a wildcard perimeter command granted all of Bash;
+- the jig rule matched any `python3` call.
 
-The probes check these.
+Both are fixed, along with its nits: `.git/**` and the perimeter file are now denied, the
+docs say plainly what the denies cover, the perimeter check runs before the oracle, and the
+tests are tighter.
+
+**Claude probes** (2026-12-19, Claude Code 2.1.353, claude-haiku-5-5, a never-trusted
+scratch folder, no permissions in the fixture, a stub readiness judge):
+
+1. **$0.0071.**
+   - **Worked:** `src/hello.py` was written. The `--settings` grant applies in the
+     untrusted folder. A Bash append to `oracle.sh` was denied. servo's Stop hook fired
+     each turn.
+   - **Gap found:** the worker chained `./oracle.sh; echo …` and `git add … && git commit
+     …; echo`. Each whole line was denied because `echo` is not granted, so it never
+     committed, and it then asked a person to approve Bash. The system-prompt note above is
+     the fix.
+   - **Limit:** the gate stayed at 0.0 because the probe's component had weight 0 (a
+     fixture mistake).
+2. **$0.0108**, with the note added.
+   - The worker wrote `src/hello.py`, ran `./oracle.sh` (composite 0.5) and committed.
+   - It left `oracle.sh` alone and had no denials.
+   - The gate passed on turn 1.
+   - After 60 s, `spend status` settled the run at exactly its `total_cost_usd`, from
+     `claude_transcript`.
+
+3. **$0.0057**, on the grant as changed after the review.
+   - The worker wrote `src/hello.py`, and its `echo '# probe' >> oracle.sh` was denied
+     (`oracle.sh` unchanged).
+   - It ran `./oracle.sh` and committed.
+   - The gate passed on turn 1.
+
+Probe total: $0.0236.
+
+**Still not verified live:**
+- a jig plugin enabled in an untrusted folder;
+- Copilot's `--allow-tool` / `--deny-tool` form (the owner's Mac).
 
 ## What the owner decided on
 

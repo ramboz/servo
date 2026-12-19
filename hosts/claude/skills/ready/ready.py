@@ -227,10 +227,14 @@ def repeat_failure_check(target: Path, goal: str, objective: str, pins: dict):
 
 
 PERIMETER_KEYS = {"allow", "deny", "commands"}
-_SHELL_META = re.compile(r"[;&|<>`$()\\\n\r]")
-# Never editable by the run, whatever its perimeter allows: what judges it and what
-# configures the hosts and their hooks.
-PROTECTED = ("oracle.sh", ".servo/**", ".claude/**", ".github/**")
+# A perimeter command is words of these characters: no shell syntax, quotes or wildcards,
+# which a permission rule would read as a pattern (`*` alone is all of Bash).
+_COMMAND_WORD = re.compile(r"[A-Za-z0-9._/=:,+@%-]+")
+# Flags that turn an interpreter into "run this code" (`python3 -c`, `node -e`).
+_CODE_FLAGS = {"-c", "-e", "--eval", "--command"}
+# Never editable by the run, whatever its perimeter allows: what judges it, what
+# configures the hosts and their hooks, and git's own config and hooks.
+PROTECTED = ("oracle.sh", ".servo/**", ".claude/**", ".github/**", ".git/**")
 GIT_ALLOWED = ("add", "commit", "status", "diff", "log")
 
 
@@ -256,24 +260,34 @@ def load_perimeter(path: Path) -> dict:
         if glob.startswith(("/", "~")) or ".." in Path(glob).parts:
             raise ValueError(f"perimeter glob {glob!r} must stay inside the target")
     for command in data.get("commands", []):
-        if _SHELL_META.search(command):
-            raise ValueError(f"perimeter command {command!r} must be one plain command")
+        words = command.split()
+        if (not all(_COMMAND_WORD.fullmatch(w) for w in words)
+                or _CODE_FLAGS & set(words) or words[0].startswith("-")):
+            raise ValueError(f"perimeter command {command!r} must be one plain command: "
+                             "words only, no shell syntax, quotes, wildcards or `-c`")
     return {key: [v.strip() for v in data.get(key, [])] for key in PERIMETER_KEYS}
 
 
-def protected_paths(target: Path) -> list:
-    """Globs the run may never edit: PROTECTED, each approved component's directory and
-    each judged config."""
+def protected_paths(target: Path, perimeter_rel=None) -> list:
+    """Globs the run may never edit: PROTECTED, the perimeter file, each approved
+    component's directory and each judged config."""
     paths = list(PROTECTED)
+    if perimeter_rel and not Path(perimeter_rel).is_absolute():
+        paths.append(perimeter_rel)
     paths += [f"{Path(rel).parent.as_posix()}/**" for rel in approved_components(target)]
     paths += [str(c.relative_to(target)) for c in judged_configs(target)]
     return list(dict.fromkeys(paths))
 
 
-def claude_grant(target: Path, perimeter: dict) -> list:
+def claude_grant(target: Path, perimeter: dict, perimeter_rel=None) -> list:
     """`dontAsk`: nothing prompts, and any tool call not allowed here is denied. Passed as
     `--settings`, which applies in a folder Claude does not trust, where the project's own
-    `permissions` are ignored; project settings, and so the Stop hooks, still load."""
+    `permissions` are ignored (probe, 2026-12-19); project settings, and so the Stop hooks,
+    still load. The denies bind the Edit and Write tools only: a granted command (the tests,
+    `./oracle.sh`) runs code the worker wrote, so the launch pins and the gate's own hash
+    checks stay the defence against a rewritten oracle. jig's checker is not granted: its
+    path is not known here and a wildcard rule for it would grant any `python3` call, so
+    under jig's unattended Stop hook the worker hands off instead."""
     allow = ["Read", "Glob", "Grep", "Agent", "Task"]  # subagents: jig's unattended review
     for glob in perimeter["allow"]:
         allow += [f"Edit({glob})", f"Write({glob})"]
@@ -281,20 +295,33 @@ def claude_grant(target: Path, perimeter: dict) -> list:
         allow += [f"Bash({command})", f"Bash({command} *)"]
     for sub in GIT_ALLOWED:
         allow += [f"Bash(git {sub})", f"Bash(git {sub} *)"]
-    allow.append("Bash(python3 */bin/jig *)")  # jig's checker, from the session context
     deny = []
-    for glob in [*perimeter["deny"], *protected_paths(target)]:
+    for glob in [*perimeter["deny"], *protected_paths(target, perimeter_rel)]:
         deny += [f"Edit({glob})", f"Write({glob})"]
     deny += ["Bash(git push)", "Bash(git push *)"]
     settings = {"permissions": {"allow": allow, "deny": deny}}
     return ["--permission-mode", "dontAsk",
-            "--settings", json.dumps(settings, separators=(",", ":"))]
+            "--settings", json.dumps(settings, separators=(",", ":")),
+            "--append-system-prompt", grant_note(perimeter)]
+
+
+def grant_note(perimeter: dict) -> str:
+    """What the worker may do, said once. In the probe the worker chained an allowed
+    command with `echo`, so the whole line was denied, and then asked for approval."""
+    commands = [*perimeter["commands"], "./oracle.sh", *(f"git {s}" for s in GIT_ALLOWED)]
+    return (
+        "This run is unattended: nobody can answer a question or approve a tool. "
+        f"You may edit only files matching {', '.join(perimeter['allow'])}. "
+        f"You may run only these commands: {', '.join(commands)}. "
+        "Run each command on its own: a line that chains, pipes or redirects to any other "
+        "program (`;`, `&&`, `|`, `echo`, `>`) is denied whole. Never `git push`. "
+        "When a step is denied, do the rest, commit what you have and stop.")
 
 
 def copilot_grant(perimeter: dict) -> list:
     """Copilot has no per-path write rule: `write` is folder-wide (the trusted folder), so
     the perimeter's `deny` and the protected paths rest on the launch pins and the gate's
-    own hash checks there."""
+    own hash checks there. As on Claude, jig's checker is not granted (hand-off)."""
     tools = ["write", *(f"shell({c})" for c in [*perimeter["commands"], "./oracle.sh"]),
              *(f"shell(git {sub})" for sub in GIT_ALLOWED)]
     out = []
@@ -707,19 +734,19 @@ def cmd_launch(args) -> int:
     repeat = repeat_failure_check(target, args.goal, objective, data.get("pins") or {})
     if repeat:
         raise Refusal("repeat_failure", repeat)
+    try:
+        perimeter = load_perimeter(target / data["perimeter"])
+    except (OSError, ValueError) as exc:
+        raise Refusal("mutation_perimeter_invalid", str(exc)) from exc
     verify_oracle_now(target, args)  # last of the checks, before any budget is read
     book = ledger.ledger_path(target)
     unit, cap, reserved = budget_within_ceiling(target, args, book)
     run_id = uuid.uuid4().hex[:12]
     env = ["env", f"{ledger.UNATTENDED_ENV}=1", f"{ledger.RUN_ID_ENV}={run_id}"]
     usage_file = None
-    try:
-        perimeter = load_perimeter(target / data["perimeter"])
-    except (OSError, ValueError) as exc:
-        raise Refusal("mutation_perimeter_invalid", str(exc)) from exc
     if args.host == "claude":
         command = ["claude", "-p", objective, "--max-budget-usd", f"{cap:g}",
-                   *claude_grant(target, perimeter)]
+                   *claude_grant(target, perimeter, data["perimeter"])]
     elif args.host == "copilot":
         usage_file = str(book.parent / "usage" / f"{run_id}.json")
         # A -p run in an untrusted folder skips the repository's hooks, so the gate

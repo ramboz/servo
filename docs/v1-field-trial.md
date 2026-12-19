@@ -116,7 +116,10 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    Claude ignores the project's `permissions` in a folder it has never trusted
    (`claude -p` warns), while the Stop hook still runs. `ready launch` therefore puts
    the worker's grant on the command line (`--settings`, from the perimeter; bug 008)
-   instead of relying on the project's settings.
+   instead of relying on the project's settings. A probe (2026-12-19) confirmed that the
+   grant applies, and servo's Stop hook fires, in a folder Claude never trusted. A
+   project-enabled jig plugin there was not probed. If you need jig's hook, open Claude
+   interactively in the target once and accept the trust dialog first.
    Copilot skips a repository's hooks in a folder it does not trust, so `ready
    launch` prints `copilot -p` with `--trust-folder`, which trusts the folder for
    that run only.

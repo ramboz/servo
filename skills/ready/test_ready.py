@@ -658,9 +658,14 @@ def test_claude_grant_is_the_perimeter_and_nothing_wider(target, tmp_path):
     component = "docs/specs/001-a/oracle/a"
     for rule in ("Edit(src/vendor/**)", "Write(src/vendor/**)", "Edit(oracle.sh)",
                  "Write(oracle.sh)", "Edit(.servo/**)", "Edit(.claude/**)", "Edit(.github/**)",
-                 f"Edit({component}/**)", f"Write({component}/**)",
+                 f"Edit({component}/**)", f"Write({component}/**)", "Edit(.git/**)",
+                 "Write(.git/**)", "Edit(perimeter.json)", "Write(perimeter.json)",
                  "Bash(git push)", "Bash(git push *)"):
         assert rule in deny, rule
+    commands = {r for r in allow if r.startswith("Bash(")}
+    granted = ["python3 -m pytest", "./oracle.sh",
+               *(f"git {sub}" for sub in ("add", "commit", "status", "diff", "log"))]
+    assert commands == {f"Bash({c})" for c in granted} | {f"Bash({c} *)" for c in granted}
     edits = {r for r in allow if r.startswith(("Edit(", "Write("))}
     assert edits == {"Edit(src/**)", "Write(src/**)"}
     assert not {"Bash(*)", "Bash", "Edit", "Write"} & allow
@@ -679,14 +684,20 @@ def test_copilot_grant_is_scoped_and_denies_push(target, tmp_path):
         assert tool in allowed, tool
     assert "shell(git push)" in denied
     assert not any(a.startswith("--allow-all") for a in argv)
-    assert "shell" not in allowed
+    granted = ["python3 -m pytest", "./oracle.sh",
+               *(f"git {sub}" for sub in ("add", "commit", "status", "diff", "log"))]
+    assert set(allowed) == {"write", *(f"shell({c})" for c in granted)}
 
 
 @pytest.mark.parametrize("perimeter", [
     {}, {"allow": []}, {"allow": "src/**"}, {"allow": [""]}, {"allow": ["/etc/**"]},
     {"allow": ["../x/**"]}, {"allow": ["src/**"], "command": ["pytest"]},
     {"allow": ["src/**"], "commands": ["pytest; rm -rf ."]},
-    {"allow": ["src/**"], "deny": "x"}, [],
+    {"allow": ["src/**"], "deny": "x"}, [], {"allow": ["~/x/**"]},
+    {"allow": ["src/**"], "commands": ["*"]},
+    {"allow": ["src/**"], "commands": ["python3 -c import-os"]},
+    {"allow": ["src/**"], "commands": ["pytest 'tests'"]},
+    {"allow": ["src/**"], "commands": ["pytest tests/[a]*"]},
 ])
 def test_check_refuses_a_perimeter_that_grants_nothing_definite(target, tmp_path, perimeter):
     (target / "perimeter.json").write_text(json.dumps(perimeter))
@@ -716,3 +727,15 @@ def test_launch_refuses_an_approval_without_a_perimeter(target, tmp_path):
     path.write_text(json.dumps(data))
     proc = launch(target, "claude", "--budget-usd", "1")
     assert proc.returncode == 2 and "no_perimeter" in proc.stderr
+
+
+def test_claude_worker_is_told_its_limits(target, tmp_path):
+    """Probe (2026-12-19): the worker chained `./oracle.sh; echo ...` and
+    `git add && git commit ...; echo`, each denied whole because `echo` is not granted, and
+    then asked a person to approve Bash. The command tells it what it may do instead."""
+    approved(target, tmp_path)
+    argv = argv_of(launch(target, "claude", "--budget-usd", "1"))
+    note = flag_value(argv, "--append-system-prompt")
+    for part in ("src/**", "python3 -m pytest", "./oracle.sh", "git commit", "git push",
+                 "on its own", "nobody"):
+        assert part in note, part

@@ -53,10 +53,16 @@ binary with `SERVO_READY_CLAUDE_BIN`.
 The mutation perimeter is a JSON object (bug 008). `allow` is a non-empty list of
 path globs, relative to the target, that the run may edit. `deny` is an optional list of
 globs it may never edit. `commands` is an optional list of the plain commands it may run,
-such as its tests (`"python3 -m pytest"`). Any other key, an absolute or `..` glob, or a
-command with shell syntax is `mutation_perimeter_invalid`. `check` records the
-perimeter in the artifact and pins its hash, so editing it after approval refuses the
-launch (`frozen_hash_mismatch`).
+such as its tests (`"python3 -m pytest"`). It may also run them with extra arguments.
+These are refused as `mutation_perimeter_invalid`:
+- any other key;
+- an absolute, `~` or `..` glob;
+- a command with shell syntax, quotes or wildcards (`*` alone would be all of Bash);
+- a command with a code flag (`-c`, `-e`).
+
+`check` records the perimeter in the artifact and pins its hash, so editing it after
+approval refuses the launch (`frozen_hash_mismatch`). The hash is part of the goal's
+fingerprint, so a changed perimeter counts as new evidence for the repeat-failure stop.
 
 A human then runs `ready.py approve --target T --goal G`. Nothing auto-approves.
 
@@ -76,15 +82,25 @@ host does not trust it.
   nothing prompts and any tool call not allowed is denied.
   - **Allowed:** `Edit`/`Write` on the `allow` globs; `Read`, `Glob`, `Grep`;
     subagents (`Agent`/`Task`, for jig's unattended review); the perimeter's
-    `commands`, `./oracle.sh`, `git add|commit|status|diff|log` and jig's checker.
+    `commands`, `./oracle.sh` and `git add|commit|status|diff|log`. `Read`, `Glob` and
+    `Grep` are not limited to the folder.
   - **Denied:** `Edit`/`Write` on the `deny` globs, `oracle.sh`, `.servo/**`,
-    `.claude/**`, `.github/**`, each approved component's directory and each judged
-    config; and `git push`.
-  - Project settings, and so the Stop hooks, still load.
+    `.claude/**`, `.github/**`, `.git/**`, the perimeter file, each approved component's
+    directory and each judged config; and `git push`.
+  - The denies bind the Edit and Write tools only. A granted command (the tests,
+    `./oracle.sh`) runs code the worker wrote. So, as on Copilot, the launch pins and the
+    gate's own hash checks remain the defence against a rewritten oracle.
+  - jig's checker is not granted, because its path is not known here. Under jig's
+    unattended Stop hook the worker hands off.
+  - A system prompt (`--append-system-prompt`) tells the worker these limits, and that
+    nobody can approve a tool.
+  - The grant applies in a folder Claude has never trusted, and project settings, so
+    servo's Stop hook, still load (probe, 2026-12-19). A project-enabled jig plugin in
+    such a folder was not probed.
 - **Copilot:** `--allow-tool write`, `shell(<command>)` for the same commands and git
   subcommands, and `--deny-tool 'shell(git push)'`. Copilot has no per-path write rule,
   so `deny` and the protected paths rest on the launch pins and the gate's own hash
-  checks there.
+  checks there. Not probed yet.
 
 Refusals: no oracle, an approval with no perimeter (`no_perimeter`, e.g. one from
 before bug 008), an invalid perimeter, a missing approved component, an unapproved ready artifact,
