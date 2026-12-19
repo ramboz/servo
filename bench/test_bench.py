@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -360,3 +361,22 @@ def test_t3_reduced_target_still_reaches_its_required_veto(tmp_path):
     gate = arms.fresh_gate(arms.ROOT, target)
     assert (gate["exit"], gate["reason"]) == (1, "required_constraints_failed")
     assert "# SEED:start spec_oracle_base" in (target / "oracle.sh").read_text()
+
+
+def _w9_fixtures():
+    from w9 import load_cases
+    cases = [c for which in ("dev", "heldout", "novel") for c in load_cases(which)]
+    return sorted({tuple(c["fixture"]) for c in cases})
+
+
+@pytest.mark.parametrize("task,sub", _w9_fixtures())
+def test_every_w9_fixture_reaches_the_judge(tmp_path, task, sub):
+    """W9 measures the judge, which `ready check` calls only for an oracle that works and
+    does not pass yet. T4 started green, so its cases would have been refused unjudged."""
+    if task == "T2" and not shutil.which("node"):
+        pytest.skip("T2 needs node")
+    sys.path.insert(0, str(plan.ROOT / "skills" / "ready"))
+    import ready
+    target = arms.prepare_target(task, "reduced", plan.ROOT, tmp_path / "t", fixture_sub=sub)
+    _, code, scored = ready.measure_oracle(target)
+    assert (code, scored, ready.oracle_concern(code, scored)) == (1, True, None)
