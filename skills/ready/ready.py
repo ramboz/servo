@@ -193,8 +193,10 @@ def oracle_concern(code, scored: bool):
 CEILING = ".servo/spend.json"
 
 
-def pin_hashes(target: Path, slice_rel=None) -> dict:
+def pin_hashes(target: Path, slice_rel=None, perimeter_rel=None) -> dict:
     pins = {"oracle.sh": sha256_file(oracle_script(target))}
+    if perimeter_rel:  # it decides what the run may edit and run (bug 008)
+        pins[perimeter_rel] = sha256_file(target / perimeter_rel)
     if (target / CEILING).is_file():  # a changed spend ceiling needs fresh approval
         pins[CEILING] = sha256_file(target / CEILING)
     if slice_rel:
@@ -222,6 +224,92 @@ def repeat_failure_check(target: Path, goal: str, objective: str, pins: dict):
     return (f"the last run of {goal!r} ({hit['run_id']}) ended in {hit['decision']} and the "
             "goal text, approved criteria and oracle are unchanged; change one (new "
             "evidence) or run `ready.py override --reason ...`")
+
+
+PERIMETER_KEYS = {"allow", "deny", "commands"}
+_SHELL_META = re.compile(r"[;&|<>`$()\\\n\r]")
+# Never editable by the run, whatever its perimeter allows: what judges it and what
+# configures the hosts and their hooks.
+PROTECTED = ("oracle.sh", ".servo/**", ".claude/**", ".github/**")
+GIT_ALLOWED = ("add", "commit", "status", "diff", "log")
+
+
+def load_perimeter(path: Path) -> dict:
+    """The mutation perimeter (ADR-0029: allowlisted paths and a protected denylist), as
+    `launch` grants it (bug 008): `allow`, a non-empty list of path globs the run may edit;
+    optional `deny` globs; optional `commands` the run may execute (its tests). Globs are
+    relative to the target. Raises ValueError for anything else."""
+    data = json.loads(Path(path).read_text())
+    if not isinstance(data, dict):
+        raise ValueError("the perimeter must be a JSON object")
+    unknown = set(data) - PERIMETER_KEYS
+    if unknown:
+        raise ValueError(f"unknown perimeter key(s): {', '.join(sorted(unknown))}")
+    for key in PERIMETER_KEYS:
+        value = data.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(v, str) and v.strip()
+                                                  for v in value):
+            raise ValueError(f"perimeter `{key}` must be a list of non-empty strings")
+    if not data.get("allow"):
+        raise ValueError("perimeter `allow` must name at least one path glob")
+    for glob in data.get("allow", []) + data.get("deny", []):
+        if glob.startswith(("/", "~")) or ".." in Path(glob).parts:
+            raise ValueError(f"perimeter glob {glob!r} must stay inside the target")
+    for command in data.get("commands", []):
+        if _SHELL_META.search(command):
+            raise ValueError(f"perimeter command {command!r} must be one plain command")
+    return {key: [v.strip() for v in data.get(key, [])] for key in PERIMETER_KEYS}
+
+
+def protected_paths(target: Path) -> list:
+    """Globs the run may never edit: PROTECTED, each approved component's directory and
+    each judged config."""
+    paths = list(PROTECTED)
+    paths += [f"{Path(rel).parent.as_posix()}/**" for rel in approved_components(target)]
+    paths += [str(c.relative_to(target)) for c in judged_configs(target)]
+    return list(dict.fromkeys(paths))
+
+
+def claude_grant(target: Path, perimeter: dict) -> list:
+    """`dontAsk`: nothing prompts, and any tool call not allowed here is denied. Passed as
+    `--settings`, which applies in a folder Claude does not trust, where the project's own
+    `permissions` are ignored; project settings, and so the Stop hooks, still load."""
+    allow = ["Read", "Glob", "Grep", "Agent", "Task"]  # subagents: jig's unattended review
+    for glob in perimeter["allow"]:
+        allow += [f"Edit({glob})", f"Write({glob})"]
+    for command in [*perimeter["commands"], "./oracle.sh"]:
+        allow += [f"Bash({command})", f"Bash({command} *)"]
+    for sub in GIT_ALLOWED:
+        allow += [f"Bash(git {sub})", f"Bash(git {sub} *)"]
+    allow.append("Bash(python3 */bin/jig *)")  # jig's checker, from the session context
+    deny = []
+    for glob in [*perimeter["deny"], *protected_paths(target)]:
+        deny += [f"Edit({glob})", f"Write({glob})"]
+    deny += ["Bash(git push)", "Bash(git push *)"]
+    settings = {"permissions": {"allow": allow, "deny": deny}}
+    return ["--permission-mode", "dontAsk",
+            "--settings", json.dumps(settings, separators=(",", ":"))]
+
+
+def copilot_grant(perimeter: dict) -> list:
+    """Copilot has no per-path write rule: `write` is folder-wide (the trusted folder), so
+    the perimeter's `deny` and the protected paths rest on the launch pins and the gate's
+    own hash checks there."""
+    tools = ["write", *(f"shell({c})" for c in [*perimeter["commands"], "./oracle.sh"]),
+             *(f"shell(git {sub})" for sub in GIT_ALLOWED)]
+    out = []
+    for tool in tools:
+        out += ["--allow-tool", tool]
+    return out + ["--deny-tool", "shell(git push)"]
+
+
+def perimeter_rel(target: Path, perimeter) -> str:
+    """How the artifact names the perimeter: relative to the target when inside it."""
+    path = Path(perimeter).resolve()
+    try:
+        return path.relative_to(target).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def deterministic_checks(target, *, budget_usd, credits, perimeter) -> list:
@@ -260,7 +348,7 @@ def deterministic_checks(target, *, budget_usd, credits, perimeter) -> list:
                              "no --mutation-perimeter: nothing bounds what the run may change"))
     else:
         try:
-            json.loads(Path(perimeter).read_text())
+            load_perimeter(Path(perimeter))
             checks.append(_check("mutation_perimeter", "pass", f"perimeter {perimeter}"))
         except (OSError, ValueError) as exc:
             checks.append(_check("mutation_perimeter_invalid", "concern", str(exc)))
@@ -464,7 +552,9 @@ def cmd_check(args) -> int:
         raise Refusal("no_objective", "the objective is empty")
     checks = deterministic_checks(target, budget_usd=args.budget_usd, credits=args.credits,
                                   perimeter=args.mutation_perimeter)
-    pins = pin_hashes(target, slice_info and slice_info["path"])
+    perimeter = (perimeter_rel(target, args.mutation_perimeter)
+                 if args.mutation_perimeter and Path(args.mutation_perimeter).is_file() else None)
+    pins = pin_hashes(target, slice_info and slice_info["path"], perimeter)
     repeat = repeat_failure_check(target, args.goal, objective, pins)
     if repeat:
         checks.append(_check("repeat_failure", "concern", repeat))
@@ -481,6 +571,7 @@ def cmd_check(args) -> int:
     artifact = {
         "schema_version": SCHEMA_VERSION, "goal_id": args.goal, "objective": objective,
         "verdict": verdict, "reasons": reasons, "checks": checks, "slice": slice_info,
+        "perimeter": perimeter,
         "approval_status": "proposed",
         "pins": pins, "oracle_seconds": seconds,
         "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -535,6 +626,9 @@ def verify_launch(target: Path, args, data: dict) -> None:
         raise Refusal("no_approved_component", "no approved oracle component")
     if data.get("approval_status") != "approved" or data.get("verdict") != READY:
         raise Refusal("unapproved_ready", "the ready artifact is not an approved `ready` verdict")
+    if not data.get("perimeter"):
+        raise Refusal("no_perimeter", "the approval names no mutation perimeter, so there is "
+                      "nothing to grant the run; re-run check with --mutation-perimeter")
     if tree_state(target) != "clean":
         raise Refusal("dirty_tree", "the work tree must be clean (tracked files) and in git")
     pins = data.get("pins") or {}
@@ -548,7 +642,8 @@ def verify_launch(target: Path, args, data: dict) -> None:
             if sha256_file(target / rel) != want:
                 raise Refusal("frozen_hash_mismatch", f"{rel} changed since ready check; "
                                                       "re-run check and approve again")
-        current = pin_hashes(target, (data.get("slice") or {}).get("path"))
+        current = pin_hashes(target, (data.get("slice") or {}).get("path"),
+                             data.get("perimeter"))
     except OSError as exc:
         raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}") from exc
     if set(current) != set(pins):
@@ -618,15 +713,21 @@ def cmd_launch(args) -> int:
     run_id = uuid.uuid4().hex[:12]
     env = ["env", f"{ledger.UNATTENDED_ENV}=1", f"{ledger.RUN_ID_ENV}={run_id}"]
     usage_file = None
+    try:
+        perimeter = load_perimeter(target / data["perimeter"])
+    except (OSError, ValueError) as exc:
+        raise Refusal("mutation_perimeter_invalid", str(exc)) from exc
     if args.host == "claude":
-        command = ["claude", "-p", objective, "--max-budget-usd", f"{cap:g}"]
+        command = ["claude", "-p", objective, "--max-budget-usd", f"{cap:g}",
+                   *claude_grant(target, perimeter)]
     elif args.host == "copilot":
         usage_file = str(book.parent / "usage" / f"{run_id}.json")
         # A -p run in an untrusted folder skips the repository's hooks, so the gate
         # would never run; --trust-folder trusts it for this run only (W18).
         command = ["copilot", "-p", objective, "--trust-folder", "--autopilot",
                    "--max-autopilot-continues", str(args.max_continues),
-                   "--max-ai-credits", f"{cap:g}", "--usage-output-file", usage_file]
+                   "--max-ai-credits", f"{cap:g}", "--usage-output-file", usage_file,
+                   *copilot_grant(perimeter)]
     else:
         command = ["codex", "exec", objective]
     ledger.append(book, {"kind": "launch", "run_id": run_id, "goal": args.goal,
@@ -643,7 +744,8 @@ def cmd_override(args) -> int:
     if not args.reason.strip():
         raise Refusal("no_reason", "an override needs a --reason")
     fp = fingerprint(data["objective"],
-                     pin_hashes(target, (data.get("slice") or {}).get("path")))
+                     pin_hashes(target, (data.get("slice") or {}).get("path"),
+                                data.get("perimeter")))
     ledger.append(ledger.ledger_path(target), {"kind": "override", "goal": args.goal,
                                                "fingerprint": fp, "reason": args.reason})
     print(f"ready: override recorded for {args.goal}; re-run check and approve")

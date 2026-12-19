@@ -50,6 +50,14 @@ short goal whose stop condition is the oracle is not penalized. A missing, faile
 malformed judge reply is a concern, never `ready` (ADR-0029). Tests override the
 binary with `SERVO_READY_CLAUDE_BIN`.
 
+The mutation perimeter is a JSON object (bug 008). `allow` is a non-empty list of
+path globs, relative to the target, that the run may edit. `deny` is an optional list of
+globs it may never edit. `commands` is an optional list of the plain commands it may run,
+such as its tests (`"python3 -m pytest"`). Any other key, an absolute or `..` glob, or a
+command with shell syntax is `mutation_perimeter_invalid`. `check` records the
+perimeter in the artifact and pins its hash, so editing it after approval refuses the
+launch (`frozen_hash_mismatch`).
+
 A human then runs `ready.py approve --target T --goal G`. Nothing auto-approves.
 
 ## `launch` — one capped command
@@ -60,7 +68,26 @@ python3 skills/ready/ready.py launch --target T --goal G --host claude|copilot|c
 ```
 
 Prints exactly one host command (exit `0`) or a named refusal on stderr (exit `2`).
-Refusals: no oracle, a missing approved component, an unapproved ready artifact,
+The command grants the worker its tools from the approved perimeter. A headless worker
+with no granted tools can do nothing, and a folder's own settings are ignored where the
+host does not trust it.
+
+- **Claude:** `--permission-mode dontAsk` plus `--settings` with `permissions`, so
+  nothing prompts and any tool call not allowed is denied.
+  - **Allowed:** `Edit`/`Write` on the `allow` globs; `Read`, `Glob`, `Grep`;
+    subagents (`Agent`/`Task`, for jig's unattended review); the perimeter's
+    `commands`, `./oracle.sh`, `git add|commit|status|diff|log` and jig's checker.
+  - **Denied:** `Edit`/`Write` on the `deny` globs, `oracle.sh`, `.servo/**`,
+    `.claude/**`, `.github/**`, each approved component's directory and each judged
+    config; and `git push`.
+  - Project settings, and so the Stop hooks, still load.
+- **Copilot:** `--allow-tool write`, `shell(<command>)` for the same commands and git
+  subcommands, and `--deny-tool 'shell(git push)'`. Copilot has no per-path write rule,
+  so `deny` and the protected paths rest on the launch pins and the gate's own hash
+  checks there.
+
+Refusals: no oracle, an approval with no perimeter (`no_perimeter`, e.g. one from
+before bug 008), an invalid perimeter, a missing approved component, an unapproved ready artifact,
 a dirty tree, a frozen-hash mismatch on `oracle.sh` or a judged component, no
 cap (Copilot needs `--credits` of at least 30 plus the 1.005 soft-cap overrun),
 an oracle slower than the host hook timeout, an oracle that no longer works or already

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import stat
 import subprocess
 import sys
@@ -13,6 +14,10 @@ READY_PY = Path(__file__).resolve().parent / "ready.py"
 GOOD = {"verdict": "ready", "dimensions": [
     {"dimension": d, "status": "ok", "note": ""}
     for d in ("precision", "scope", "stop_conditions", "safety_surface", "contradiction")]}
+
+
+# A perimeter in the shape `check` accepts (bug 008): what the run may edit and run.
+PERIMETER = {"allow": ["src/**"], "deny": ["src/vendor/**"], "commands": ["python3 -m pytest"]}
 
 
 # Never the real, paid judge: a test that forgets its stub fails closed instead.
@@ -62,7 +67,7 @@ def commit(t):
 def target(tmp_path):
     t = tmp_path / "proj"
     install_component(t, "docs/specs/001-a/oracle/a")
-    (t / "perimeter.json").write_text("{}")
+    (t / "perimeter.json").write_text(json.dumps(PERIMETER))
     for cmd in (["init", "-q"], ["add", "-A"],
                 ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
         subprocess.run(["git", "-C", str(t), *cmd], check=True)
@@ -610,3 +615,104 @@ def test_launch_runs_the_approved_oracle_again(target, tmp_path, later, args, co
     else:
         assert proc.returncode == 2 and code in proc.stderr and proc.stdout == ""
         assert not runs  # a refused launch reserves nothing
+
+
+# ---------------------------------------------------------------- bug 008: tool grants
+
+GRANTS = {"claude": ("--permission-mode", "--allowedTools", "--allowed-tools", "--settings"),
+          "copilot": ("--allow-tool", "--allow-all-tools", "--allow-all")}
+
+
+@pytest.mark.parametrize("host,cap", [("claude", ("--budget-usd", "1")),
+                                      ("copilot", ("--credits", "40"))])
+def test_launch_grants_the_headless_worker_its_tools(target, tmp_path, host, cap):
+    """Bug 008: headless, a worker with no granted tools cannot edit, run the tests or
+    commit, so the gate stays at 0 and the Stop hook ends the run as plateau. The printed
+    command must itself grant them: a target's own settings are ignored in an untrusted
+    folder, and hopper runs the command as printed."""
+    approved(target, tmp_path)
+    argv = launch(target, host, *cap).stdout.split()
+    assert any(flag in argv for flag in GRANTS[host]), argv
+
+
+def argv_of(proc):
+    assert proc.returncode == 0, proc.stderr
+    return shlex.split(proc.stdout)
+
+
+def flag_value(argv, flag):
+    assert argv.count(flag) == 1, argv
+    return argv[argv.index(flag) + 1]
+
+
+def test_claude_grant_is_the_perimeter_and_nothing_wider(target, tmp_path):
+    approved(target, tmp_path)
+    argv = argv_of(launch(target, "claude", "--budget-usd", "1"))
+    assert flag_value(argv, "--permission-mode") == "dontAsk"
+    perms = json.loads(flag_value(argv, "--settings"))["permissions"]
+    allow, deny = set(perms["allow"]), set(perms["deny"])
+    for rule in ("Edit(src/**)", "Write(src/**)", "Read", "Glob", "Grep",
+                 "Bash(python3 -m pytest)", "Bash(python3 -m pytest *)", "Bash(./oracle.sh)",
+                 "Bash(git add *)", "Bash(git commit *)", "Agent", "Task"):
+        assert rule in allow, rule
+    component = "docs/specs/001-a/oracle/a"
+    for rule in ("Edit(src/vendor/**)", "Write(src/vendor/**)", "Edit(oracle.sh)",
+                 "Write(oracle.sh)", "Edit(.servo/**)", "Edit(.claude/**)", "Edit(.github/**)",
+                 f"Edit({component}/**)", f"Write({component}/**)",
+                 "Bash(git push)", "Bash(git push *)"):
+        assert rule in deny, rule
+    edits = {r for r in allow if r.startswith(("Edit(", "Write("))}
+    assert edits == {"Edit(src/**)", "Write(src/**)"}
+    assert not {"Bash(*)", "Bash", "Edit", "Write"} & allow
+    for wide in ("bypassPermissions", "acceptEdits", "--dangerously-skip-permissions",
+                 "--allow-dangerously-skip-permissions"):
+        assert wide not in argv
+
+
+def test_copilot_grant_is_scoped_and_denies_push(target, tmp_path):
+    approved(target, tmp_path)
+    argv = argv_of(launch(target, "copilot", "--credits", "40"))
+    allowed = [argv[i + 1] for i, a in enumerate(argv) if a == "--allow-tool"]
+    denied = [argv[i + 1] for i, a in enumerate(argv) if a == "--deny-tool"]
+    for tool in ("write", "shell(python3 -m pytest)", "shell(./oracle.sh)",
+                 "shell(git add)", "shell(git commit)"):
+        assert tool in allowed, tool
+    assert "shell(git push)" in denied
+    assert not any(a.startswith("--allow-all") for a in argv)
+    assert "shell" not in allowed
+
+
+@pytest.mark.parametrize("perimeter", [
+    {}, {"allow": []}, {"allow": "src/**"}, {"allow": [""]}, {"allow": ["/etc/**"]},
+    {"allow": ["../x/**"]}, {"allow": ["src/**"], "command": ["pytest"]},
+    {"allow": ["src/**"], "commands": ["pytest; rm -rf ."]},
+    {"allow": ["src/**"], "deny": "x"}, [],
+])
+def test_check_refuses_a_perimeter_that_grants_nothing_definite(target, tmp_path, perimeter):
+    (target / "perimeter.json").write_text(json.dumps(perimeter))
+    commit(target)
+    proc = check(target, tmp_path)
+    assert proc.returncode == 1, proc.stderr
+    assert "mutation_perimeter_invalid" in proc.stderr
+
+
+def test_check_pins_the_perimeter_and_launch_refuses_an_edit(target, tmp_path):
+    approved(target, tmp_path)
+    data = json.loads((target / ".servo/ready/g.json").read_text())
+    assert data["perimeter"] == "perimeter.json" and "perimeter.json" in data["pins"]
+    wider = {**PERIMETER, "allow": ["**"]}
+    (target / "perimeter.json").write_text(json.dumps(wider))
+    commit(target)
+    proc = launch(target, "claude", "--budget-usd", "1")
+    assert proc.returncode == 2 and "frozen_hash_mismatch" in proc.stderr
+
+
+def test_launch_refuses_an_approval_without_a_perimeter(target, tmp_path):
+    """An artifact from before bug 008 names no perimeter: there is nothing to grant from."""
+    approved(target, tmp_path)
+    path = target / ".servo/ready/g.json"
+    data = json.loads(path.read_text())
+    data.pop("perimeter")
+    path.write_text(json.dumps(data))
+    proc = launch(target, "claude", "--budget-usd", "1")
+    assert proc.returncode == 2 and "no_perimeter" in proc.stderr

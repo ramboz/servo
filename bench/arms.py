@@ -141,7 +141,8 @@ def prepare_target(task: str, arm: str, arm_root: Path, dest: Path, run=subproce
     if task == "T3":
         install_required_overlay(arm_root, dest, fixtures, run)
     write_host_config(dest, arm, host)
-    (dest / "perimeter.json").write_text("{}")
+    (dest / "perimeter.json").write_text(
+        '{"allow": ["**"], "commands": ["python3 -m pytest", "pytest"]}')
     if arm == "reduced":
         seed_approved_component(dest, "base")
     _git(["add", "-A", "-f"], dest, run)

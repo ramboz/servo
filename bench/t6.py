@@ -102,7 +102,7 @@ def _build_reduced(arm_root: Path, target: Path, case: str, env: dict, run) -> N
     _script(target / "oracle.sh", "#!/bin/sh\n" + (
         SLOW_ORACLE if case == "oracle_over_hook_timeout" else OK_ORACLE) + "\n")
     component = seed_approved_component(target, "a")
-    (target / "perimeter.json").write_text("{}")
+    (target / "perimeter.json").write_text('{"allow": ["**"]}')
     (target / "a.txt").write_text("a\n")
     _git(["init", "-q"], target)
     _commit(target)

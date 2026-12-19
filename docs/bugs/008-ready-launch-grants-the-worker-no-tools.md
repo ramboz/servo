@@ -1,8 +1,8 @@
 ---
-status: OPEN
+status: FIXED-PENDING-PROBES
 severity: high
 reported: 2026-12-19
-fix: waiting on the owner's choice (options below)
+regression_test: skills/ready/test_ready.py::test_launch_grants_the_headless_worker_its_tools
 ---
 
 # Bug 008: ready-launch-grants-the-worker-no-tools
@@ -48,8 +48,8 @@ folder those settings are ignored.
 
 ## Repro (test, red on v1-poc 4568d82)
 
-The planned regression test, for `skills/ready/test_ready.py`. It fails on both hosts by
-assertion (`2 failed`). It will be committed with the fix, as one commit, for `jig teeth`:
+The regression test, in `skills/ready/test_ready.py` and committed with the fix in one
+commit for `jig teeth`. On the base it fails on both hosts by assertion (`2 failed`):
 
 ```python
 GRANTS = {"claude": ("--permission-mode", "--allowedTools", "--allowed-tools", "--settings"),
@@ -151,7 +151,50 @@ For option 1 to work:
 - The test command needs a home. Either the perimeter gains a `commands` list, or it's taken
   from the approved oracle component.
 
-## What the owner decides
+## Owner decisions (2026-12-19, in this session)
+
+1. "go with option 1 for bug 008".
+2. The test command comes from a perimeter `commands` list. The perimeter is validated,
+   required by `launch` and pinned.
+3. "Yes, allow subagents": the Claude worker may use `Agent`/`Task` for jig's unattended
+   review demand. Subagents inherit the session's permission rules.
+4. Copilot gets the coarser grant.
+5. Both paid probes: Claude here, Copilot on the owner's Mac.
+
+## Fix
+
+In `skills/ready/ready.py`:
+
+- **`load_perimeter`** validates the shape:
+  - `allow` is non-empty;
+  - `deny` and `commands` are optional;
+  - no other key;
+  - no absolute or `..` glob;
+  - no shell syntax in a command.
+- **`check`** records the perimeter's path in the artifact and pins its hash (also in the
+  fingerprint and `override`).
+- **`launch`** refuses `no_perimeter` and `mutation_perimeter_invalid`, and adds the grant:
+  - `claude_grant`: `--permission-mode dontAsk --settings '{"permissions":{...}}'`;
+  - `copilot_grant`: `--allow-tool` and `--deny-tool`.
+- **`PROTECTED`**, plus each approved component's directory and each judged config, are
+  always denied on Claude.
+
+The benches' `{}` perimeters became valid ones. `bench/live_check.sh` no longer writes an
+allow-list into the fixture and no longer adds `--allow-all-tools`, so it exercises the
+printed grant itself.
+
+**Verified by tests:** the repro test, plus the grant, deny, validation, pin and
+`no_perimeter` tests. Eight mutations of the fix each turn a test red.
+
+**Not yet verified live:** the rule syntax as this host version reads it:
+- `Edit(glob)` paths;
+- the `Bash(python3 */bin/jig *)` mid-pattern wildcard;
+- `--settings` applying in an untrusted folder;
+- Copilot's `shell(...)` form.
+
+The probes check these.
+
+## What the owner decided on
 
 1. Which option: 1 (recommended), 2, or another.
 2. Whether the perimeter becomes required, with a schema and a pin, which changes what `check`

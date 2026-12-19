@@ -114,8 +114,9 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    scaffold. Earlier versions of this step did not register the hook, so a run
    that followed them had no Stop-hook continuation unless you registered it by hand.
    Claude ignores the project's `permissions` in a folder it has never trusted
-   (`claude -p` warns and the run cannot edit), while the Stop hook still runs. Open
-   Claude interactively in the target once and accept the trust dialog first.
+   (`claude -p` warns), while the Stop hook still runs. `ready launch` therefore puts
+   the worker's grant on the command line (`--settings`, from the perimeter; bug 008)
+   instead of relying on the project's settings.
    Copilot skips a repository's hooks in a folder it does not trust, so `ready
    launch` prints `copilot -p` with `--trust-folder`, which trusts the folder for
    that run only.
@@ -129,10 +130,13 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    or add a failing check. Raise it before installing required checks: they pin that line
    of `oracle.sh`.
 3. **ready check**:
-   Write a perimeter file first (any valid JSON; `check` only parses it, so keep
-   it as a note of what the run may touch), e.g. `T/.servo/perimeter.json`:
+   Write a perimeter file first, e.g. `T/.servo/perimeter.json`. It is what the
+   launched worker is granted: it may edit only the `allow` globs, never the `deny`
+   ones, and may run only the `commands` (plus `./oracle.sh`, git add/commit and jig's
+   checker; never `git push`). `check` pins it.
    ```json
-   {"allow": ["src/**", "tests/**"], "deny": [".servo/**", "oracle.sh"]}
+   {"allow": ["src/**", "tests/**"], "deny": ["tests/fixtures/**"],
+    "commands": ["python3 -m pytest"]}
    ```
    ```bash
    python3 <plugin>/skills/ready/ready.py check --target T --goal G \
