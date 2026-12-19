@@ -256,6 +256,9 @@ The four still-open questions:
 
 ## Scaffold-init does not write `<target>/.gitignore`
 
+**Resolved on the v1 line (GH-99):** `init` writes `<target>/.servo/.gitignore` for the files a
+run writes. The text below describes v0.x.
+
 **Deferred:** Slice 003-04 (checkpoint-resume) ships per-run state at `<target>/.servo/runs/<run-id>/state.json`. The spec's close-out item asks: "`.gitignore` updated to ensure `<target>/.servo/runs/` is ignored on the target — confirm spec 001's scaffold already adds this; if not, file a refinement-todo." `skills/scaffold-init/scaffold.py` does not currently touch `<target>/.gitignore`, so a target that runs `/servo:scaffold-init` followed by `/servo:agent-loop` will start checking in `<target>/.servo/runs/*/state.json` (and any future race / hook artifacts) unless the user manually adds the line.
 
 `docs/architecture.md` "Runtime artifacts" already states the paths "are reserved (in `.gitignore`)" — that statement is aspirational, not enforced by the scaffolder.

@@ -708,9 +708,30 @@ def _gate_source() -> Path:
     return _sibling_source("quality-gate", "gate.py")
 
 
+# What servo writes under `.servo/` while it runs: records of one machine, not setup. A
+# tracked one changes with every run, and `ready launch` then refuses `dirty_tree`.
+RUN_PATHS = ("/ready/", "/runs/", "/gate-runs/", "/judge/ledger.jsonl", "/judge/shots/",
+             "__pycache__/")
+
+
+def _ignore_run_files(servo: Path) -> None:
+    """Keep run records out of git (GH-99). Adds to the file; never drops a line of it."""
+    ignore = servo / ".gitignore"
+    try:
+        if ignore.is_symlink():  # git does not read one
+            raise OSError("it is a symbolic link")
+        lines = ignore.read_text().splitlines() if ignore.exists() else []
+        ignore.write_text("".join(
+            f"{line}\n" for line in lines + [p for p in RUN_PATHS if p not in lines]))
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"servo: could not add to {ignore} ({exc}). Ignore these paths under .servo/ "
+              f"yourself: {' '.join(RUN_PATHS)}", file=sys.stderr)
+
+
 def _install_runtime_files(target: Path) -> None:
     """Vendor the gate, the Stop hook and the CI required check (ADR-0044/0045)."""
     servo = target / ".servo"
+    _ignore_run_files(servo)
     gate = servo / "gate.py"
     shutil.copyfile(_gate_source(), gate)
     # The Stop hook imports the run ledger from beside the gate (spend and repeat-failure).

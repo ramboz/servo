@@ -1322,6 +1322,41 @@ class HookRegistrationTests(unittest.TestCase):
         self.assertEqual(run_scaffold(self.target, "--force").returncode, 0)
         self.assertEqual(json.loads(manifest.read_text())["gate_timeout_seconds"], 90)
 
+    def test_git_ignores_what_a_run_writes_under_servo(self):
+        """GH-99: `git add .` must not commit a ready verdict or a run's records."""
+        ignore = self.target / ".servo/.gitignore"
+        ignore.parent.mkdir()
+        ignore.write_text("/mine/\n/runs/")  # the repo's own lines stay, with no repeats
+        subprocess.run(["git", "init", "-q", str(self.target)], check=True)
+        for args in ((), ("--force",)):
+            result = run_scaffold(self.target, *args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(ignore.read_text(), "/mine/\n/runs/\n/ready/\n/gate-runs/\n"
+                         "/judge/ledger.jsonl\n/judge/shots/\n__pycache__/\n")
+        for written in ("ready/g.json", "runs/s.jsonl", "gate-runs/1/gate.json",
+                        "judge/ledger.jsonl", "judge/shots/app.png", "judge/__pycache__/x.pyc",
+                        "judge/config.json"):
+            (self.target / ".servo" / written).parent.mkdir(parents=True, exist_ok=True)
+            (self.target / ".servo" / written).write_text("{}")
+        shown = subprocess.run(["git", "-C", str(self.target), "status", "--porcelain", "-uall"],
+                               capture_output=True, text=True, check=True).stdout
+        for kept in ("install.json", "gate.py", "ledger.py", "stop-hook.sh", ".gitignore",
+                     "judge/config.json"):
+            self.assertIn(f"?? .servo/{kept}\n", shown)
+        for written in ("/ready/", "/runs/", "/gate-runs/", "judge/ledger", "shots",
+                        "__pycache__"):
+            self.assertNotIn(written, shown)
+
+    def test_an_ignore_file_init_cannot_use_does_not_stop_it(self):
+        servo = self.target / ".servo"
+        servo.mkdir()
+        (servo / ".gitignore").symlink_to(self.target / "elsewhere")
+        result = run_scaffold(self.target)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("/judge/shots/", result.stderr)
+        self.assertFalse((self.target / "elsewhere").exists())
+        self.assertTrue((servo / "stop-hook.sh").is_file())
+
     def test_opt_out_writes_no_registration(self):
         result = run_scaffold(self.target, "--no-register-hooks")
         self.assertEqual(result.returncode, 0, result.stderr)
