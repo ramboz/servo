@@ -50,8 +50,9 @@ plugin's `checks.py`, and beta.3 changes that file. After the update:
 - on Claude Code, which installs each version in its own folder, so does any spec-oracle
   once the old folder is gone.
 
-The Stop hook lets a run stop on exit 2, and `launch` does not re-run the oracle, so a
-goal approved under beta.2 would still launch and then stop unchecked.
+`ready check` and `launch` then refuse `oracle_env_error` until you follow the steps below
+(beta.3's `launch` runs the oracle once more; beta.2's did not). A run already going when
+you update is not protected: the Stop hook lets it stop unchecked on exit 2.
 
 1. Replace the hook: copy `templates/stop-hook.sh` from the plugin over
    `.servo/stop-hook.sh`. `gate.py` and `ledger.py` did not change.
