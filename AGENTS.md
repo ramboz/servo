@@ -36,7 +36,8 @@ needs it too, no?" (after "Use strict in CI" for gauge and "Strict in hopper too
 upgrading jig (spec 051).
 
 When upgrading jig, change the tag (`ref`) in `.claude/settings.json`, `JIG_REF` (the commit of that tag) in
-`.github/workflows/jig-check.yml` and the two commands above together.
+`.github/workflows/jig-check.yml`, the two commands above, and the expected commit and tag in
+`scripts/test_jig_pins.py` together.
 
 The owner turns on the branch settings that make this binding: a required `jig-check` check, code owner
 review, and up-to-date branches.
