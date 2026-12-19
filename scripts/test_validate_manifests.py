@@ -1,8 +1,10 @@
 """Guards for dual-host manifest and release-please coherence."""
 
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -23,6 +25,29 @@ class ManifestValidationTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("four plugin manifests agree", proc.stdout)
+
+    def test_claude_marketplace_installs_the_released_tag(self) -> None:
+        """GH-100: from a branch, one version number was installed from two commits."""
+        source = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())[
+            "plugins"][0]["source"]
+        version = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"]
+        self.assertEqual(source["ref"], f"v{version}")
+
+    def test_validator_rejects_a_ref_that_is_not_the_version_tag(self) -> None:
+        for ref in ("v1-poc", "v1.0.0-beta.2"):  # a branch; a release that forgot the ref
+            with self.subTest(ref=ref), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for rel in (*validate_manifests.MANIFESTS,
+                            *(rel for rel, _ in validate_manifests.MARKETPLACES),
+                            validate_manifests.COPILOT_MARKETPLACE):
+                    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(ROOT / rel, root / rel)
+                self.assertEqual(validate_manifests.validate(root), [])
+                path = root / ".claude-plugin" / "marketplace.json"
+                data = json.loads(path.read_text())
+                data["plugins"][0]["source"]["ref"] = ref
+                path.write_text(json.dumps(data))
+                self.assertIn("source.ref must be", " ".join(validate_manifests.validate(root)))
 
     def test_release_please_tracks_every_manifest(self) -> None:
         config = json.loads((ROOT / ".github" / "release-please-config.json").read_text())

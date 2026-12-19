@@ -20,7 +20,9 @@ MANIFESTS = (
 MARKETPLACES = (
     (
         Path(".claude-plugin/marketplace.json"),
-        {"source": "git-subdir", "path": "hosts/claude", "ref": "v1-poc"},
+        # `ref` must be the release tag of the manifests' version, never a branch: one
+        # version number must mean one commit (GH-100). `{version}` is filled in below.
+        {"source": "git-subdir", "path": "hosts/claude", "ref": "v{version}"},
     ),
     (
         Path(".agents/plugins/marketplace.json"),
@@ -130,6 +132,7 @@ def validate(root: Path = ROOT) -> list[str]:
             if not isinstance(source, dict):
                 raise ValueError("servo source must be an object")
             for key, value in expected_source.items():
+                value = value.replace("{version}", str(root_claude.get("version")))
                 if source.get(key) != value:
                     errors.append(
                         f"{rel.as_posix()}: source.{key} must be {value!r}"
