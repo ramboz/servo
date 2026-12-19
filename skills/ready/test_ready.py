@@ -586,3 +586,27 @@ def test_the_paid_judge_runs_only_for_a_usable_oracle(target, tmp_path, body, ju
     assert calls.exists() is judged, proc.stderr
     codes = [c["code"] for c in json.loads((target / ".servo/ready/g.json").read_text())["checks"]]
     assert ("judge_skipped" in codes) is not judged
+
+
+@pytest.mark.parametrize("later,args,code", [
+    ("exit 2\n", (), "oracle_env_error"),
+    ("exit 1\n", (), "oracle_unscored"),
+    ("echo 'oracle: composite=1.0 threshold=0.5'; exit 0\n", (), "oracle_already_passes"),
+    ("sleep 2; " + FAILING, ("--hook-timeout", "1"), "oracle_exceeds_hook_timeout"),
+    (FAILING, (), None)])
+def test_launch_runs_the_approved_oracle_again(target, tmp_path, later, args, code):
+    """A plugin update can break an approved oracle without changing a pinned file: the gate
+    then exits 2 and lets the run stop unchecked. Launch must see the oracle work today."""
+    engine, oracle = tmp_path / "engine.sh", target / "oracle.sh"
+    engine.write_text(FAILING)  # outside the target, like the plugin's checks.py
+    oracle.write_text(oracle.read_text().replace(FAILING, f". '{engine}'\n", 1))
+    commit(target)
+    approved(target, tmp_path)
+    engine.write_text(later)
+    proc = launch(target, "claude", "--budget-usd", "5", *args)
+    runs = json.loads(run("spend", "status", "--target", str(target)).stdout)["runs"]
+    if code is None:
+        assert proc.returncode == 0 and len(runs) == 1, proc.stderr
+    else:
+        assert proc.returncode == 2 and code in proc.stderr and proc.stdout == ""
+        assert not runs  # a refused launch reserves nothing
