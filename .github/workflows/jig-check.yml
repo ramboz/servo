@@ -9,7 +9,7 @@
 # .github/CODEOWNERS).
 #
 # Upgrading jig: bump JIG_REF (a full commit SHA) and the marketplace `ref` in
-# .claude/settings.json together. Both hold the same commit until jig tags it.
+# .claude/settings.json together: JIG_REF is the commit of the tag in `ref`.
 name: jig-check
 on:
   pull_request:
@@ -17,7 +17,7 @@ permissions:
   contents: read
 env:
   JIG_REPO: ramboz/jig
-  JIG_REF: 95df5416803533d91c4f466abef22ed29141d0e2  # tag v3.0.0-beta.11
+  JIG_REF: 0e083e089d4c5b48b396dfac7ca62684c3526b97  # tag v3.0.0-beta.12
   JIG: .jig-tool/v3/plugin/bin/jig
   PYTHONDONTWRITEBYTECODE: "1"
 jobs:
@@ -50,7 +50,10 @@ jobs:
       # could rewrite .jig-tool; nothing from the checker checkout runs after that.
       - name: jig lint
         run: python3 "$JIG" lint
-      - name: jig check --pr
+      # --strict: since jig v3.0.0-beta.12 (spec 152), --pr alone only warns on a missing
+      # review, trailer or Jig-Teeth proof. The owner chose strict for servo on 2026-12-19
+      # (see AGENTS.md, "What CI enforces"). Keep it when upgrading jig.
+      - name: jig check --pr --strict
         env:
           GITHUB_BASE_REF: ${{ github.base_ref }}
-        run: python3 "$JIG" check --pr
+        run: python3 "$JIG" check --pr --strict

@@ -10,9 +10,9 @@ jig is installed as a plugin, never copied into this repo.
 - **Claude Code:** `.claude/settings.json` declares the `jig-v3` marketplace at a release tag and enables
   `jig-v3@jig-v3`. Trust the folder, then run `claude plugin install jig-v3@jig-v3 --scope project` once per
   clone. Cloud sessions ignore marketplaces that a repo declares: add the plugin to your claude.ai account.
-- **GitHub Copilot CLI:** `copilot plugin marketplace add ramboz/jig#v3.0.0-beta.11`, then
+- **GitHub Copilot CLI:** `copilot plugin marketplace add ramboz/jig#v3.0.0-beta.12`, then
   `copilot plugin install jig-v3@jig-v3`.
-- **Codex:** `codex plugin marketplace add ramboz/jig#v3.0.0-beta.11`, then
+- **Codex:** `codex plugin marketplace add ramboz/jig#v3.0.0-beta.12`, then
   `codex plugin add jig-v3@jig-v3`.
 
 The workflow:
@@ -26,8 +26,18 @@ The workflow:
 Specs written before this used jig v2. Parked or dropped ones are `draft` now and keep their v2 status in a
 note. `docs/specs/README.md` is v2's board, frozen.
 
+## What CI enforces
+
+`jig-check` runs `jig lint`, then `jig check --pr --strict`. Since jig v3.0.0-beta.12 (jig spec 152),
+`jig check --pr` without `--strict` fails only on a committed secret, a test or review claim shown to be false,
+or no base to compare with; any other gap, such as a missing review, trailer or `Jig-Teeth` proof, is only a
+warning. With `--strict` every gap fails the PR. The owner chose strict for servo on 2026-12-19: "servo likely
+needs it too, no?" (after "Use strict in CI" for gauge and "Strict in hopper too"). Keep `--strict` when
+upgrading jig (spec 051).
+
 When upgrading jig, change the tag (`ref`) in `.claude/settings.json`, `JIG_REF` (the commit of that tag) in
-`.github/workflows/jig-check.yml` and the two commands above together.
+`.github/workflows/jig-check.yml`, the two commands above, and the expected commit and tag in
+`scripts/test_jig_pins.py` together.
 
 The owner turns on the branch settings that make this binding: a required `jig-check` check, code owner
 review, and up-to-date branches.
