@@ -1,7 +1,10 @@
 import json
+import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -380,3 +383,42 @@ def test_every_w9_fixture_reaches_the_judge(tmp_path, task, sub):
     target = arms.prepare_target(task, "reduced", plan.ROOT, tmp_path / "t", fixture_sub=sub)
     _, code, scored = ready.measure_oracle(target)
     assert (code, scored, ready.oracle_concern(code, scored)) == (1, True, None)
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_a_paid_run_that_is_ended_leaves_no_agent_behind(tmp_path, monkeypatch, interrupted):
+    """The printed command wraps the agent in `timeout`, which cannot pass KILL on."""
+    tool = shutil.which("timeout") or shutil.which("gtimeout")
+    if not tool:
+        pytest.skip("no GNU timeout")
+    monkeypatch.setattr(arms, "PAID_TIMEOUT", 60 if interrupted else 2)
+    pid = tmp_path / "pid"
+    argv = [tool, "60", "sh", "-c", f"echo $$ > '{pid}'; echo started; sleep 20"]
+    if interrupted:
+        def ctrl_c(*_):
+            raise KeyboardInterrupt
+        before = signal.signal(signal.SIGALRM, ctrl_c)
+        signal.alarm(2)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                arms.paid_run(argv)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, before)
+    else:
+        rc, out, err = arms.paid_run(argv)
+        assert rc == 124 and "started" in out and "timeout" in err
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), 0)
+
+
+def test_a_detached_child_does_not_hold_the_bench(monkeypatch):
+    monkeypatch.setattr(arms, "PAID_TIMEOUT", 1)
+    monkeypatch.setattr(arms, "PAID_GRACE", 1)
+    start = time.monotonic()
+    # It leaves the process group and keeps stdout open.
+    body = ("import subprocess, sys, time; print('started', flush=True); "
+            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(12)'], "
+            "start_new_session=True); time.sleep(60)")
+    rc, out, _ = arms.paid_run([sys.executable, "-c", body])
+    assert rc == 124 and "started" in out and time.monotonic() - start < 11

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import stat
 import subprocess
 import sys
@@ -63,6 +64,9 @@ def target(tmp_path):
     t = tmp_path / "proj"
     install_component(t, "docs/specs/001-a/oracle/a")
     (t / "perimeter.json").write_text("{}")
+    (t / ".servo").mkdir()
+    (t / ".servo/.gitignore").write_text("/ready/\n")  # as `init` leaves it
+    (t / ".servo/launch.json").write_text('{"allowed_commands": ["python3"], "timeout_minutes": 1}')
     for cmd in (["init", "-q"], ["add", "-A"],
                 ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
         subprocess.run(["git", "-C", str(t), *cmd], check=True)
@@ -147,7 +151,9 @@ def test_launch_claude_prints_one_capped_command(target, tmp_path):
     approved(target, tmp_path)
     proc = launch(target, "claude", "--budget-usd", "5")
     assert proc.returncode == 0
-    assert proc.stdout.count("\n") == 1 and "--max-budget-usd 5" in proc.stdout
+    words = shlex.split(proc.stdout)  # one command: nothing around it, the objective quoted
+    assert words[0] == "env" and words.count("claude") == 1
+    assert words[words.index("--max-budget-usd") + 1] == "5"
     assert "--bg" not in proc.stdout and "/goal" not in proc.stdout
 
 
@@ -408,7 +414,7 @@ def test_launch_marks_the_run_unattended_and_reserves_its_cap(target, tmp_path):
     import ledger
     assert argv[:3] == ["env", f"{ledger.UNATTENDED_ENV}=1",
                         f"{ledger.RUN_ID_ENV}={entry['run_id']}"]
-    assert argv[3:5] == ["claude", "-p"]
+    assert argv[8:11] == ["60", "claude", "-p"]  # after the `timeout` words
     assert entry["kind"] == "launch" and entry["goal"] == "g" and entry["reserved"] == 5.0
     assert entry["unit"] == "usd" and entry["fingerprint"].startswith("sha256:")
 
@@ -585,7 +591,6 @@ def test_ceiling_is_pinned_at_approval(target, tmp_path):
     assert proc.returncode == 2 and proc.stdout == ""
     assert "spend_ceiling_changed" in proc.stderr and "approve" in proc.stderr
     approved(target, tmp_path)
-    commit(target)  # the helper tracked the ready artifact; keep the tree clean
     assert launch(target, "claude", "--budget-usd", "5").returncode == 0
 
 
