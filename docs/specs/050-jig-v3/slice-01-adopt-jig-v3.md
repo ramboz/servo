@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 ## Slice 050-01 — jig v3 as a pinned plugin, checked in CI, with the old specs mapped

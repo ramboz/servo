@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # Spec 050: servo's v1 line is built with jig v3
