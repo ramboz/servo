@@ -1,5 +1,5 @@
 ---
-status: DEFERRED
+status: draft
 dependencies: [026-01, adr-0031]
 last_verified:
 arch_review: true
@@ -7,6 +7,8 @@ frame_review: true
 ---
 
 ## Slice 026-02 — transport-selection
+
+> jig v2 status: DEFERRED. jig v3 has no such status, so this is `draft`.
 
 **Resolution trigger:** Resume when the **A1 probe can be run on a
 Playwright-equipped machine** and answers the package question below. This slice
@@ -59,3 +61,7 @@ _Deferred pre-implementation. Re-open via DRAFT once A1 is probed._
 <!-- The full AC set from rounds 1-5 is preserved in git history (commits
      906a4f2, a9ce3b5, 9bdfc41, e6332cc) rather than carried here, so a reader
      is not misled into building against ACs whose central fork is unresolved. -->
+
+### Acceptance Criteria
+
+1. To be written when this slice is taken up again.

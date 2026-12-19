@@ -1,11 +1,13 @@
 ---
-status: ABANDONED
+status: draft
 dependencies: [026-02, adr-0031]
 last_verified:
 frame_review: true
 ---
 
 ## Slice 026-04 — authoring-assist
+
+> jig v2 status: ABANDONED. jig v3 has no such status, so this is `draft`.
 
 **Abandonment reason:** two independent re-scopes could not find a version of
 this slice with positive net value, and the second made it worse. The frame
@@ -50,3 +52,7 @@ this slice with positive net value, and the second made it worse. The frame
 
 _Abandoned pre-implementation. Re-open via DRAFT only if a concrete adopter need
 appears that 026-01's guidance and 026-02's docs demonstrably do not serve._
+
+### Acceptance Criteria
+
+1. None: the slice was abandoned (see the reason above).

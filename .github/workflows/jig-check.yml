@@ -1,0 +1,56 @@
+# jig v3 check, plugin mode: jig is not copied into this repo. The checker is fetched
+# from ramboz/jig at a pinned commit, never from the PR head, so a PR cannot edit the
+# code that judges it. Adapted from jig's v3/ci/jig-check.yml, which instead runs a copy
+# of the plugin committed in the repo, taken from the PR base.
+#
+# Residual risk, the same as upstream: this YAML comes from the PR head, so a PR could
+# change JIG_REF or delete the job. Close that with repo settings: a required status
+# check named `jig-check`, and CODEOWNERS review on .github/workflows/ (see
+# .github/CODEOWNERS).
+#
+# Upgrading jig: bump JIG_REF (a full commit SHA) and the marketplace `ref` in
+# .claude/settings.json together. Both hold the same commit until jig tags it.
+name: jig-check
+on:
+  pull_request:
+permissions:
+  contents: read
+env:
+  JIG_REPO: ramboz/jig
+  JIG_REF: 95df5416803533d91c4f466abef22ed29141d0e2  # tag v3.0.0-beta.11
+  JIG: .jig-tool/v3/plugin/bin/jig
+  PYTHONDONTWRITEBYTECODE: "1"
+jobs:
+  check:
+    name: jig-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          # the PR head, not the synthetic merge commit: the review binds to the head tree
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/checkout@v7
+        with:
+          # trusted checker: a pinned jig commit, in its own directory
+          repository: ${{ env.JIG_REPO }}
+          ref: ${{ env.JIG_REF }}
+          path: .jig-tool
+          sparse-checkout: v3/plugin
+          persist-credentials: false
+      - name: trusted checker exists
+        run: |
+          echo .jig-tool >> .git/info/exclude
+          test -f "$JIG" || { echo "no jig checker at $JIG_REPO@$JIG_REF"; exit 1; }
+      # `jig check` runs the test command named in a Jig-Teeth trailer, so the test
+      # runner and the project's dependencies must be installed first.
+      - name: install test dependencies
+        run: python3 -m pip install --quiet pytest
+      # lint runs before check: `jig check` executes the PR's Jig-Teeth command, which
+      # could rewrite .jig-tool; nothing from the checker checkout runs after that.
+      - name: jig lint
+        run: python3 "$JIG" lint
+      - name: jig check --pr
+        env:
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+        run: python3 "$JIG" check --pr
