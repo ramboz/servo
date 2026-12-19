@@ -51,7 +51,8 @@ Prints exactly one host command (exit `0`) or a named refusal on stderr (exit `2
 Refusals: no oracle, a missing approved component, an unapproved ready artifact,
 a dirty tree, a frozen-hash mismatch on `oracle.sh` or a judged component, no
 cap (Copilot needs `--credits` of at least 30 plus the 1.005 soft-cap overrun),
-an oracle slower than the host hook timeout, `--bg`, Codex (unless
+an oracle slower than the host hook timeout, an oracle that no longer works or already
+passes (`launch` runs it once more; a judged component makes its model calls again), `--bg`, Codex (unless
 `--allow-codex`), `spend_ceiling_exhausted`, `spend_ceiling_changed`, `bad_spend_ceiling`
 and `repeat_failure`.
 

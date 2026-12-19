@@ -174,7 +174,9 @@ def oracle_concern(code, scored: bool):
     if code not in (0, 1, None):  # the gate reads any other code as an env error
         return _check("oracle_env_error", "concern",
                       f"oracle.sh exited {code} (environment error, e.g. a component "
-                      "that is approved but not elaborated); the gate would fail open")
+                      "that is approved but not elaborated, or a spec-oracle from before a "
+                      "plugin update: generate, approve and install it again); the gate "
+                      "would fail open")
     if code == 0:
         return _check("oracle_already_passes", "concern",
                       "oracle.sh already passes, so the gate would accept the first stop "
@@ -502,6 +504,24 @@ def cmd_approve(args) -> int:
     return 0
 
 
+def verify_oracle_time(seconds, hook_timeout) -> None:
+    if not isinstance(seconds, (int, float)):
+        raise Refusal("oracle_runtime_unmeasured", "the oracle runtime was not measured")
+    if seconds > hook_timeout:
+        raise Refusal("oracle_exceeds_hook_timeout",
+                      f"oracle took {seconds}s, above the {hook_timeout}s hook timeout")
+
+
+def verify_oracle_now(target: Path, args) -> None:
+    """The approval pins files in the target, not what oracle.sh calls outside it (the
+    plugin's checks.py): run the oracle again, or a broken one lets the run stop unchecked."""
+    seconds, code, scored = measure_oracle(target)
+    verify_oracle_time(seconds, args.hook_timeout)
+    broken = oracle_concern(code, scored)
+    if broken:
+        raise Refusal(broken["code"], broken["message"])
+
+
 def verify_launch(target: Path, args, data: dict) -> None:
     if args.bg:
         raise Refusal("bg_refused", "--bg detaches the run from the Stop hook and the cap")
@@ -533,12 +553,7 @@ def verify_launch(target: Path, args, data: dict) -> None:
         raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}") from exc
     if set(current) != set(pins):
         raise Refusal("frozen_hash_mismatch", "the set of judged components changed since check")
-    seconds = data.get("oracle_seconds")
-    if not isinstance(seconds, (int, float)):
-        raise Refusal("oracle_runtime_unmeasured", "the oracle runtime was not measured at check")
-    if seconds > args.hook_timeout:
-        raise Refusal("oracle_exceeds_hook_timeout",
-                      f"oracle took {seconds}s, above the {args.hook_timeout}s hook timeout")
+    verify_oracle_time(data.get("oracle_seconds"), args.hook_timeout)
     if args.host == "copilot":
         floor = COPILOT_MIN_CREDITS + COPILOT_OVERRUN
         if args.credits is None or args.credits < floor:
@@ -597,6 +612,7 @@ def cmd_launch(args) -> int:
     repeat = repeat_failure_check(target, args.goal, objective, data.get("pins") or {})
     if repeat:
         raise Refusal("repeat_failure", repeat)
+    verify_oracle_now(target, args)  # last of the checks, before any budget is read
     book = ledger.ledger_path(target)
     unit, cap, reserved = budget_within_ceiling(target, args, book)
     run_id = uuid.uuid4().hex[:12]
