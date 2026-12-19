@@ -53,7 +53,7 @@ JUDGE_TIMEOUT = 300
 # No tools, no hooks or settings from the caller, nothing to ask: the judge only reads text.
 JUDGE_ISOLATION = ("--tools", "", "--permission-mode", "plan", "--setting-sources", "")
 ORACLE_TIMEOUT = 120
-HOOK_TIMEOUT_DEFAULT = 30
+HOOK_MARGIN = 10  # gate.py waits 5s before it kills a timed-out oracle; the rest is startup
 COPILOT_MIN_CREDITS = 30
 COPILOT_OVERRUN = 1.005  # measured soft-cap overshoot, spec 041-01
 
@@ -161,7 +161,8 @@ def measure_oracle(target: Path):
     start = time.monotonic()
     try:
         done = subprocess.run([str(oracle_script(target))], cwd=str(target),
-                              capture_output=True, timeout=ORACLE_TIMEOUT)
+                              capture_output=True,
+                              timeout=max(ORACLE_TIMEOUT, ledger.gate_timeout(target)))
     except (OSError, subprocess.TimeoutExpired):
         return None, None, False
     return (round(time.monotonic() - start, 3), done.returncode,
@@ -504,19 +505,66 @@ def cmd_approve(args) -> int:
     return 0
 
 
-def verify_oracle_time(seconds, hook_timeout) -> None:
+def verify_oracle_time(seconds, limit) -> None:
     if not isinstance(seconds, (int, float)):
         raise Refusal("oracle_runtime_unmeasured", "the oracle runtime was not measured")
-    if seconds > hook_timeout:
+    if limit and seconds > limit:
         raise Refusal("oracle_exceeds_hook_timeout",
-                      f"oracle took {seconds}s, above the {hook_timeout}s hook timeout")
+                      f"oracle took {seconds}s, above the {limit:g}s the Stop hook gives it; "
+                      "make it faster, or raise `gate_timeout_seconds` in .servo/install.json")
+
+
+# Per host: the files whose Stop hooks it runs, the event, the timeout key, and the host's own
+# timeout for a hook that names none. Copilot runs the Claude registration too (W18).
+_CLAUDE_HOOKS = (".claude/settings.json", "Stop", "timeout")
+HOOK_FILES = {"claude": (600, (_CLAUDE_HOOKS,)),
+              "copilot": (30, ((".github/hooks/servo-stop.json", "agentStop", "timeoutSec"),
+                               _CLAUDE_HOOKS))}
+
+
+def registered_timeouts(target: Path, host: str):
+    """(file, key, seconds) of each registration of servo's Stop hook that `host` runs."""
+    default, files = HOOK_FILES.get(host, (0, ()))
+    for rel, event, key in files:
+        try:
+            groups = json.loads((target / rel).read_text())["hooks"][event]
+            hooks = [h for g in groups for h in g.get("hooks", [g])]
+            found = [h.get(key, default) for h in hooks
+                     if ".servo/stop-hook.sh" in str(h.get("command") or h.get("bash"))]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue  # not registered here (--no-register-hooks): nothing to compare
+        yield from ((rel, key, s) for s in found if isinstance(s, (int, float)))
+
+
+def verify_stop_hook(target: Path, host: str, limit: float) -> None:
+    """The run is gated by the target's own copies of the hook and ledger, under the host's
+    timeout. Copies that lack the gate's time limit, and a host that cuts the hook off first,
+    both let a slow oracle's run stop unchecked (GH-90)."""
+    plugin = Path(__file__).resolve().parents[2]
+    for name, source in (("stop-hook.sh", plugin / "templates/stop-hook.sh"),
+                         ("ledger.py", plugin / "skills/ready/ledger.py")):
+        copy = target / ".servo" / name
+        if host in HOOK_FILES and copy.is_file() and "gate_timeout" not in copy.read_text():
+            raise Refusal("stale_stop_hook",
+                          f".servo/{name} is from an older servo: a slow oracle would let the run "
+                          f"stop unchecked. Copy {source} over it and commit")
+    for rel, key, seconds in registered_timeouts(target, host):
+        if not limit or seconds < limit + HOOK_MARGIN:
+            raise Refusal("hook_timeout_too_short",
+                          f"{rel} cuts the Stop hook off after {seconds:g}s, before the gate's "
+                          f"own limit ({f'{limit:g}s' if limit else 'none'}) plus {HOOK_MARGIN}s; "
+                          f"set its `{key}` to 600, or the run could stop unchecked")
+
+
+def oracle_limit(target: Path, args) -> float:
+    return ledger.gate_timeout(target) if args.hook_timeout is None else args.hook_timeout
 
 
 def verify_oracle_now(target: Path, args) -> None:
     """The approval pins files in the target, not what oracle.sh calls outside it (the
     plugin's checks.py): run the oracle again, or a broken one lets the run stop unchecked."""
     seconds, code, scored = measure_oracle(target)
-    verify_oracle_time(seconds, args.hook_timeout)
+    verify_oracle_time(seconds, oracle_limit(target, args))
     broken = oracle_concern(code, scored)
     if broken:
         raise Refusal(broken["code"], broken["message"])
@@ -553,7 +601,8 @@ def verify_launch(target: Path, args, data: dict) -> None:
         raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}") from exc
     if set(current) != set(pins):
         raise Refusal("frozen_hash_mismatch", "the set of judged components changed since check")
-    verify_oracle_time(data.get("oracle_seconds"), args.hook_timeout)
+    verify_stop_hook(target, args.host, ledger.gate_timeout(target))
+    verify_oracle_time(data.get("oracle_seconds"), oracle_limit(target, args))
     if args.host == "copilot":
         floor = COPILOT_MIN_CREDITS + COPILOT_OVERRUN
         if args.credits is None or args.credits < floor:
@@ -704,7 +753,8 @@ def parser() -> argparse.ArgumentParser:
         if name == "launch":
             p.add_argument("--host", required=True, choices=("claude", "copilot", "codex"))
             p.add_argument("--max-continues", type=int, default=20)
-            p.add_argument("--hook-timeout", type=float, default=HOOK_TIMEOUT_DEFAULT)
+            p.add_argument("--hook-timeout", type=float, help="seconds the oracle may take "
+                           "(default: the limit the Stop hook gives the gate)")
             p.add_argument("--bg", action="store_true")
             p.add_argument("--allow-codex", action="store_true")
     spend = sub.add_parser("spend").add_subparsers(dest="spend", required=True)

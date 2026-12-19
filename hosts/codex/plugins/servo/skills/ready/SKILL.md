@@ -51,8 +51,10 @@ Prints exactly one host command (exit `0`) or a named refusal on stderr (exit `2
 Refusals: no oracle, a missing approved component, an unapproved ready artifact,
 a dirty tree, a frozen-hash mismatch on `oracle.sh` or a judged component, no
 cap (Copilot needs `--credits` of at least 30 plus the 1.005 soft-cap overrun),
-an oracle slower than the host hook timeout, an oracle that no longer works or already
-passes (`launch` runs it once more; a judged component makes its model calls again), `--bg`, Codex (unless
+an oracle slower than the limit the Stop hook gives it, a registered hook timeout too short
+for that limit (`hook_timeout_too_short`), hook files from an older servo
+(`stale_stop_hook`), an oracle that no longer works or already passes (`launch` runs it once
+more; a judged component makes its model calls again), `--bg`, Codex (unless
 `--allow-codex`), `spend_ceiling_exhausted`, `spend_ceiling_changed`, `bad_spend_ceiling`
 and `repeat_failure`.
 
@@ -63,6 +65,18 @@ Stop hook can read `PEGBOARD_UNATTENDED=1` to know no human is attending (the na
 are a proposal, kept in `ledger.py`). The Stop hook (`.servo/stop-hook.sh`) is the
 only continuation driver, and it gates only runs carrying that signal: in a session a
 person is attending it runs nothing and allows the stop.
+
+**Gate time limit.** The Stop hook gives each gate run 25 seconds, or what the repo sets as
+`"gate_timeout_seconds"` in `.servo/install.json` (`SERVO_GATE_TIMEOUT` overrides both). A
+gate that runs out of time blocks the stop, like a failing score, and the plateau and turn
+brakes still end the run. Any other environment error still allows the stop. The host's
+own hook timeout must be at least 10 seconds longer, or its cut-off would let the run stop
+unchecked: `init` registers 600, and `launch` refuses a shorter one. A target set up before
+this has 30 there and needs two changes: set 600 in `.claude/settings.json` (`timeout`) and
+`.github/hooks/servo-stop.json` (`timeoutSec`), and copy the plugin's
+`templates/stop-hook.sh` and `skills/ready/ledger.py` over the copies in `.servo/`. `launch`
+refuses the old copies (`stale_stop_hook`). A check with its own `timeout` in `checks.json`
+still reports an environment error when it runs out.
 
 ## Across runs — the run ledger
 

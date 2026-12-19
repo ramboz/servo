@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -142,6 +143,23 @@ weighted_sum="0" """.rstrip())
         self.assertEqual(payload["required"]["failed"], ["assertion"])
         self.assertEqual(payload["required"]["unknown"], ["capture"])
         self.assertIn("timeout", str(payload["required"]["items"]))
+
+    def test_a_required_gate_timeout_blocks_the_stop(self):
+        """GH-90: the v2 payload does not name a timeout; the hook must still see one."""
+        self.plan["checks"][0]["command"] = [sys.executable, "-c", "import time; time.sleep(30)"]
+        self.write_plan()
+        self.install_required()
+        hook = self.target / ".servo/stop-hook.sh"
+        root = Path(__file__).resolve().parents[2]
+        hook.write_text((root / "templates/stop-hook.sh").read_text())
+        (hook.parent / "ledger.py").write_text((root / "skills/ready/ledger.py").read_text())
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(self.target),
+               re.search(r'^UNATTENDED_ENV = "(\w+)"', (hook.parent / "ledger.py").read_text(),
+                         re.M)[1]: "1", "SERVO_GATE_TIMEOUT": "1"}
+        result = subprocess.run(["sh", str(hook)], input='{"session_id": "s1"}', text=True,
+                                capture_output=True, env=env, timeout=30)
+        self.assertIn('"decision": "block"', result.stdout, result.stderr)
+        self.assertIn("did not finish in 1s", result.stdout)
 
     def test_ac3_required_residual_and_unknown_family_are_unknown(self):
         for family in ("residual_judgment", "not-a-family", "file_presence"):

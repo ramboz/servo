@@ -74,7 +74,9 @@ has no v1 counterpart: the host or dispatcher picks the work.
   killed before any allowed stop records no end, so it neither stops nor
   releases the goal.
 - `env_error` ends are not failures, so a broken oracle can be relaunched. The
-  gate's fail-open rule (exit 2) is unchanged.
+  gate's fail-open rule (exit 2) is unchanged. Since GH-90 a gate *timeout* is the
+  exception: the Stop hook blocks on it, so a run of timeouts ends in plateau or cap.
+  Raising the limit in `.servo/install.json` is not new evidence; the owner runs `override`.
 
 **Neutral.**
 - On `main`, `oracle_plateau` is the only quarantine trigger. v1 also stops on

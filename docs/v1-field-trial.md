@@ -68,6 +68,15 @@ you update is not protected: the Stop hook lets it stop unchecked on exit 2.
 `ready check` is stricter in beta.3: it refuses an oracle that already passes, crashes,
 or fails without printing a score.
 
+### Moving a target from beta.3 to the next beta
+
+The Stop hook now blocks a stop when the gate runs out of time; beta.3's hook let the run
+stop unchecked. Copy `templates/stop-hook.sh` and `skills/ready/ledger.py` from the plugin
+over the copies in `.servo/`, and set the hook's timeout from 30 to 600 in
+`.claude/settings.json` (`timeout`) and `.github/hooks/servo-stop.json` (`timeoutSec`). Commit
+both. `launch` refuses a target without these changes. If your oracle can take more than 25
+seconds, also raise the limit: see "Gate time limit" in the `ready` skill.
+
 ### Moving a target from beta.1
 
 Updating the plugin does not update a target: its gate, run ledger and Stop hook are

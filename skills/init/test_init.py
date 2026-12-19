@@ -1292,7 +1292,10 @@ class HookRegistrationTests(unittest.TestCase):
         copilot = json.loads((self.target / ".github/hooks/servo-stop.json").read_text())
         (entry,) = copilot["hooks"]["agentStop"]
         self.assertEqual(entry["bash"], "sh .servo/stop-hook.sh")
-        self.assertGreaterEqual(entry["timeoutSec"], 30)
+        settings = json.loads((self.target / ".claude/settings.json").read_text())
+        (claude,) = settings["hooks"]["Stop"][0]["hooks"]
+        # The host must not cut the hook off before a repo-set gate limit: no answer, no gate.
+        self.assertEqual((entry["timeoutSec"], claude["timeout"]), (600, 600))
         self.assertIn("--no-register-hooks", result.stdout)
         manifest = json.loads((self.target / ".servo/install.json").read_text())
         self.assertEqual(manifest["hooks_registered"],
@@ -1309,6 +1312,15 @@ class HookRegistrationTests(unittest.TestCase):
         self.assertEqual(settings["permissions"], {"allow": ["Bash(ls)"]})
         self.assertEqual(self.stop_commands(),
                          ["jig stop", 'sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh"'])
+
+    def test_the_repos_gate_timeout_survives_a_forced_re_init(self):
+        self.assertEqual(run_scaffold(self.target).returncode, 0)
+        manifest = self.target / ".servo/install.json"
+        data = json.loads(manifest.read_text())
+        self.assertNotIn("gate_timeout_seconds", data)
+        manifest.write_text(json.dumps({**data, "gate_timeout_seconds": 90}))
+        self.assertEqual(run_scaffold(self.target, "--force").returncode, 0)
+        self.assertEqual(json.loads(manifest.read_text())["gate_timeout_seconds"], 90)
 
     def test_opt_out_writes_no_registration(self):
         result = run_scaffold(self.target, "--no-register-hooks")

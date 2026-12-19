@@ -574,7 +574,10 @@ def v0_scaffold_markers(target: Path) -> list[str]:
     return found
 
 
-HOOK_TIMEOUT = 30  # seconds; the hook's gate run is capped at 25 (stop-hook.sh)
+# Seconds. Only a backstop: the gate stops a slow oracle first, at ledger.gate_timeout()
+# (25, or the repo's own gate_timeout_seconds), and the hook then blocks the stop. A hook
+# the host itself cuts off blocks nothing.
+HOOK_TIMEOUT = 600
 CLAUDE_HOOK_COMMAND = 'sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh"'
 CLAUDE_HOOK = {"hooks": [{"type": "command", "command": CLAUDE_HOOK_COMMAND,
                           "timeout": HOOK_TIMEOUT}]}
@@ -658,6 +661,11 @@ def install(target: Path, *, force: bool, register: bool = True) -> list:
 
     audit = detect_signals(target)
     oracle_text = _render_oracle(audit["components"])
+    try:  # the repo's own setting outlives a --force re-scaffold
+        kept = {"gate_timeout_seconds":
+                json.loads(manifest_dst.read_text())["gate_timeout_seconds"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        kept = {}
 
     oracle_dst.write_text(oracle_text)
     mode = oracle_dst.stat().st_mode
@@ -670,6 +678,7 @@ def install(target: Path, *, force: bool, register: bool = True) -> list:
         "installed_tier": "tier-0",
         "signals": audit["signals"],
         "components": audit["components"],
+        **kept,
     }
     manifest_dst.parent.mkdir(parents=True, exist_ok=True)
     manifest_dst.write_text(json.dumps(manifest, indent=2) + "\n")
