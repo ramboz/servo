@@ -17,24 +17,24 @@ light.
 
 ### Acceptance criteria
 
-- **AC1** `eval_authoring.py audit <eval>` samples a **mixed pass/fail** set of the
+1. **AC1** `eval_authoring.py audit <eval>` samples a **mixed pass/fail** set of the
   eval's judged cases for human spot-checking, and records the human labels
   alongside the judge scores.
-- **AC2** Computes advisory judge-trust metrics — **fail-precision**,
+2. **AC2** Computes advisory judge-trust metrics — **fail-precision**,
   **pass-miss-rate**, and (where the sample clears a stated minimum floor —
   provisional **≥20 labeled cases**) **score-vs-human drift** — over the labeled
   sample.
-- **AC3** Emits a recommendation `auto` (trust the judge) vs `confirmed-only`
+3. **AC3** Emits a recommendation `auto` (trust the judge) vs `confirmed-only`
   (require human confirmation), derived from stated thresholds (provisional, from
   the surveyed prior art: fail-precision ≥ 0.70, pass-miss-rate ≤ 0.20), as
   **advisory output** — printed/returned, not enforced.
-- **AC4** The audit does **not** alter the composite, the frozen definition, or
+4. **AC4** The audit does **not** alter the composite, the frozen definition, or
   `gate.py`/`oracle.sh` behavior. Auto-demotion of an untrusted judge is explicitly
   **deferred** and recorded in `docs/refinement-todo.md` and spec 008 Open questions
   (a future ADR + slice if a real audit surfaces an untrustworthy judge).
-- **AC5** Audit results (sampled scores, human labels, metrics, recommendation)
+5. **AC5** Audit results (sampled scores, human labels, metrics, recommendation)
   append to the eval's `ledger.jsonl` for auditability (ADR-0005 evidence trail).
-- **AC6** Tests cover: a trustworthy judge yielding `auto`; a judge disagreeing with
+6. **AC6** Tests cover: a trustworthy judge yielding `auto`; a judge disagreeing with
   human labels yielding `confirmed-only`; a below-floor sample suppressing the drift
   metric with a stated caveat rather than reporting a spurious number; the composite
   being provably unchanged by an audit run.

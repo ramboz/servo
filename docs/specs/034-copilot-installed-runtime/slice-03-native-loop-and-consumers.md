@@ -1,5 +1,5 @@
 ---
-status: DEFERRED
+status: draft
 kind: feature
 dependencies: [034-02, adr-0043]
 last_verified:
@@ -8,6 +8,8 @@ frame_review: true
 ---
 
 ## Slice 034-03 - native-loop-and-consumers
+
+> jig v2 status: DEFERRED. jig v3 has no such status, so this is `draft`.
 
 **Goal:** Native loop, checkpoint resume and planned/heartbeat dispatch preserve
 hard requested budgets, oracle authority and independent read-only judges.

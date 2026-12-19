@@ -98,10 +98,13 @@ pre-empted from 032-02.
 - ✅ ADR-0038 Accepted.
 - ✅ Live `copilot` CLI 1.0.86 + jig's shipped `hosts/copilot/` as the reference.
 
-**Acceptance Criteria:** 1 ✅ (contract confirmed vs jig + live CLI) · 2 ✅
-(`Stop`→`agentStop`, live-firing residual recorded) · 3 ✅ (Autopilot no
-oracle-gate) · 4 ✅ (`copilot -p -s` exercised) · 5 ✅ (open questions
-dispositioned, no amendment).
+**Acceptance Criteria:**
+
+1. ✅ (contract confirmed vs jig + live CLI)
+2. ✅ (`Stop`→`agentStop`, live-firing residual recorded)
+3. ✅ (Autopilot no oracle-gate)
+4. ✅ (`copilot -p -s` exercised)
+5. ✅ (open questions dispositioned, no amendment)
 
 **DoD:**
 - [x] Findings filled with commands + observed output (grounding).

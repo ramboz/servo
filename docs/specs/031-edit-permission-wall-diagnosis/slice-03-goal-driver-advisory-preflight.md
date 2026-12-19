@@ -1,10 +1,12 @@
 ---
-status: DEFERRED
+status: draft
 dependencies: [031-02]
 last_verified:
 ---
 
 ## Slice 031-03 — goal-driver-advisory-preflight
+
+> jig v2 status: DEFERRED. jig v3 has no such status, so this is `draft`.
 
 **Goal:** Give the **goal driver** an optional best-effort *ex-ante* capability
 check that can refuse *before* spending the goal budget when a permission wall is

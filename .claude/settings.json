@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "jig-v3": {
+      "source": {
+        "source": "github",
+        "repo": "ramboz/jig",
+        "ref": "v3.0.0-beta.11"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "jig-v3@jig-v3": true
+  }
+}

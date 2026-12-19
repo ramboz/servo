@@ -1,10 +1,12 @@
 ---
-status: DEFERRED
+status: draft
 dependencies: [016-01, 016-02, adr-0016]
 last_verified:
 ---
 
 ## Slice 016-05 — prompt-render
+
+> jig v2 status: DEFERRED. jig v3 has no such status, so this is `draft`.
 
 **Goal (pre-SPIDR — no ACs):** Make the plan's `prompt_ref` a *usable seed prompt*.
 Today 016-01 emits `prompt_ref = str(spec_path)` — a path to the whole `spec.md`
@@ -32,3 +34,7 @@ it), not guessed.
 > lacks the expected section shape. The oracle already encodes the ACs, so the seed
 > need only convey the high-level task + "make `oracle.sh` pass," not restate every
 > criterion.
+
+### Acceptance Criteria
+
+1. To be written when this slice is taken up again.

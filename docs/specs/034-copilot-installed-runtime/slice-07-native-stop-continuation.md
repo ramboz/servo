@@ -1,5 +1,5 @@
 ---
-status: DEFERRED
+status: draft
 kind: feature
 dependencies: [034-01, adr-0043]
 last_verified:
@@ -8,6 +8,8 @@ frame_review: true
 ---
 
 ## Slice 034-07 - native-stop-continuation
+
+> jig v2 status: DEFERRED. jig v3 has no such status, so this is `draft`.
 
 **Goal:** An explicitly installed native meta-judge gates per-turn continuation
 with effective decisions and a bounded retry guard.

@@ -15,22 +15,22 @@ state; the author owns the truth, the skill never fabricates ground truth. This 
 
 ### Acceptance criteria
 
-- **AC1** Scaffold a project-owned dataset file (local file = source of truth, in
+1. **AC1** Scaffold a project-owned dataset file (local file = source of truth, in
   the project's git), seeded from the spec's examples + the slice's listed edge cases.
-- **AC2** Per-case shape:
+2. **AC2** Per-case shape:
   `{id, category ∈ {happy_path | edge_case | skip_case}, scenario, input, expected_output{description, constraints[]?}}`
   (borrowed taxonomy), with a small string-constraint DSL (`==`, `>=`, `<=`) for
   cheap deterministic sub-checks alongside the judged score.
-- **AC3** Minimum-viable-size guidance is surfaced with a stated default floor
+3. **AC3** Minimum-viable-size guidance is surfaced with a stated default floor
   (provisional **≥12 cases**, tuned against the first real eval), but
   the tool **never invents cases or labels** to reach it — an under-sized dataset
   warns, it does not autofill (spec 008 non-goal: no fabricated ground truth).
-- **AC4** The dataset is the hashed artifact ADR-0005 freezes, via the shared
+4. **AC4** The dataset is the hashed artifact ADR-0005 freezes, via the shared
   `validate_freeze`/`definition_hash` in `fidelity_eval.py` (ADR-0024) — a change to
   the dataset refuses as stale.
-- **AC5** Both ground-truthed cases (labels/constraints) and rubric-only judged
+5. **AC5** Both ground-truthed cases (labels/constraints) and rubric-only judged
   cases are supported in one dataset.
-- **AC6** Tests cover: scaffolding from spec examples; an under-floor dataset warning
+6. **AC6** Tests cover: scaffolding from spec examples; an under-floor dataset warning
   without autofill; the dataset hashing/freezing through the shared harness; a mixed
   labeled + rubric-only dataset scoring end-to-end.
 

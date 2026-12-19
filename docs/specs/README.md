@@ -1,5 +1,8 @@
 # Spec Status Board
 
+> **Frozen.** This is jig v2's generated board. It is no longer updated: run `jig status` for open slices.
+> The Notes stay as history.
+
 > Current state of all servo specs. Each spec lives in `NNN-<slug>/spec.md`
 > with one `slice-NN-<slug>.md` file per vertical slice (jig file-per-slice
 > shape), and the lifecycle: `DRAFT → READY_FOR_REVIEW →
