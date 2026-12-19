@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 ## Slice 051-01 — jig v3.0.0-beta.12, with CI running `jig check --pr --strict`

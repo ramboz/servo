@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # Spec 051: servo's CI refuses jig gaps (`jig check --pr --strict`)
