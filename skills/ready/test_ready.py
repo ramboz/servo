@@ -652,7 +652,7 @@ def test_claude_grant_is_the_perimeter_and_nothing_wider(target, tmp_path):
     perms = json.loads(flag_value(argv, "--settings"))["permissions"]
     allow, deny = set(perms["allow"]), set(perms["deny"])
     for rule in ("Edit(src/**)", "Write(src/**)", "Read", "Glob", "Grep",
-                 "Bash(python3 -m pytest)", "Bash(python3 -m pytest *)", "Bash(./oracle.sh)",
+                 "Bash(python3 -m pytest)", "Bash(./oracle.sh)",
                  "Bash(git add *)", "Bash(git commit *)", "Agent", "Task"):
         assert rule in allow, rule
     component = "docs/specs/001-a/oracle/a"
@@ -663,9 +663,12 @@ def test_claude_grant_is_the_perimeter_and_nothing_wider(target, tmp_path):
                  "Bash(git push)", "Bash(git push *)"):
         assert rule in deny, rule
     commands = {r for r in allow if r.startswith("Bash(")}
-    granted = ["python3 -m pytest", "./oracle.sh",
-               *(f"git {sub}" for sub in ("add", "commit", "status", "diff", "log"))]
-    assert commands == {f"Bash({c})" for c in granted} | {f"Bash({c} *)" for c in granted}
+    # Exactly as written: extra arguments could add flags (`make test --eval=...`) or
+    # `git diff --output=oracle.sh`. Only these git subcommands take arguments.
+    exact = {"python3 -m pytest", "./oracle.sh", "git diff", "git log",
+             "git add", "git commit", "git status"}
+    with_args = {"git add", "git commit", "git status"}
+    assert commands == {f"Bash({c})" for c in exact} | {f"Bash({c} *)" for c in with_args}
     edits = {r for r in allow if r.startswith(("Edit(", "Write("))}
     assert edits == {"Edit(src/**)", "Write(src/**)"}
     assert not {"Bash(*)", "Bash", "Edit", "Write"} & allow
@@ -684,8 +687,7 @@ def test_copilot_grant_is_scoped_and_denies_push(target, tmp_path):
         assert tool in allowed, tool
     assert "shell(git push)" in denied
     assert not any(a.startswith("--allow-all") for a in argv)
-    granted = ["python3 -m pytest", "./oracle.sh",
-               *(f"git {sub}" for sub in ("add", "commit", "status", "diff", "log"))]
+    granted = ["python3 -m pytest", "./oracle.sh", "git add", "git commit", "git status"]
     assert set(allowed) == {"write", *(f"shell({c})" for c in granted)}
 
 
@@ -698,6 +700,11 @@ def test_copilot_grant_is_scoped_and_denies_push(target, tmp_path):
     {"allow": ["src/**"], "commands": ["python3 -c import-os"]},
     {"allow": ["src/**"], "commands": ["pytest 'tests'"]},
     {"allow": ["src/**"], "commands": ["pytest tests/[a]*"]},
+    # second review: a bare interpreter, shell or wrapper plus the ` *` rule runs anything
+    *({"allow": ["src/**"], "commands": [c]} for c in (
+        "python3", "python", "node", "perl", "ruby", "bash", "sh", "env", "xargs",
+        "find src", "git", "git diff", "npx jest", "sudo pytest", "src/run.sh",
+        "./src/run.sh", "make")),
 ])
 def test_check_refuses_a_perimeter_that_grants_nothing_definite(target, tmp_path, perimeter):
     (target / "perimeter.json").write_text(json.dumps(perimeter))
@@ -705,6 +712,15 @@ def test_check_refuses_a_perimeter_that_grants_nothing_definite(target, tmp_path
     proc = check(target, tmp_path)
     assert proc.returncode == 1, proc.stderr
     assert "mutation_perimeter_invalid" in proc.stderr
+
+
+@pytest.mark.parametrize("command", ["python3 -m pytest", "pytest -q tests", "npm test",
+                                     "go test ./...", "cargo test", "make test"])
+def test_check_accepts_a_plain_test_command(target, tmp_path, command):
+    (target / "perimeter.json").write_text(json.dumps({"allow": ["src/**"],
+                                                       "commands": [command]}))
+    commit(target)
+    assert check(target, tmp_path).returncode == 0
 
 
 def test_check_pins_the_perimeter_and_launch_refuses_an_edit(target, tmp_path):

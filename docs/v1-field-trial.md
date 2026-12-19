@@ -135,8 +135,9 @@ Use a small repo with tests and a git-clean tree. In a session on that target
 3. **ready check**:
    Write a perimeter file first, e.g. `T/.servo/perimeter.json`. It is what the
    launched worker is granted: it may edit only the `allow` globs, never the `deny`
-   ones, and may run only the `commands` (plus `./oracle.sh`, git add/commit and jig's
-   checker; never `git push`). `check` pins it.
+   ones, and may run only the `commands`, exactly as written (plus `./oracle.sh` and git
+   add/commit/status; never `git push`, and not jig's checker, so under jig's unattended
+   hook the worker hands off). `check` pins it.
    ```json
    {"allow": ["src/**", "tests/**"], "deny": ["tests/fixtures/**"],
     "commands": ["python3 -m pytest"]}

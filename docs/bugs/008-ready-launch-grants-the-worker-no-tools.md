@@ -183,8 +183,17 @@ In `skills/ready/ready.py`:
     the worker wrote: the tests (a `conftest.py`), and `./oracle.sh` itself. So on both
     hosts the launch pins and the gate's own hash checks remain the defence against a
     rewritten oracle.
-- **Perimeter commands** are plain words. Shell syntax, quotes, wildcards and code flags
-  (`-c`, `-e`) are refused: a `*` command would be a `Bash(*)` grant.
+- **Perimeter commands** are plain words, granted exactly as written.
+  - **Refused:** shell syntax, quotes, wildcards and code flags (`-c`, `-e`, `-`); a
+    program given as a path; shells, wrappers and package runners (`bash`, `env`,
+    `xargs`, `find`, `sudo`, `npx`, `awk`, …) and `git`; and a bare interpreter or runner
+    with no module or target (`python3`, `node`, `make`).
+  - **Second review's finding:** `commands: ["python3"]` plus a ` *` rule granted
+    `python3 -c …`, `bash` granted `bash -c …`, and `git` let `git -C . push` around
+    the deny.
+  - **Why exact:** with a ` *` suffix, extra flags could run other code
+    (`make test --eval=…`). Only `git add|commit|status` take arguments. `git diff` and
+    `git log` are granted bare, because `--output=` writes a file.
 - **jig's checker is not granted.** Its path isn't known at launch, and a wildcard rule for
   it (`Bash(python3 */bin/jig *)`, in the first draft) matched any `python3` call. Under
   jig's unattended Stop hook, the worker hands off.
@@ -232,7 +241,23 @@ scratch folder, no permissions in the fixture, a stub readiness judge):
    - It ran `./oracle.sh` and committed.
    - The gate passed on turn 1.
 
-Probe total: $0.0236.
+4. **$0.0071**, on the final grant (exact commands).
+   - The worker's Edit-tool write to `oracle.sh` was denied, so the Edit/Write deny is
+     proven live. `oracle.sh` was unchanged.
+   - It wrote `src/hello.py`, ran `./oracle.sh` and committed.
+   - The gate passed on turn 1.
+
+Probe total: $0.0307.
+
+**Second review:** fail. Blocker (a) was only half closed (see "Perimeter commands"
+above). It is fixed now, with tests for each case. Its nits were also fixed: the stale
+"jig's checker" line in the field-trial doc, and `git diff`/`git log` with `--output=`.
+
+**Deviations from option 1 as written, for the owner:**
+- **Reads:** bare `Read`, `Glob` and `Grep` allow reads anywhere on disk, not only in the
+  folder. The `Read(./**)` form was not probed.
+- **jig's checker:** it isn't granted, so the worker hands off under jig's unattended hook
+  instead of running `jig check --turn`.
 
 **Still not verified live:**
 - a jig plugin enabled in an untrusted folder;

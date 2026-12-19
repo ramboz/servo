@@ -53,12 +53,19 @@ binary with `SERVO_READY_CLAUDE_BIN`.
 The mutation perimeter is a JSON object (bug 008). `allow` is a non-empty list of
 path globs, relative to the target, that the run may edit. `deny` is an optional list of
 globs it may never edit. `commands` is an optional list of the plain commands it may run,
-such as its tests (`"python3 -m pytest"`). It may also run them with extra arguments.
+such as its tests (`"python3 -m pytest"`). It may run each one exactly as written, with
+no extra arguments, since extra flags could run other code (`make test --eval=…`). List
+each variant it needs.
 These are refused as `mutation_perimeter_invalid`:
 - any other key;
 - an absolute, `~` or `..` glob;
 - a command with shell syntax, quotes or wildcards (`*` alone would be all of Bash);
-- a command with a code flag (`-c`, `-e`).
+- a command with a code flag (`-c`, `-e`, `-`);
+- a program given as a path (`src/run.sh`), which the run might be able to edit;
+- a shell, wrapper or package runner (`bash`, `env`, `xargs`, `find`, `sudo`, `npx`,
+  `awk`, …), and `git` (`git -C . push` steps around the push deny);
+- a bare interpreter or runner with no module or target (`python3`, `node`, `make`,
+  `npm`).
 
 `check` records the perimeter in the artifact and pins its hash, so editing it after
 approval refuses the launch (`frozen_hash_mismatch`). The hash is part of the goal's
@@ -82,7 +89,8 @@ host does not trust it.
   nothing prompts and any tool call not allowed is denied.
   - **Allowed:** `Edit`/`Write` on the `allow` globs; `Read`, `Glob`, `Grep`;
     subagents (`Agent`/`Task`, for jig's unattended review); the perimeter's
-    `commands`, `./oracle.sh` and `git add|commit|status|diff|log`. `Read`, `Glob` and
+    `commands` and `./oracle.sh`, exactly; `git add|commit|status` with arguments; and
+    `git diff` and `git log` bare (`--output=` would write a file). `Read`, `Glob` and
     `Grep` are not limited to the folder.
   - **Denied:** `Edit`/`Write` on the `deny` globs, `oracle.sh`, `.servo/**`,
     `.claude/**`, `.github/**`, `.git/**`, the perimeter file, each approved component's

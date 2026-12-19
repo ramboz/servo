@@ -231,11 +231,25 @@ PERIMETER_KEYS = {"allow", "deny", "commands"}
 # which a permission rule would read as a pattern (`*` alone is all of Bash).
 _COMMAND_WORD = re.compile(r"[A-Za-z0-9._/=:,+@%-]+")
 # Flags that turn an interpreter into "run this code" (`python3 -c`, `node -e`).
-_CODE_FLAGS = {"-c", "-e", "--eval", "--command"}
+_CODE_FLAGS = {"-c", "-e", "--eval", "--command", "-"}
+# Programs that run whatever they are given: shells, wrappers, package runners, and git
+# (whose own flags, `git -C . push`, step around the push deny).
+_REFUSED_PROGRAMS = {
+    "sh", "bash", "zsh", "dash", "fish", "ksh", "csh", "tcsh", "env", "xargs", "find",
+    "sudo", "su", "doas", "exec", "eval", "nohup", "timeout", "nice", "time", "command",
+    "builtin", "watch", "git", "npx", "pnpx", "bunx", "awk", "gawk", "sed", "ssh", "curl",
+    "wget"}
+# Interpreters and runners that need a module or a target (`python3 -m pytest`,
+# `make test`): alone they run code from stdin or a default file.
+_NEEDS_ARGUMENT = {"python", "python2", "python3", "node", "perl", "ruby", "php", "deno",
+                   "bun", "lua", "Rscript", "java", "make", "npm", "yarn", "pnpm"}
 # Never editable by the run, whatever its perimeter allows: what judges it, what
 # configures the hosts and their hooks, and git's own config and hooks.
 PROTECTED = ("oracle.sh", ".servo/**", ".claude/**", ".github/**", ".git/**")
-GIT_ALLOWED = ("add", "commit", "status", "diff", "log")
+# Git subcommands the run may use with arguments, and those it may use only bare
+# (`git diff --output=<file>` writes a file).
+GIT_WITH_ARGS = ("add", "commit", "status")
+GIT_BARE = ("diff", "log")
 
 
 def load_perimeter(path: Path) -> dict:
@@ -261,10 +275,15 @@ def load_perimeter(path: Path) -> dict:
             raise ValueError(f"perimeter glob {glob!r} must stay inside the target")
     for command in data.get("commands", []):
         words = command.split()
+        program = words[0]
         if (not all(_COMMAND_WORD.fullmatch(w) for w in words)
-                or _CODE_FLAGS & set(words) or words[0].startswith("-")):
+                or _CODE_FLAGS & set(words) or program.startswith("-")):
             raise ValueError(f"perimeter command {command!r} must be one plain command: "
                              "words only, no shell syntax, quotes, wildcards or `-c`")
+        if "/" in program or program in _REFUSED_PROGRAMS or (
+                program in _NEEDS_ARGUMENT and len(words) < 2):
+            raise ValueError(f"perimeter command {command!r} would run arbitrary code: name "
+                             "a test runner on PATH with its target (`python3 -m pytest`)")
     return {key: [v.strip() for v in data.get(key, [])] for key in PERIMETER_KEYS}
 
 
@@ -291,9 +310,10 @@ def claude_grant(target: Path, perimeter: dict, perimeter_rel=None) -> list:
     allow = ["Read", "Glob", "Grep", "Agent", "Task"]  # subagents: jig's unattended review
     for glob in perimeter["allow"]:
         allow += [f"Edit({glob})", f"Write({glob})"]
-    for command in [*perimeter["commands"], "./oracle.sh"]:
-        allow += [f"Bash({command})", f"Bash({command} *)"]
-    for sub in GIT_ALLOWED:
+    # Exactly as written: extra arguments could add flags (`make test --eval=...`).
+    for command in [*perimeter["commands"], "./oracle.sh", *(f"git {s}" for s in GIT_BARE)]:
+        allow.append(f"Bash({command})")
+    for sub in GIT_WITH_ARGS:
         allow += [f"Bash(git {sub})", f"Bash(git {sub} *)"]
     deny = []
     for glob in [*perimeter["deny"], *protected_paths(target, perimeter_rel)]:
@@ -308,11 +328,13 @@ def claude_grant(target: Path, perimeter: dict, perimeter_rel=None) -> list:
 def grant_note(perimeter: dict) -> str:
     """What the worker may do, said once. In the probe the worker chained an allowed
     command with `echo`, so the whole line was denied, and then asked for approval."""
-    commands = [*perimeter["commands"], "./oracle.sh", *(f"git {s}" for s in GIT_ALLOWED)]
+    exact = [*perimeter["commands"], "./oracle.sh", *(f"git {s}" for s in GIT_BARE)]
     return (
         "This run is unattended: nobody can answer a question or approve a tool. "
         f"You may edit only files matching {', '.join(perimeter['allow'])}. "
-        f"You may run only these commands: {', '.join(commands)}. "
+        f"You may run only these commands, exactly as written, with no extra arguments: "
+        f"{', '.join(exact)}; and {', '.join(f'git {s}' for s in GIT_WITH_ARGS)} "
+        "with arguments. "
         "Run each command on its own: a line that chains, pipes or redirects to any other "
         "program (`;`, `&&`, `|`, `echo`, `>`) is denied whole. Never `git push`. "
         "When a step is denied, do the rest, commit what you have and stop.")
@@ -323,7 +345,7 @@ def copilot_grant(perimeter: dict) -> list:
     the perimeter's `deny` and the protected paths rest on the launch pins and the gate's
     own hash checks there. As on Claude, jig's checker is not granted (hand-off)."""
     tools = ["write", *(f"shell({c})" for c in [*perimeter["commands"], "./oracle.sh"]),
-             *(f"shell(git {sub})" for sub in GIT_ALLOWED)]
+             *(f"shell(git {sub})" for sub in GIT_WITH_ARGS)]
     out = []
     for tool in tools:
         out += ["--allow-tool", tool]
