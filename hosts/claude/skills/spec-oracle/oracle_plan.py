@@ -5,11 +5,15 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import importlib.util
 import json
+import os
 import re
+import shlex
 import sys
+import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -85,6 +89,7 @@ def extract_acs(source_text: str, spec_id: str | None = None) -> list:
             "id": f"AC-{pending['scope']}-{pending['n']}",
             "statement": _statement_text(" ".join(pending["parts"])),
             "source_line": pending["source_line"],
+            "number": pending["number"],
         })
         pending = None
 
@@ -116,6 +121,7 @@ def extract_acs(source_text: str, spec_id: str | None = None) -> list:
             pending = {
                 "scope": scope,
                 "n": counters[scope],
+                "number": int(m.group(1)),  # as written; an id counts positions
                 "source_line": idx + 1,
                 "parts": [m.group(2)],
             }
@@ -242,10 +248,115 @@ def _spec_id_from_path(spec_path: Path) -> str:
     m = _V3_SLICE_PATH_RE.search(spec_path.as_posix())
     return f"{m.group(1)}-{m.group(2)}" if m else spec_path.parent.name
 
+# ---------------------------------------------------------------- tests that already exist
+
+_AC_TEST_RE = re.compile(r"^test_ac_?0*(\d+)(?![0-9])", re.IGNORECASE)
+_SLICE_REF_RE = re.compile(r"(?<![\w-])(\d{3,}-\d{2,})(?![\w-])")
+_SLICE_PATH_REF_RE = re.compile(r"(?<!\d)(\d+)-[^/\s]+/slice-(\d+)-")
+_SKIP_DIRS = {"node_modules", "site-packages", "build", "dist", "__pycache__"}
+
+
+def _test_files(target: Path):
+    for folder, dirs, files in os.walk(target):
+        dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")
+                         and not os.path.exists(os.path.join(folder, d, "pyvenv.cfg")))
+        for name in sorted(files):
+            if re.match(r"(test_.*|.*_test)\.py$", name):
+                yield Path(folder) / name
+
+
+def _ac_tests_in(text: str) -> list:
+    """(criterion number, pytest name) of each test pytest would collect in this file."""
+    try:
+        with warnings.catch_warnings():  # about the target's code, not for this reader
+            warnings.simplefilter("ignore")
+            tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return []
+    found = []
+
+    def collect(body, prefix=""):
+        for node in body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                m = _AC_TEST_RE.match(node.name)
+                if m:
+                    found.append((int(m.group(1)), prefix + node.name))
+            elif isinstance(node, ast.ClassDef) and (
+                    node.name.startswith("Test")
+                    or any(ast.unparse(b).endswith("TestCase") for b in node.bases)):
+                collect(node.body, f"{prefix}{node.name}::")
+    collect(tree.body)
+    return found
+
+
+def find_ac_tests(target: Path, scopes: set) -> tuple:
+    """({AC id: [pytest node ids]}, files left out). Criterion numbers repeat from slice to
+    slice, so a file counts only for the one slice it names: in its file name, or else in
+    its text if it names no other."""
+    tests, left_out = {}, []
+    for path in _test_files(target):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            continue
+        found = _ac_tests_in(text)
+        if not found:
+            continue
+        rel = path.relative_to(target).as_posix()
+        stem = path.stem.replace("_", "-")
+        named = set(re.findall(r"(?<!\d)\d{3,}-\d{2,}(?!\d)", stem))
+        if not named:
+            named = set(_SLICE_REF_RE.findall(text)) | {
+                f"{a}-{b}" for a, b in _SLICE_PATH_REF_RE.findall(text)}
+        if not named or (len(named) > 1 and named & scopes):
+            left_out.append(rel)
+        for scope in named & scopes if len(named) == 1 else ():
+            for n, name in found:
+                tests.setdefault(f"AC-{scope}-{n}", []).append(f"{rel}::{name}")
+    return tests, left_out
+
+
+def _tests_by_ac(acs: list, target: Path) -> dict:
+    """{AC id: [pytest node ids]}; says on stderr which tests it could not use."""
+    numbers: dict = {}
+    for ac in acs:
+        scope = ac["id"][len("AC-"):].rpartition("-")[0]
+        if _SLICE_ID_RE.match(scope):
+            numbers.setdefault(scope, []).append(ac["number"])
+    if not numbers:
+        return {}
+    tests, left_out = find_ac_tests(target, set(numbers))
+    # An id counts positions, and the list parser also counts a nested item or a wrapped line
+    # that starts with a number. The wrong test is worse evidence than none.
+    for scope, written in numbers.items():
+        if written != list(range(1, len(written) + 1)):
+            found = [i for i in tests if i.startswith(f"AC-{scope}-")]
+            for i in found:
+                del tests[i]
+            if found:
+                sys.stderr.write(
+                    f"note: the test_acN tests for {scope} were not used, because its criteria "
+                    f"are numbered {', '.join(map(str, written))}. Number them 1, 2, 3, with no "
+                    "other numbered lines between them, then plan again.\n")
+    if left_out and any(ac["id"] not in tests for ac in acs):
+        sys.stderr.write(
+            f"note: {', '.join(left_out)}: the test_acN tests were not used, because the file "
+            "does not name exactly one slice. Put the slice id in the file name or its "
+            "docstring, then plan again.\n")
+    return tests
+
+
 def build_plan(source_text: str, *, spec_id: str, source_spec_path: str,
-               source_hash: str) -> dict:
-    """Build the full checks.json payload from spec source text."""
-    classified = classify_acs(extract_acs(source_text, spec_id=spec_id))
+               source_hash: str, target: Path | None = None) -> dict:
+    """Build the full checks.json payload from spec source text. With a target, a criterion
+    that already has tests gets the command that runs them."""
+    acs = extract_acs(source_text, spec_id=spec_id)
+    classified = classify_acs(acs)
+    tests = _tests_by_ac(acs, target) if target is not None else {}
+    for entry in classified:
+        if entry["id"] in tests:
+            entry["family"] = "command"
+            entry["command"] = ["python3", "-m", "pytest", "-q", *tests[entry["id"]]]
 
     checks = []
     residual = []
@@ -265,6 +376,7 @@ def build_plan(source_text: str, *, spec_id: str, source_spec_path: str,
                 "family": entry["family"],
                 "source_line": entry["source_line"],
                 "status": "planned",
+                **({"command": entry["command"]} if "command" in entry else {}),
             })
 
     return {
@@ -278,31 +390,45 @@ def build_plan(source_text: str, *, spec_id: str, source_spec_path: str,
         "residual_judgment": residual,
     }
 
-def _render_plan_md(plan: dict) -> str:
-    """Render the human-reviewable plan.md from a checks.json payload."""
+def _cell(value) -> str:
+    return " ".join(str("" if value is None else value).split()).replace("|", "\\|")
+
+
+def _what_runs(check: dict) -> str:
+    """The command a check runs or the path it reads, for a table cell."""
+    value = check.get("command") or check.get("path")
+    if not value:
+        return "_to fill in_"
+    return f"`{_cell(shlex.join(map(str, value)) if isinstance(value, (list, tuple)) else value)}`"
+
+
+def render_plan_md(plan: dict) -> str:
+    """Render the human-reviewable plan.md from a checks.json payload. `approve` renders it
+    again, so hand-written entries with fields missing must not break it."""
     lines = [
-        f"# Spec-oracle plan — {plan['spec_id']}",
+        f"# Spec-oracle plan — {plan.get('spec_id')}",
         "",
-        f"- **Source spec:** `{plan['source_spec_path']}`",
-        f"- **Source hash:** `{plan['source_hash']}`",
-        f"- **Planner version:** {plan['planner_version']}",
-        f"- **Generated:** {plan['generated_at']}",
+        f"- **Source spec:** `{plan.get('source_spec_path')}`",
+        f"- **Source hash:** `{plan.get('source_hash')}`",
+        f"- **Planner version:** {plan.get('planner_version')}",
+        f"- **Generated:** {plan.get('generated_at')}",
+        f"- **Status:** {plan.get('approval_status', 'draft')}",
         "",
-        "> Read-only plan (slice 006-01). No checks are executed and the "
-        "target oracle is not modified. A re-plan is required when the "
+        "> Written from `checks.json` by the planner, and again by `approve`. "
+        "Edit `checks.json`, not this file. A re-plan is required when the "
         "source spec hash changes.",
         "",
         "## Deterministic checks",
         "",
     ]
 
-    if plan["checks"]:
-        lines.append("| AC | Family | Source line | Statement |")
-        lines.append("|---|---|---|---|")
+    if plan.get("checks"):
+        lines.append("| AC | Family | Runs or reads | Source line | Statement |")
+        lines.append("|---|---|---|---|---|")
         for c in plan["checks"]:
-            stmt = c["statement"].replace("|", "\\|")
             lines.append(
-                f"| {c['id']} | `{c['family']}` | {c['source_line']} | {stmt} |")
+                f"| {_cell(c.get('id'))} | `{_cell(c.get('family'))}` | {_what_runs(c)} | "
+                f"{_cell(c.get('source_line'))} | {_cell(c.get('statement'))} |")
     else:
         lines.append("_No deterministic checks planned._")
 
@@ -312,14 +438,12 @@ def _render_plan_md(plan: dict) -> str:
         "",
     ]
 
-    if plan["residual_judgment"]:
+    if plan.get("residual_judgment"):
         lines.append("| AC | Source line | Reason | Suggested review |")
         lines.append("|---|---|---|---|")
         for r in plan["residual_judgment"]:
-            reason = r["reason"].replace("|", "\\|")
-            review = r["suggested_review"].replace("|", "\\|")
-            lines.append(
-                f"| {r['id']} | {r['source_line']} | {reason} | {review} |")
+            lines.append("| " + " | ".join(_cell(r.get(k)) for k in (
+                "id", "source_line", "reason", "suggested_review")) + " |")
     else:
         lines.append("_No residual-judgment ACs — every criterion is "
                      "deterministically coverable._")
@@ -349,13 +473,14 @@ def plan_target(target: Path, spec_path: Path, spec_id: str | None,
         spec_id=resolved_id,
         source_spec_path=source_spec_path or str(spec_path),
         source_hash=source_hash,
+        target=target,
     )
     _warn_if_empty_ac_section(source_text, plan, resolved_id)
 
     out_dir = oracle_dir_for_spec(spec_path.parent, resolved_id, target=target)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "checks.json").write_text(json.dumps(plan, indent=2) + "\n")
-    (out_dir / "plan.md").write_text(_render_plan_md(plan))
+    (out_dir / "plan.md").write_text(render_plan_md(plan))
     return plan
 
 def classify_only(spec_path: Path, spec_id: str | None,

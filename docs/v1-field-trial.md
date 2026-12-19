@@ -79,7 +79,8 @@ if you did that by hand. To move it straight to the current beta:
    signals and rewrites `.github/workflows/servo-gate.yml`, so hand edits to either and
    installed spec-oracle and judge components are lost. It refuses on a target with a
    required policy installed; use a fresh target there.
-2. Run init with `--force`, then reinstall and re-approve the overlays and judges.
+2. Run init with `--force`. Then, for each overlay, run `generate`, `approve` and
+   `install` again, and reinstall and re-approve the judges.
 3. If an overlay's `ledger.jsonl` is tracked, run `git rm --cached` on it. beta.1 did
    not ignore it, every oracle run appends to it, and `launch` then refuses `dirty_tree`.
 4. Commit, then repeat `ready check` and `approve`. Commit again if
@@ -121,8 +122,9 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    launch` prints `copilot -p` with `--trust-folder`, which trusts the folder for
    that run only.
 2. **spec-oracle**: `/servo-v1:spec-oracle` against a short spec. It plans the
-   evidence, then installs an overlay component. Review the checks and fill in each
-   one's `path` or `command` in `checks.json` (approve refuses one it can't run), then approve
+   evidence, then installs an overlay component. A criterion that already has
+   `test_acN_*` tests in a file that names the slice gets the command that runs them.
+   Review the checks and fill in each other one's `path` or `command` in `checks.json` (approve refuses one it can't run), then approve
    the overlay (`oracle_overlay.py approve <target> <spec-dir> <spec-id>`).
    Confirm with `/servo-v1:quality-gate`: it should fail, since the work is not done.
    If it passes, `ready check` refuses (`oracle_already_passes`): raise `THRESHOLD` in

@@ -333,14 +333,16 @@ def _sha256_file(path: Path) -> str:
 def _iso_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-def _load_engine():
-    """Import the sibling check engine for the negative-control runner."""
+def _load_module(name: str, path: Path):
     import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "checks_engine", _SHARED_ENGINE_PATH)
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+def _load_engine():
+    """Import the sibling check engine for the negative-control runner."""
+    return _load_module("checks_engine", _SHARED_ENGINE_PATH)
 
 def approve(target: Path, spec_dir: Path, spec_id: str) -> dict:
     """Freeze the overlay: verify source fidelity, prove every negative control"""
@@ -406,6 +408,11 @@ def approve(target: Path, spec_dir: Path, spec_id: str) -> dict:
             threshold=runtime.threshold_default((target / "oracle.sh").read_text()))
     plan["approval_status"] = "approved"
     plan["approved_at"] = _iso_now()
+    # The planner imports this module, so it is loaded only here. plan.md goes first: a plan
+    # that cannot be shown for review is not approved.
+    plan_md = _load_module("oracle_plan", Path(__file__).with_name("oracle_plan.py")
+                           ).render_plan_md(plan)
+    (oracle_dir / "plan.md").write_text(plan_md)
     checks_json.write_text(json.dumps(plan, indent=2) + "\n")
     return plan
 
