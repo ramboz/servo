@@ -5,7 +5,8 @@ worktrees and sessions. It backs two rules no host enforces on its own:
 - the repeat-failure stop: a goal whose last run ended in plateau or cap is not
   relaunched until a pin changes or the owner overrides.
 
-Servo supervises nothing. Entries come from three moments it already owns:
+Servo supervises nothing. Entries come from four moments it already owns:
+`ready check` appends `judge` before its one paid call and `settle` after it,
 `ready launch` appends `launch` (the run id and the reservation, i.e. the printed
 cap), the Stop hook appends `observe` every turn of a launched run (its decision
 and the spend the host has logged so far), and `reconcile` appends `settle` once
@@ -109,11 +110,12 @@ def _num(value):
 
 
 def runs(entries: list) -> dict:
-    """run_id -> the launch fields plus what the hook and settlement added."""
+    """run_id -> the launch fields plus what the hook and settlement added. A `judge` entry
+    is the readiness judge's one paid call: it is charged like a run, but never launched."""
     out = {}
     for e in entries:
         rid, kind = e.get("run_id"), e.get("kind")
-        if kind == "launch" and rid:
+        if kind in ("launch", "judge") and rid:
             out[rid] = {**e, "observed": None, "settled": None, "end": None, "logs": [],
                         "last_stop": None}
             continue

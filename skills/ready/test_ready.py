@@ -25,9 +25,10 @@ def run(*args, env=None):
                           text=True, env={**os.environ, **NO_JUDGE, **(env or {})})
 
 
-def stub(tmp_path, reply, name="claude-stub"):
+def stub(tmp_path, reply, name="claude-stub", cost=0):
     path = tmp_path / name
-    body = json.dumps({"result": json.dumps(reply)}) if reply is not None else "not json"
+    body = (json.dumps({"result": json.dumps(reply), "total_cost_usd": cost})
+            if reply is not None else "not json")
     path.write_text(f"#!/bin/sh\ncat <<'EOF'\n{body}\nEOF\n")
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
     return {"SERVO_READY_CLAUDE_BIN": str(path)}
@@ -394,8 +395,13 @@ def test_real_spec_oracle_approval_is_counted(tmp_path):
 
 # ---------------------------------------------------------------- run ledger (items 1, 2, 6)
 
-def ledger_of(target):
+def book_of(target):
     return [json.loads(x) for x in (target / ".git/servo/ledger.jsonl").read_text().splitlines()]
+
+
+def ledger_of(target):
+    """The launched runs' entries, without those of the readiness judge."""
+    return [e for e in book_of(target) if not str(e.get("run_id")).startswith("judge-")]
 
 
 def stop(target, decision, run_id):
@@ -484,7 +490,7 @@ def test_bad_ceiling_file_refuses(target, tmp_path):
 
 def test_repeat_failure_refuses_until_a_pin_changes_or_the_owner_overrides(target, tmp_path):
     approved(target, tmp_path)
-    assert not (target / ".git/servo/ledger.jsonl").exists()  # check never writes it
+    assert ledger_of(target) == []  # check records its judge call, and no run
     launch(target, "claude", "--budget-usd", "1")
     stop(target, "plateau", ledger_of(target)[0]["run_id"])
     proc = launch(target, "claude", "--budget-usd", "1")
@@ -604,6 +610,82 @@ def test_ceiling_added_or_removed_after_approval_refuses(target, tmp_path):
     (target / ".servo/spend.json").unlink()
     commit(target)
     assert "spend_ceiling_changed" in launch(target, "claude", "--budget-usd", "5").stderr
+
+
+def spend_status(target, *goal):
+    return json.loads(run("spend", "status", "--target", str(target), *goal).stdout)
+
+
+def test_the_judges_cost_is_printed_and_counts_towards_the_ceiling(target, tmp_path):
+    """GH-97: a check is paid too, and its cost was dropped."""
+    ceiling(target, {"usd": 8, "goals": {"g": {"usd": 5}}})
+    args = ("check", "--target", str(target), "--prompt", "Make tests pass.",
+            "--mutation-perimeter", str(target / "perimeter.json"), "--budget-usd", "5")
+    for goal, cost in (("other", 0.5), ("g", 0.083)):
+        proc = run(*args, "--goal", goal, env=stub(tmp_path, GOOD, cost=cost))
+        assert proc.returncode == 0 and f"the judge cost ${cost:.4f}" in proc.stdout, proc.stderr
+    status = spend_status(target)
+    assert status["spent"]["usd"] == 0.583 and status["remaining"]["usd"] == pytest.approx(7.417)
+    assert status["runs"] == [] and status["unknown_judge_calls"] == 0
+    assert [c["settled"] for c in status["judge_calls"]] == [0.5, 0.083]
+    assert run("approve", "--target", str(target), "--goal", "g").returncode == 0
+    proc = launch(target, "claude", "--budget-usd", "5")
+    assert "--max-budget-usd 4.917" in proc.stdout, proc.stderr
+
+
+def test_an_unknown_judge_cost_is_never_counted_as_zero(target, tmp_path):
+    proc = check(target, tmp_path, None)  # a reply that is not JSON
+    assert proc.returncode == 1 and "cost is unknown" in proc.stderr
+    status = spend_status(target)
+    assert status["unknown_judge_calls"] == 1 and status["spent"]["usd"] == 1
+    (call,) = status["judge_calls"]
+    assert call["settled"] is None
+    assert f"spend record --target {target} --run {call['run_id']} --usd X" in proc.stderr
+    assert run("spend", "record", "--target", str(target), "--run", call["run_id"],
+               "--usd", "0.1").returncode == 0
+    assert spend_status(target)["spent"]["usd"] == 0.1
+
+
+@pytest.mark.parametrize("cost,spent", [(0.2, 0.2), (True, 1), (-1, 1), ("0.1", 1), (None, 1)])
+def test_a_failed_judge_call_still_reports_its_cost(target, tmp_path, cost, spent):
+    env = stub(tmp_path, None)
+    reply = json.dumps({"is_error": True, "result": "over budget", "total_cost_usd": cost})
+    Path(env["SERVO_READY_CLAUDE_BIN"]).write_text(f"#!/bin/sh\necho '{reply}'\nexit 1\n")
+    proc = run("check", "--target", str(target), "--goal", "g", "--prompt", "Make tests pass.",
+               "--budget-usd", "5", env=env)
+    assert proc.returncode == 1 and "judge_unavailable" in proc.stderr
+    assert spend_status(target)["spent"]["usd"] == spent
+
+
+def test_no_judge_call_when_its_cost_cannot_be_recorded(target, tmp_path):
+    called = tmp_path / "called"
+    judge = tmp_path / "judge"
+    judge.write_text(f"#!/bin/sh\ntouch '{called}'\n")
+    judge.chmod(0o755)
+    proc = run("check", "--target", str(target), "--goal", "g", "--prompt", "Make tests pass.",
+               "--budget-usd", "5", env={"SERVO_READY_CLAUDE_BIN": str(judge),
+                                         "SERVO_LEDGER": str(tmp_path)})  # a folder
+    assert proc.returncode == 2 and "ledger_unwritable" in proc.stderr
+    assert not called.exists()
+
+
+def test_a_judge_that_never_started_cost_nothing(target, tmp_path):
+    proc = run("check", "--target", str(target), "--goal", "g", "--prompt", "Make tests pass.",
+               "--budget-usd", "5")  # the default stand-in does not exist
+    assert proc.returncode == 1 and spend_status(target)["spent"]["usd"] == 0
+
+
+def test_the_judge_call_is_capped_and_no_run(target, tmp_path):
+    approved(target, tmp_path)
+    launch(target, "claude", "--budget-usd", "1")
+    stop(target, "plateau", ledger_of(target)[0]["run_id"])
+    env, log = stub(tmp_path, GOOD), tmp_path / "argv"
+    judge = Path(env["SERVO_READY_CLAUDE_BIN"])
+    judge.write_text(f"#!/bin/sh\necho \"$@\" > '{log}'\n" + judge.read_text())
+    proc = run("check", "--target", str(target), "--goal", "g", "--prompt", "Make tests pass.",
+               "--budget-usd", "5", env=env)
+    assert "--max-budget-usd 1 " in log.read_text()
+    assert "repeat_failure" in proc.stderr  # the judge calls did not hide the failed run
 
 
 def test_ceiling_change_is_not_new_evidence_for_a_failed_goal(target, tmp_path):

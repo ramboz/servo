@@ -140,9 +140,10 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    `agentStop`; opt out with `--no-register-hooks`). Commit them. Refuses on a v0.x
    scaffold. Earlier versions of this step did not register the hook, so a run
    that followed them had no Stop-hook continuation unless you registered it by hand.
-   Claude ignores the project's `permissions` in a folder it has never trusted
-   (`claude -p` warns and the run cannot edit), while the Stop hook still runs. Open
-   Claude interactively in the target once and accept the trust dialog first.
+   Claude needs no trusted folder for this: the Stop hook runs in one it has never trusted
+   too, and `ready launch` prints the permissions as flags. What Claude ignores there is the
+   project's own `permissions` and the plugin marketplaces it declares, so install the plugins
+   that the worker needs beforehand.
    Copilot skips a repository's hooks in a folder it does not trust, so `ready
    launch` prints `copilot -p` with `--trust-folder`, which trusts the folder for
    that run only.

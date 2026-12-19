@@ -51,7 +51,9 @@ contradiction. The judge is given the deterministic context (approved components
 the stop condition, cap, perimeter, `--host`) and judges the objective given it, so a
 short goal whose stop condition is the oracle is not penalized. A missing, failed or
 malformed judge reply is a concern, never `ready` (ADR-0029). Tests override the
-binary with `SERVO_READY_CLAUDE_BIN`.
+binary with `SERVO_READY_CLAUDE_BIN`. `check` prints what the call cost and records it in the
+run ledger, so it counts towards the ceiling. The call is capped at $1; a cost the host did
+not report counts as that $1 until `spend record` settles it.
 
 A human then runs `ready.py approve --target T --goal G`. Nothing auto-approves.
 
@@ -139,7 +141,7 @@ stop and the transcript has been quiet for 60s. Servo keeps no price table.
 until it settles. Settle by hand with `ready.py spend record --target T --run R
 --usd X` (e.g. `total_cost_usd` from `claude -p --output-format json`, or 0 for a
 command that never ran). `ready.py spend status --target T [--goal G]` prints the
-ceiling, the charged and remaining budget and every run as JSON.
+ceiling, the charged and remaining budget, every run and every judge call as JSON.
 
 Ceiling, optional, in `.servo/spend.json` (commit it):
 `{"usd": 20, "credits": 1000, "window_days": 7, "goals": {"<goal>": {"usd": 5}}}`.
