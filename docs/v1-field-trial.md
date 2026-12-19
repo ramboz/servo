@@ -1,7 +1,7 @@
 # servo v1 field trial: run it next to main
 
-v1 is in **beta**. It installs as **`servo-v1`** (version `1.0.0-beta.2`, tag
-`v1.0.0-beta.2`), pinned to the `v1-poc`
+v1 is in **beta**. It installs as **`servo-v1`** (version `1.0.0-beta.3`, tag
+`v1.0.0-beta.3`), pinned to the `v1-poc`
 branch. The main plugin stays `servo`. Different plugin, marketplace, skill and
 state-directory names mean neither shadows the other: skills are `/servo-v1:init`
 vs `/servo:init`, and the availability marker lives in `~/.local/state/servo-v1/`.
@@ -30,7 +30,7 @@ Copilot has no documented way to pin a marketplace ref, so use a clone pinned to
 the beta tag:
 
 ```bash
-git clone -b v1.0.0-beta.2 https://github.com/ramboz/servo.git ~/servo-v1
+git clone -b v1.0.0-beta.3 https://github.com/ramboz/servo.git ~/servo-v1
 copilot plugin marketplace add ~/servo-v1
 copilot plugin install servo-v1@servo-v1
 ```
@@ -41,11 +41,38 @@ the clone (nothing is copied), so to move to a later beta run
 `git -C ~/servo-v1 fetch --tags && git -C ~/servo-v1 checkout <tag>` and start a
 new session.
 
-### Moving a target from beta.1 to beta.2
+### Moving a target from beta.2 to beta.3
+
+**Do this before the next unattended run.** An approved spec-oracle points at the
+plugin's `checks.py`, and beta.3 changes that file. After the update:
+
+- a target with required checks returns an environment error (exit 2);
+- on Claude Code, which installs each version in its own folder, so does any spec-oracle
+  once the old folder is gone.
+
+`ready check` and `launch` then refuse `oracle_env_error` until you follow the steps below
+(beta.3's `launch` runs the oracle once more; beta.2's did not). A run already going when
+you update is not protected: the Stop hook lets it stop unchecked on exit 2.
+
+1. Replace the hook: copy `templates/stop-hook.sh` from the plugin over
+   `.servo/stop-hook.sh`. `gate.py` and `ledger.py` did not change.
+2. For each spec-oracle, run `oracle_overlay.py` from the new plugin with the same
+   target, spec directory and spec id: `generate`, then `approve`, then `install`, with
+   the options you first used (such as `--weight` and `--enable-required`). `checks.json`
+   is kept.
+   If `approve` now refuses a check, fill in its missing `path` or `command`.
+3. Run `/servo-v1:quality-gate`. It must not report an environment error.
+4. Commit, then repeat `ready check` and `approve` for every goal. Commit again if
+   `.servo/ready/<goal>.json` is tracked.
+
+`ready check` is stricter in beta.3: it refuses an oracle that already passes, crashes,
+or fails without printing a score.
+
+### Moving a target from beta.1
 
 Updating the plugin does not update a target: its gate, run ledger and Stop hook are
 copies in `.servo/`. A beta.1 target has no run ledger, and its hook is registered only
-if you did that by hand. To move it:
+if you did that by hand. To move it straight to the current beta:
 
 1. Commit everything first. `init --force` rebuilds `oracle.sh` from the detected
    signals and rewrites `.github/workflows/servo-gate.yml`, so hand edits to either and
