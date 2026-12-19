@@ -35,9 +35,10 @@ where the run will start, or commit the approved file with `git add -f`.
 
 The brief is `--prompt`, `--brief-file`, `.servo/goals/G.md`, or a jig v3 slice:
 `--slice docs/specs/NNN-name/slice-MM-x.md` (`--goal` defaults to `NNN-MM`). The slice
-must say `status: ready`; its body becomes the objective, prefixed with its id and the
-`Jig-Spec: NNN-MM` trailer to commit with, and its hash is pinned. servo reads the file
-only; it never imports jig.
+must say `status: ready`; its body becomes the objective, prefixed with its id, the advice to
+follow jig's `build` skill and the `Jig-Spec: NNN-MM` trailer to commit with, and its hash is
+pinned. servo reads the file only; it never imports jig. A Claude worker has the skill only if
+the project's `.claude/settings.json` enables the jig plugin.
 
 Deterministic checks: executable `oracle.sh`, at least one approved
 component (a spec-oracle that `oracle.sh` runs, whose `checks.json` was approved with

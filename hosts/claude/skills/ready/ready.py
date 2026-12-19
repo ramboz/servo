@@ -433,8 +433,10 @@ def read_slice(target: Path, path: Path):
         raise Refusal("slice_not_ready", f"{rel} has status {meta.get('status')!r}; "
                                          "only a `ready` slice may run unattended")
     sid = f"{match.group(1)}-{match.group(2)}"
-    objective = (f"Build jig slice {sid} ({rel}). Its acceptance criteria are the contract; "
-                 f"commit with the trailer `Jig-Spec: {sid}`.\n\n{body}")
+    # Text only: the worker's own jig plugin has the skill; servo imports and checks nothing.
+    objective = (f"Build jig slice {sid} ({rel}). Follow jig's `build` skill, from its first step "
+                 "to its last. The slice's acceptance criteria are the contract; commit with the "
+                 f"trailer `Jig-Spec: {sid}`.\n\n{body}")
     return objective, {"id": sid, "path": rel}
 
 
