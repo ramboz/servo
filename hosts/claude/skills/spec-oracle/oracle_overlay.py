@@ -98,9 +98,30 @@ def _ignore_run_ledger(oracle_dir: Path) -> None:
         ignore.write_text("".join(f"{line}\n" for line in lines + ["ledger.jsonl"]))
 
 
+def ci_runs_the_gate(target: Path) -> bool:
+    """True where `init` scaffolded the servo-gate check: CI has no plugin to point at."""
+    return (target / ".github" / "workflows" / "servo-gate.yml").is_file()
+
+
+def approved_mode(target: Path, oracle_dir: Path) -> Optional[bool]:
+    """True if the approved fragment runs the copy beside the plan, False if it runs a
+    plugin, None if nothing is approved."""
+    try:
+        plan = json.loads((oracle_dir / "checks.json").read_text())
+        fragment = (oracle_dir / "oracle.sh.fragment").read_text()
+    except (OSError, ValueError):
+        return None
+    if not isinstance(plan, dict) or plan.get("approval_status") != "approved":
+        return None
+    engine = re.search(r'"([^"\n]*checks\.py)"', fragment)
+    return bool(engine) and (
+        (target / engine.group(1)).resolve() == (oracle_dir / "checks.py").resolve())
+
+
 def generate(target: Path, spec_dir: Path, spec_id: str, *,
-            vendor_engine: bool = False) -> dict:
-    """Write the fragment (and, opt-in, a vendored copy of the check engine)."""
+            vendor_engine: Optional[bool] = None, keep_copies: bool = False) -> dict:
+    """Write the fragment, and a copy of the check engine where it is needed. `approve`
+    takes a copy it finds as the engine in use, so one that is not needed goes."""
     _validate_spec_id(spec_id)
     oracle_dir = oracle_dir_for_spec(spec_dir, spec_id, target=target)
     checks_json = oracle_dir / "checks.json"
@@ -108,6 +129,8 @@ def generate(target: Path, spec_dir: Path, spec_id: str, *,
         raise FileNotFoundError(
             f"no plan to compile: {checks_json} not found "
             f"(run the spec-oracle planner first)")
+    if vendor_engine is None:  # a new generate needs a new approval: choose afresh
+        vendor_engine = ci_runs_the_gate(target)
 
     try:
         rel_oracle_dir = oracle_dir.resolve().relative_to(target.resolve())
@@ -121,18 +144,23 @@ def generate(target: Path, spec_dir: Path, spec_id: str, *,
 
     _ignore_run_ledger(oracle_dir)
     result = {"fragment": fragment_path}
+    copies = {oracle_dir / "checks.py": _SHARED_ENGINE_PATH,
+              oracle_dir / "gate.py": _REQUIRED_RUNTIME}
+    for copy, source in copies.items():
+        if not vendor_engine:
+            copy.unlink(missing_ok=True)
+        elif not (keep_copies and copy.is_file()):
+            shutil.copyfile(source, copy)
     if vendor_engine:
-        checks_py = oracle_dir / "checks.py"
-        shutil.copyfile(_SHARED_ENGINE_PATH, checks_py)
-        shutil.copyfile(_REQUIRED_RUNTIME, oracle_dir / "gate.py")
-        result["checks_py"] = checks_py
+        result["checks_py"] = oracle_dir / "checks.py"
 
     return result
 
 def install(target: Path, spec_dir: Path, spec_id: str,
-           weight: float = DEFAULT_WEIGHT, *, vendor_engine: bool = False,
-           enable_required: bool = False) -> None:
-    """Splice the overlay component into ``<target>/oracle.sh``."""
+           weight: float = DEFAULT_WEIGHT, *, vendor_engine: Optional[bool] = None,
+           enable_required: bool = False) -> bool:
+    """Splice the overlay component into ``<target>/oracle.sh``; return whether it runs
+    a copy of the engine kept in the repo."""
     _validate_spec_id(spec_id)
     oracle = target / "oracle.sh"
     if not oracle.is_file():
@@ -140,6 +168,10 @@ def install(target: Path, spec_dir: Path, spec_id: str,
             f"oracle.sh not found: {oracle} (scaffold the target first)")
 
     oracle_dir = oracle_dir_for_spec(spec_dir, spec_id, target=target)
+    # An explicit choice wins, then what was approved, then whether CI needs the copy.
+    approved = approved_mode(target, oracle_dir)
+    if vendor_engine is None:
+        vendor_engine = ci_runs_the_gate(target) if approved is None else approved
     required = _required()
     plan = required.load(oracle_dir / "checks.json")
     mode = required.policy_mode(plan)
@@ -148,10 +180,12 @@ def install(target: Path, spec_dir: Path, spec_id: str,
         if mode is None:
             raise ValueError("--enable-required needs explicit approved policy")
         _install_required(target, oracle_dir, spec_id, plan, weight, vendor_engine)
-        return
+        return vendor_engine
     if mode is not None or opted_in:
         raise ValueError("explicit install --enable-required required; no downgrade")
-    generate(target, spec_dir, spec_id, vendor_engine=vendor_engine)
+    # Installing must not swap an approved copy for a newer plugin's: `generate` does that.
+    generate(target, spec_dir, spec_id, vendor_engine=vendor_engine,
+             keep_copies=approved is True)
     try:
         rel_oracle_dir = oracle_dir.resolve().relative_to(target.resolve())
     except ValueError:
@@ -188,6 +222,7 @@ def install(target: Path, spec_dir: Path, spec_id: str,
             raise ValueError("could not find COMPONENTS=( in oracle.sh")
 
     oracle.write_text(text)
+    return vendor_engine
 
 def _install_required(target, oracle_dir, spec_id, plan, weight, vendor_engine):
     """Preflight everything before changing any installation artifact."""
@@ -202,7 +237,8 @@ def _install_required(target, oracle_dir, spec_id, plan, weight, vendor_engine):
     runtime.validate_binding(entry, plan, _load_engine().plan_content_hash(plan), target)
     expected_engine = (oracle_dir / "checks.py" if vendor_engine else _SHARED_ENGINE_PATH)
     if entry["evaluator"]["path"] != runtime.policy_path(expected_engine, target):
-        raise ValueError("evaluator install mode differs from approval")
+        raise ValueError("evaluator install mode differs from approval; "
+                         "generate and approve again to change it")
     text = (target / "oracle.sh").read_text()
     runtime.quality_components(text)
     if runtime.enabled(target):
@@ -389,10 +425,10 @@ def main(argv: Optional[list] = None) -> int:
             sp.add_argument("--enable-required", action="store_true")
         if cmd in ("generate", "install"):
             sp.add_argument("--vendor-engine", dest="vendor_engine",
-                            action="store_true",
-                            help="copy checks.py alongside the plan instead of "
-                                 "referencing the shared plugin-sibling copy "
-                                 "(clone-portability opt-in)")
+                            action=argparse.BooleanOptionalAction, default=None,
+                            help="copy checks.py beside the plan, or point at this "
+                                 "machine's plugin. Default: copy when the repo has the "
+                                 "servo-gate workflow; install keeps what was approved")
     sp = sub.add_parser("uninstall")
     sp.add_argument("target")
     sp.add_argument("spec_id")
@@ -408,8 +444,14 @@ def main(argv: Optional[list] = None) -> int:
                   f"{paths['fragment'].parent}")
         elif args.cmd == "install":
             spec_dir = Path(args.spec_dir)
-            install(target, spec_dir, args.spec_id, args.weight,
-                   vendor_engine=args.vendor_engine, enable_required=args.enable_required)
+            vendored = install(target, spec_dir, args.spec_id, args.weight,
+                               vendor_engine=args.vendor_engine,
+                               enable_required=args.enable_required)
+            if ci_runs_the_gate(target) and not vendored:
+                print(f"warning: {args.spec_id} runs the plugin at {_SHARED_ENGINE_PATH}, "
+                      "which CI does not have, so the servo-gate check can only fail. Run "
+                      "generate, approve and install again.",
+                      file=sys.stderr)
             print(f"servo: installed component {component_name(args.spec_id)} "
                   f"into {target / 'oracle.sh'}")
         elif args.cmd == "uninstall":

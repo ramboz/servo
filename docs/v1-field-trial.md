@@ -1,7 +1,7 @@
 # servo v1 field trial: run it next to main
 
 v1 is in **beta**. It installs as **`servo-v1`** (version `1.0.0-beta.3`, tag
-`v1.0.0-beta.3`), pinned to the `v1-poc`
+`v1.0.0-beta.3`), from the `v1-poc`
 branch. The main plugin stays `servo`. Different plugin, marketplace, skill and
 state-directory names mean neither shadows the other: skills are `/servo-v1:init`
 vs `/servo:init`, and the availability marker lives in `~/.local/state/servo-v1/`.
@@ -20,7 +20,8 @@ mean to take it over.
 /plugin install servo-v1@servo-v1
 ```
 
-The marketplace source is pinned to `ref: v1-poc`, so this never pulls `main`.
+The marketplace list is read from the `v1-poc` branch, and it installs the plugin from the
+latest release tag, so this never pulls `main` or unreleased work.
 Remove: `/plugin uninstall servo-v1@servo-v1` then
 `/plugin marketplace remove servo-v1`.
 
@@ -104,9 +105,9 @@ if you did that by hand. To move it straight to the current beta:
 |---|---|---|
 | Claude Code 2.1.339 | **probed** | `claude plugin validate hosts/claude` passes; `claude --plugin-dir hosts/claude plugin list` shows `servo-v1@inline` loaded beside the installed `servo@ai-pegboard`; `plugin details servo-v1` lists the 5 skills. |
 | Copilot CLI 1.0.125 | **probed** | `copilot --plugin-dir hosts/copilot plugin list` showed `servo-v1 (v1.0.0-poc.1)` under External Plugins beside installed `servo@ai-pegboard`. |
-| Marketplace install, Claude | **doc-only** | Not run. |
+| Marketplace install, Claude | **probed** | With the marketplace file that names the tag, Claude Code 2.1.339 installed `1.0.0-beta.3` at the tag's commit (GH-100). |
 | Marketplace install, Copilot | **probed** | 1.0.0-beta.1 installed from a local clone at the tag (owner-approved); `copilot plugin list` shows it beside `servo@ai-pegboard`. |
-| Copilot ref pinning | **doc-only** | Handled by cloning the branch. |
+| Copilot ref pinning | **doc-only** | Handled by cloning the tag. |
 | Codex | **not covered** | Manifests are renamed (`servo-v1`) but not probed. |
 
 Repeat the probes any time without touching settings:
