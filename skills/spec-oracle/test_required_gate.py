@@ -131,6 +131,20 @@ weighted_sum="0" """.rstrip())
         ledger = [json.loads(line) for line in (self.out / "ledger.jsonl").read_text().splitlines()]
         self.assertEqual(ledger[-1]["run_id"], payload["run_id"])
 
+    def test_a_gate_run_leaves_the_committed_spec_folder_clean(self):
+        """GH-99: a dispatcher publishes a run only from a clean worktree."""
+        def git(*args):
+            return subprocess.run(["git", "-C", str(self.target), "-c", "user.name=t", "-c",
+                                   "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null",
+                                   *args], capture_output=True, text=True, check=True).stdout
+        self.install_required()
+        git("init", "-q")
+        git("add", "-A")
+        git("commit", "-q", "-m", "install")
+        _, payload = self.gate()
+        self.assertTrue((self.out / "runs" / payload["run_id"] / "result.json").is_file())
+        self.assertEqual(git("status", "--porcelain", "-uall", "--", "spec"), "")
+
     def test_ac3_fail_plus_unknown_retains_failure_and_observed_absence(self):
         self.plan["checks"].append({
             "id": "capture", "family": "command", "required": True,
