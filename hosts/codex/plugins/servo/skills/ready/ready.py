@@ -200,6 +200,26 @@ OWNER_FILES = {CEILING: ("spend_ceiling_changed", "ceiling"),
                POLICY: ("launch_policy_changed", "launch policy")}
 
 
+# The target's own copies that run the gate, the settings that say how, the helper that the
+# judge loads before its own copy if it is there (score.py), and the files that register the
+# Stop hook (their `env` reaches it too).
+GATE_FILES = (".servo/gate.py", ".servo/ledger.py", ".servo/stop-hook.sh",
+              ".servo/install.json", ".servo/required-policy.json",
+              ".servo/_common/fidelity_eval.py",
+              ".claude/settings.json", ".github/hooks/servo-stop.json")
+PINS_ENV = "SERVO_APPROVED_PINS"  # templates/stop-hook.sh reads it (bug 012)
+
+
+def scoring_code(target: Path) -> dict:
+    """The state of what decides the score, as the Stop hook compares it: the oracle, the
+    gate's files, approved components and judged configs, and the code beside these (the
+    check engine, the judge). Kept apart from the pins: an update of servo is no new
+    evidence for a goal."""
+    configs = [c.relative_to(target).as_posix() for c in judged_configs(target)]
+    return ledger.approved_state(
+        target, ["oracle.sh", *GATE_FILES, *approved_components(target), *configs])
+
+
 def pin_hashes(target: Path, slice_rel=None, perimeter_rel=None) -> dict:
     pins = {"oracle.sh": sha256_file(oracle_script(target))}
     if perimeter_rel:  # it decides what the run may edit and run (bug 008)
@@ -363,13 +383,29 @@ def protected_paths(target: Path, perimeter_rel=None) -> list:
     return list(dict.fromkeys(paths))
 
 
+_EDIT_RULE = re.compile(r"(Edit|Write|MultiEdit|NotebookEdit)\b|\*|Bash(\(:?\*+\))?$")
+
+
+def verify_project_rules(target: Path) -> None:
+    """In a folder Claude trusts, the project's own allow rules add to the printed ones, so
+    one for edits, or for every command, would let the worker out of its perimeter."""
+    try:
+        rules = json.loads((target / ".claude/settings.json").read_text())["permissions"]["allow"]
+        wide = [r for r in rules if isinstance(r, str) and _EDIT_RULE.match(r)]
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    if wide:
+        raise Refusal("project_allows_edits", f".claude/settings.json allows {wide[0]!r}, which "
+                      "would let the worker edit outside its perimeter; remove that rule")
+
+
 def claude_grant(target: Path, perimeter: dict, perimeter_rel=None, jig=None) -> list:
     """`dontAsk`: nothing prompts, and any tool call not allowed here is denied. Passed as
     `--settings`, which applies in a folder Claude does not trust, where the project's own
     `permissions` are ignored (probe, 2026-12-19); project settings, and so the Stop hooks,
     still load. The denies bind the Edit and Write tools only: a granted command (the tests,
-    `./oracle.sh`) runs code the worker wrote, so the launch pins and the gate's own hash
-    checks stay the defence against a rewritten oracle. jig's checker is granted by the
+    `./oracle.sh`) runs code the worker wrote, so the Stop hook's comparison with the approved
+    hashes (bug 012) is the defence against a rewritten oracle. jig's checker is granted by the
     path `launch --jig` gives, never by a pattern: one for it would grant any `python3`
     call."""
     allow = ["Read", "Glob", "Grep", "Agent", "Task"]  # subagents: jig's unattended review
@@ -417,8 +453,8 @@ def grant_note(perimeter: dict, jig=None) -> str:
 
 def copilot_grant(perimeter: dict, jig=None) -> list:
     """Copilot has no per-path write rule: `write` is folder-wide (the trusted folder), so
-    the perimeter's `deny` and the protected paths rest on the launch pins and the gate's
-    own hash checks there. Its `shell(...)` rules may match by prefix: the coarser grant
+    nothing holds the edits to the perimeter there. The Stop hook compares the approved files
+    that decide the score (bug 012). Its `shell(...)` rules may match by prefix: the coarser grant
     the owner chose."""
     exact = [*perimeter["commands"], "./oracle.sh", *jig_commands(perimeter, jig)]
     tools = ["write", *(f"shell({c})" for c in exact),
@@ -724,11 +760,17 @@ def cmd_check(args) -> int:
     perimeter = (perimeter_rel(target, args.mutation_perimeter)
                  if args.mutation_perimeter and Path(args.mutation_perimeter).is_file() else None)
     pins = pin_hashes(target, slice_info and slice_info["path"], perimeter)
-    if args.host == "claude" or POLICY in pins:
-        try:  # launch refuses; fixing the file then needs this check, and its judge, again
-            launch_policy(target)
+    claude = args.host == "claude" or POLICY in pins
+    # What launch will refuse: fixing the file then needs this check, and its judge, again.
+    for host, verify in (
+            (args.host or "claude", lambda: verify_stop_hook(
+                target, args.host or "claude", ledger.gate_timeout(target))),
+            ("claude", lambda: claude and launch_policy(target)),
+            ("claude", lambda: claude and verify_project_rules(target))):
+        try:
+            verify()
         except Refusal as refusal:
-            print(f"ready: note: `launch` for Claude will refuse ({refusal.code}): {refusal}",
+            print(f"ready: note: `launch` for {host} will refuse ({refusal.code}): {refusal}",
                   file=sys.stderr)
     repeat = repeat_failure_check(target, args.goal, objective, pins)
     if repeat:
@@ -748,7 +790,7 @@ def cmd_check(args) -> int:
         "verdict": verdict, "reasons": reasons, "checks": checks, "slice": slice_info,
         "perimeter": perimeter,
         "approval_status": "proposed",
-        "pins": pins, "oracle_seconds": seconds,
+        "pins": pins, "scoring_code": scoring_code(target), "oracle_seconds": seconds,
         "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     path = artifact_path(target, args.goal)
@@ -776,7 +818,8 @@ def verify_oracle_time(seconds, limit) -> None:
     if limit and seconds > limit:
         raise Refusal("oracle_exceeds_hook_timeout",
                       f"oracle took {seconds}s, above the {limit:g}s the Stop hook gives it; "
-                      "make it faster, or raise `gate_timeout_seconds` in .servo/install.json")
+                      "make it faster, or raise `gate_timeout_seconds` in .servo/install.json; "
+                      "then run check and approve again")
 
 
 # Per host: the files whose Stop hooks it runs, the event, the timeout key, and the host's own
@@ -804,21 +847,27 @@ def registered_timeouts(target: Path, host: str):
 def verify_stop_hook(target: Path, host: str, limit: float) -> None:
     """The run is gated by the target's own copies of the hook and ledger, under the host's
     timeout. Copies that lack the gate's time limit, and a host that cuts the hook off first,
-    both let a slow oracle's run stop unchecked (GH-90)."""
+    both let a slow oracle's run stop unchecked (GH-90). A hook that does not compare the
+    approved files lets a worker pass by weakening its oracle (bug 012)."""
     plugin = Path(__file__).resolve().parents[2]
     for name, source in (("stop-hook.sh", plugin / "templates/stop-hook.sh"),
                          ("ledger.py", plugin / "skills/ready/ledger.py")):
         copy = target / ".servo" / name
-        if host in HOOK_FILES and copy.is_file() and "gate_timeout" not in copy.read_text():
+        needs = ("gate_timeout", PINS_ENV if name == "stop-hook.sh" else "def changed(")
+        text = copy.read_text() if copy.is_file() else ""
+        if (host in HOOK_FILES and (target / ".servo/stop-hook.sh").is_file()
+                and not all(word in text for word in needs)):
             raise Refusal("stale_stop_hook",
-                          f".servo/{name} is from an older servo: a slow oracle would let the run "
-                          f"stop unchecked. Copy {source} over it and commit")
+                          f".servo/{name} is from an older servo: a slow or an edited oracle would "
+                          f"let the run stop unchecked. Copy {source} over it, commit, then run "
+                          "check and approve again")
     for rel, key, seconds in registered_timeouts(target, host):
         if not limit or seconds < limit + HOOK_MARGIN:
             raise Refusal("hook_timeout_too_short",
                           f"{rel} cuts the Stop hook off after {seconds:g}s, before the gate's "
                           f"own limit ({f'{limit:g}s' if limit else 'none'}) plus {HOOK_MARGIN}s; "
-                          f"set its `{key}` to 600, or the run could stop unchecked")
+                          f"set its `{key}` to 600, or the run could stop unchecked, commit, "
+                          "then run check and approve again")
 
 
 def oracle_limit(target: Path, args) -> float:
@@ -854,6 +903,11 @@ def verify_pins(target: Path, args, data: dict) -> None:
         raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}") from exc
     if set(current) != set(pins):
         raise Refusal("frozen_hash_mismatch", "the set of judged components changed since check")
+    approved, now = data.get("scoring_code") or {}, scoring_code(target)
+    changed = sorted(k for k in {*approved, *now} if approved.get(k, "") != now.get(k, ""))
+    if changed:
+        raise Refusal("frozen_hash_mismatch", f"{', '.join(changed)} changed since ready check; "
+                                              "re-run check and approve again")
 
 
 def verify_launch(target: Path, args, data: dict) -> None:
@@ -874,8 +928,8 @@ def verify_launch(target: Path, args, data: dict) -> None:
                       "nothing to grant the run; re-run check with --mutation-perimeter")
     if tree_state(target) != "clean":
         raise Refusal("dirty_tree", "the work tree must be clean (tracked files) and in git")
+    verify_stop_hook(target, args.host, ledger.gate_timeout(target))  # fixing it changes a pin
     verify_pins(target, args, data)
-    verify_stop_hook(target, args.host, ledger.gate_timeout(target))
     verify_oracle_time(data.get("oracle_seconds"), oracle_limit(target, args))
     if args.host == "copilot":
         floor = COPILOT_MIN_CREDITS + COPILOT_OVERRUN
@@ -889,6 +943,7 @@ def verify_launch(target: Path, args, data: dict) -> None:
         if args.budget_usd is None or args.budget_usd <= 0:
             raise Refusal("no_cap", "Claude needs a positive --budget-usd")
         launch_policy(target)
+        verify_project_rules(target)
         timeout_command()
 
 
@@ -956,15 +1011,17 @@ def personal_instructions(target: Path) -> list:
 
 
 def claude_command(target: Path, objective: str, cap: float, perimeter: dict,
-                   perimeter_rel=None, jig=None) -> list:
+                   perimeter_rel=None, jig=None, env=None) -> list:
     """Complete on its own: a dispatcher runs it as printed (spec 052). Claude has no time
     limit of its own, and without the rest it would start with the user's setup. What it may
     edit and run is the approved perimeter's grant (bug 008), and the note that says so
-    follows the objective."""
+    follows the objective. The settings repeat `env`: the project's own settings, which a
+    script can write during the run, would otherwise replace it (bug 012)."""
     policy = launch_policy(target)
     grant = claude_grant(target, perimeter, perimeter_rel, jig)
     at = grant.index("--settings") + 1
-    grant[at] = json.dumps({**json.loads(grant[at]), "autoMemoryEnabled": False,
+    grant[at] = json.dumps({**json.loads(grant[at]), "env": env or {},
+                            "autoMemoryEnabled": False,
                             "disableClaudeAiConnectors": True,
                             "claudeMdExcludes": personal_instructions(target)},
                            separators=(",", ":"))
@@ -1031,10 +1088,16 @@ def cmd_launch(args) -> int:
     book = ledger.ledger_path(target)
     unit, cap, reserved = budget_within_ceiling(target, args, book)
     run_id = uuid.uuid4().hex[:12]
-    env = ["env", f"{ledger.UNATTENDED_ENV}=1", f"{ledger.RUN_ID_ENV}={run_id}"]
+    # The approved hashes travel in the worker's own environment, out of reach of the scripts
+    # it runs. Not among them, as they do not decide the score: the slice, which the worker
+    # marks done, the owner's settings and the perimeter.
+    given = {ledger.UNATTENDED_ENV: "1", ledger.RUN_ID_ENV: run_id,
+             PINS_ENV: json.dumps(data["scoring_code"], separators=(",", ":"))}
+    env = ["env", *(f"{name}={value}" for name, value in given.items())]
     usage_file = None
     if args.host == "claude":
-        command = claude_command(target, objective, cap, perimeter, data["perimeter"], jig)
+        command = claude_command(target, objective, cap, perimeter, data["perimeter"], jig,
+                                 given)
     elif args.host == "copilot":
         usage_file = str(book.parent / "usage" / f"{run_id}.json")
         # A -p run in an untrusted folder skips the repository's hooks, so the gate

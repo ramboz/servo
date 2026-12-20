@@ -78,6 +78,12 @@ over the copies in `.servo/`, and set the hook's timeout from 30 to 600 in
 both. `launch` refuses a target without these changes. If your oracle can take more than 25
 seconds, also raise the limit: see "Gate time limit" in the `ready` skill.
 
+That hook also compares the files that decide the score with the versions you approved, and only
+a run started with a command from the new `launch` can end as `pass`. Throw away commands that an
+older `launch` printed. From now on, a change to `oracle.sh`, the approved checks or servo's own
+files in `.servo/`, including a new `gate_timeout_seconds`, needs `check` and `approve` again. So
+does a change to `.claude/settings.json` or `.github/hooks/servo-stop.json`.
+
 Launching Claude now needs `.servo/launch.json`, which says only how long the worker may run
 (`{"timeout_minutes": 40}`; see "What a Claude worker may do" in the `ready` skill). What the
 worker may edit and run comes from the mutation perimeter (bug 008): list its commands in the
@@ -85,6 +91,8 @@ perimeter's `commands`, not in `launch.json`, which refuses `allowed_commands`. 
 must be valid (`allow` is required), and an approval from before bug 008 names none, so
 `launch` refuses it (`no_perimeter`). Commit both files, then run `check` and `approve` again.
 If a dispatcher of yours adds flags to the printed command, drop them: the command is complete.
+Remove any `permissions.allow` rule for edits (`Edit`, `Write`) or for every command (`Bash`) from the project's
+`.claude/settings.json`: `launch` refuses it, since it would widen the perimeter.
 
 `init` now writes `.servo/.gitignore`. To get the same in an existing target, put `/ready/`,
 `/runs/`, `/gate-runs/`, `/judge/ledger.jsonl`, `/judge/shots/` and `__pycache__/` in that

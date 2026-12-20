@@ -15,12 +15,17 @@ at its full reservation until settled (or at what was observed, if more).
 
 The default path is `<git common dir>/servo/ledger.jsonl`, shared by every
 worktree of a clone and never committed; `SERVO_LEDGER` overrides it.
+
+It also holds what `launch` and the Stop hook must agree on: the gate's time limit and the
+approved state of the files that decide the score (bug 012).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import shutil
 import subprocess
 import time
 from datetime import datetime, timedelta, timezone
@@ -60,6 +65,72 @@ def gate_timeout(target: Path) -> float:
         if 0 <= seconds < float("inf"):
             return int(seconds) if seconds == int(seconds) else seconds
     return GATE_TIMEOUT_DEFAULT
+
+
+# In the folders that no worker may edit (`.servo/`, each approved component's), every file
+# counts as code but these. A judge's own freeze covers the data that it reads.
+DATA = (".md", ".txt", ".json", ".jsonl", ".log", ".png", ".jpg", ".jpeg", ".gif", ".svg",
+        ".html", ".css", ".pdf", ".csv", ".yml", ".yaml", ".toml")
+# What a run writes there itself (see `changed` for the first), and installed packages.
+NOT_CODE = {"__pycache__", "runs", "gate-runs", "ready", "shots", "node_modules", "venv", ".venv"}
+
+
+def _is_code(name: str) -> bool:
+    name = name.lower()  # as a Mac's file system compares names
+    return name == "package.json" or not name.startswith(".") and not name.endswith(DATA)
+
+
+def _state(root: Path, rel: str):
+    """A file's hash, and where it really is if a link leads there: Python looks for imports
+    beside the real file. None for a file that is missing or unreadable."""
+    path = root / rel
+    if not os.path.lexists(path):
+        return None
+    try:
+        real = path.resolve()
+        digest = "folder" if path.is_dir() else "no file" if not path.is_file() else (
+            "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest())
+    except OSError:
+        return None
+    return digest if real == path else f"{digest} at {os.path.relpath(real, root)}"
+
+
+def _folders(root: Path, names) -> set:
+    """The folders of these files, less the root and the hosts' own (no check loads code there)."""
+    return {(root / rel).parent for rel in names
+            if Path(rel).parts[0] not in (".claude", ".github")} - {root}
+
+
+def approved_state(target: Path, names) -> dict:
+    """{path: state} of the named files, missing ones too, and of all code in their folders,
+    since a check may load what lies beside it. Called with the paths it returned, it finds
+    the same files again if nothing changed."""
+    root = Path(target).resolve()
+    found = {root / rel for rel in names}
+
+    def unlisted(error):  # a file in it can still be loaded by name
+        if os.path.lexists(error.filename):
+            found.add(Path(error.filename))
+
+    for top in _folders(root, names):
+        for folder, folders, files in os.walk(top, onerror=unlisted):
+            here = Path(folder)
+            folders[:] = [f for f in folders if f not in NOT_CODE]
+            found |= {here / f for f in folders if (here / f).is_symlink()}  # not walked
+            found |= {here / f for f in files if _is_code(f)}
+    return {p.relative_to(root).as_posix(): _state(root, p.relative_to(root)) for p in found}
+
+
+def changed(target: Path, approved: dict) -> list:
+    """The paths whose state is not the approved one, new code beside them included. Cached
+    bytecode is removed first, since it can be forged; if that fails it counts as well."""
+    root = Path(target).resolve()
+    caches = [folder / "__pycache__" for folder in _folders(root, approved)]
+    for cache in caches:
+        shutil.rmtree(cache, ignore_errors=True)
+    now = approved_state(root, approved)
+    return sorted([c.relative_to(root).as_posix() for c in caches if os.path.lexists(c)]
+                  + [rel for rel in now if rel not in approved or now[rel] != approved[rel]])
 
 
 def ledger_path(target: Path) -> Path:

@@ -78,8 +78,9 @@ def test_the_time_limit_follows_the_unchanged_env_prefix(target, tmp_path):
     (entry,) = ledger_of(target)
     assert argv[:3] == ["env", f"{ledger.UNATTENDED_ENV}=1",
                         f"{ledger.RUN_ID_ENV}={entry['run_id']}"]
-    assert argv[3] in ("timeout", "gtimeout")
-    assert argv[4:11] == ["-s", "INT", "-k", "60", "90", "claude", "-p"]
+    assert argv[3].startswith(f"{ready.PINS_ENV}=")
+    assert argv[4] in ("timeout", "gtimeout")
+    assert argv[5:12] == ["-s", "INT", "-k", "60", "90", "claude", "-p"]
 
 
 @pytest.mark.parametrize("answers", [True, False])
@@ -109,7 +110,7 @@ def test_no_timeout_command_is_refused(target, tmp_path):
     (tools / "gtimeout").symlink_to("/bin/sh")
     proc = run("launch", "--target", str(target), "--goal", "g", "--host", "claude", *BUDGET,
                env={"PATH": str(tools)})
-    assert shlex.split(proc.stdout)[3] == "gtimeout", proc.stderr
+    assert shlex.split(proc.stdout)[4] == "gtimeout", proc.stderr
 
 
 def test_a_missing_policy_is_refused_with_one_that_works(target, tmp_path):
@@ -197,7 +198,7 @@ def test_the_other_hosts_need_no_policy_and_get_no_note(target, tmp_path, host, 
     approved(target, tmp_path)
     proc = launch(target, host, *args)
     argv = shlex.split(proc.stdout)
-    assert proc.returncode == 0 and argv[3] == host
+    assert proc.returncode == 0 and argv[4] == host
     assert "Make tests pass." in argv and not set(argv) & {"timeout", "gtimeout", "--settings"}
 
 

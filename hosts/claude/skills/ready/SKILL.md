@@ -106,8 +106,13 @@ host does not trust it.
     `.claude/**`, `.github/**`, `.git/**` (nested ones too), the perimeter file, each approved component's
     directory and each judged config; and `git push`.
   - The denies bind the Edit and Write tools only. A granted command (the tests,
-    `./oracle.sh`) runs code the worker wrote. So, as on Copilot, the launch pins and the
-    gate's own hash checks remain the defence against a rewritten oracle.
+    `./oracle.sh`) runs code the worker wrote. So, as on Copilot, the Stop hook's comparison
+    with the approved hashes is the defence against a rewritten oracle (see "Approved files
+    during the run").
+  - In a folder Claude trusts, `permissions.allow` in the project's `.claude/settings.json`
+    adds to the printed rules. `launch` refuses one that allows edits or every command
+    (`project_allows_edits`), as it would widen the perimeter. Rules for single commands stay
+    in force.
   - jig's checker, only with `launch --jig <abs>/bin/jig` (the enabled plugin's own):
     `check --turn` and `status` exactly, `teeth -- <command>` for each perimeter command,
     and `tag` with arguments, each as `<path> …` and `python3 <path> …`. Not `base` or
@@ -128,15 +133,16 @@ host does not trust it.
 - **Copilot:** `--allow-tool write`, `shell(<command>)` for the same commands, git
   subcommands except `git diff` and `git log` (its rules may match by prefix, and
   `--output=` writes a file), and jig commands (`shell(<jig> tag)`), and `--deny-tool 'shell(git push)'`. Copilot has no per-path write rule,
-  so `deny` and the protected paths rest on the launch pins and the gate's own hash
-  checks there. Copilot's `shell(...)` rules may match by prefix, so a granted command
+  so nothing holds its edits to the perimeter; the Stop hook does compare the approved files
+  that decide the score. Copilot's `shell(...)` rules may match by prefix, so a granted command
   may take extra arguments there. Not probed yet.
 - **Limits on both hosts:** if the host's matcher ignores output redirection, any granted
   command (a test runner, `./oracle.sh`, a git command) may write its own output to a
   file. On a case-insensitive filesystem (default macOS), whether a deny such
   as `Edit(oracle.sh)` also covers `Oracle.sh` depends on the host and was not probed.
   A program a granted interpreter runs (`python3 src/x.py`) is code the worker can write,
-  like a `conftest.py`. The pins and the gate's hash checks cover all of these.
+  like a `conftest.py`. The Stop hook notices when one of these changes an approved file that
+  decides the score, and nothing else.
 
 Refusals: no oracle, an approval with no perimeter (`no_perimeter`, e.g. one from
 before bug 008), an invalid perimeter, a missing approved component, an unapproved ready artifact,
@@ -147,10 +153,11 @@ for that limit (`hook_timeout_too_short`), hook files from an older servo
 (`stale_stop_hook`), an oracle that no longer works or already passes (`launch` runs it once
 more; a judged component makes its model calls again), `--bg`, Codex (unless
 `--allow-codex`), `spend_ceiling_exhausted`, `spend_ceiling_changed`, `bad_spend_ceiling`
-and `repeat_failure`. For Claude also `no_launch_policy`, `bad_launch_policy` and
-`no_timeout_command`; `launch_policy_changed` for every host (see "What a Claude worker may do").
+and `repeat_failure`. For Claude also `no_launch_policy`, `bad_launch_policy`,
+`project_allows_edits` and `no_timeout_command`; `launch_policy_changed` for every host (see "What a Claude worker may do").
 
-Claude: `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id> timeout … claude -p … --max-budget-usd B …`.
+Claude: `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id> SERVO_APPROVED_PINS=<hashes> timeout …
+claude -p … --max-budget-usd B …`.
 Copilot: the same `env` prefix, `copilot -p … --autopilot --max-autopilot-continues N
 --max-ai-credits C --usage-output-file <ledger dir>/usage/<id>.json`. Any plugin's
 Stop hook can read `PEGBOARD_UNATTENDED=1` to know no human is attending (the names
@@ -186,8 +193,51 @@ The owner commits `.servo/launch.json` (`init` writes this one if there is none)
   refuses `launch_policy_changed` until `check` and `approve` run again. It is not new
   evidence for the repeat-failure stop.
 
+**Approved files during the run** (bug 012). Edit rules cannot stop a script that the worker may
+run from changing a file. So `launch` puts the approved state (a hash, and where a link leads) of
+these files in the worker's environment (`SERVO_APPROVED_PINS`):
+
+- `oracle.sh`, the approved `checks.json` files, judged configs, `install.json` and
+  `required-policy.json`;
+- every file in `.servo/` and in each approved component's folder, at any depth, that is not
+  plain data such as `.json`, `.md` or an image: servo's gate, ledger and Stop hook, the check
+  engine, the judge and its setup scripts. `package.json` counts. Run output, dotfiles,
+  `node_modules` and `venv` are left out;
+- `.claude/settings.json` and `.github/hooks/servo-stop.json`, which register the Stop hook.
+
+The Stop hook compares them before and after it runs the gate. If one differs, committed or not,
+it blocks the stop, names the file and does not score the run; putting the approved content back
+clears it. A listed file that was missing at approval, or new code in one of those folders,
+counts too, since a check could load it in place of another. So does a folder there that cannot
+be listed. The hook also deletes `__pycache__` in
+those folders, since cached bytecode can be forged. The plateau and turn brakes still end the run, and it is never recorded as
+`pass`. A run without these hashes is not either: it ends as `env_error` with
+`"unapproved": true`.
+
+This is no sandbox. It does not cover:
+
+- a script that rewrites `.servo/stop-hook.sh`, which does the comparing, or the host settings so
+  that another hook or another `python3` runs, or that writes to the run log or the run ledger
+  itself;
+- variables that such a script leaves behind: on Claude, one that sets `env` in
+  `.claude/settings.json`, such as `THRESHOLD` or `PATH`, and then puts the file back still
+  changes the environment the gate runs in;
+- installed dependencies inside the target, such as `node_modules` or a virtualenv;
+- code that the oracle runs, such as the project's tests, when it changes a file and puts it
+  back, or fakes its own result or a later check's. The same goes for a process that the worker leaves running;
+- weaker tests or test settings, and scripts or data in the project that an approved check runs
+  or reads. They are the worker's to change unless `deny` lists them (on Claude). The gate does
+  compare a required check's `evaluator_artifacts`;
+- files outside the target, such as the plugin's check engine, scripts of your own that
+  `oracle.sh` calls, and files a judge's `claude` reads by itself, such as `CLAUDE.md`.
+
+CI cannot check it. The `servo-gate` job runs the branch's own `oracle.sh` and gate, and knows no
+approval, so a weakened oracle passes there. Have a person review changes to `oracle.sh`,
+`.servo/`, `.github/` and the approved checks, for example with CODEOWNERS.
+
 **Gate time limit.** The Stop hook gives each gate run 25 seconds, or what the repo sets as
-`"gate_timeout_seconds"` in `.servo/install.json` (`SERVO_GATE_TIMEOUT` overrides both). A
+`"gate_timeout_seconds"` in `.servo/install.json` (`SERVO_GATE_TIMEOUT` overrides both; after a
+change there, run `check` and `approve` again). A
 gate that runs out of time blocks the stop, like a failing score, and the plateau and turn
 brakes still end the run. Any other environment error still allows the stop. The host's
 own hook timeout must be at least 10 seconds longer, or its cut-off would let the run stop

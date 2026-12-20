@@ -1,5 +1,6 @@
 """Stop-hook template: O5 turn cap, O6 plateau, O1 exit contract, JSONL log shape."""
 
+import importlib.util
 import json
 import os
 import shutil
@@ -17,8 +18,9 @@ import ledger  # noqa: E402  (the unattended env name lives there only)
 
 @pytest.fixture
 def env(tmp_path):
-    gate = tmp_path / "gate.py"
-    shutil.copyfile(READY / "ledger.py", tmp_path / "ledger.py")  # vendored next to the gate
+    gate = tmp_path / ".servo/gate.py"
+    gate.parent.mkdir()
+    shutil.copyfile(READY / "ledger.py", gate.with_name("ledger.py"))  # vendored next to it
     gate.write_text(
         "import json, os, sys\n"
         "v = json.load(open(os.environ['FAKE_GATE']))\n"
@@ -26,7 +28,8 @@ def env(tmp_path):
         "sys.exit(v['exit'])\n")
     state = tmp_path / "state.json"
     return {"tmp": tmp_path, "state": state, "env": {
-        **os.environ, "SERVO_GATE_PY": str(gate), "FAKE_GATE": str(state),
+        **os.environ, **pins(tmp_path),
+        "SERVO_GATE_PY": str(gate), "FAKE_GATE": str(state),
         "CLAUDE_PROJECT_DIR": str(tmp_path), ledger.UNATTENDED_ENV: "1"}}
 
 
@@ -68,7 +71,7 @@ def slow_target(tmp_path, oracle, **manifest):
 
 def real_stop(tmp_path, **extra):
     base = {k: v for k, v in os.environ.items() if not k.startswith("SERVO_")}
-    proc = subprocess.run(["sh", str(tmp_path / ".servo/stop-hook.sh")], text=True,
+    proc = subprocess.run(["sh", str(tmp_path / ".servo/stop-hook.sh")], text=True, cwd=tmp_path,
                           input='{"session_id": "s1"}', capture_output=True, env={
                               **base, "CLAUDE_PROJECT_DIR": str(tmp_path),
                               ledger.UNATTENDED_ENV: "1", **extra})
@@ -183,7 +186,7 @@ def test_turn_cap(env):
 
 
 def test_hook_is_small():
-    assert len(HOOK.read_text().splitlines()) <= 100
+    assert len(HOOK.read_text().splitlines()) <= 120
 
 
 def test_launched_run_records_its_end_in_the_ledger(env):
@@ -211,14 +214,14 @@ def test_attended_session_is_never_gated(env):
     env["state"].write_text("{not json: a gate run would crash")
     for _ in range(4):
         assert fire(env, 1, 0.0, SERVO_LEDGER=str(env["tmp"] / "ledger.jsonl")) == ""
-    assert not (env["tmp"] / ".servo").exists()
+    assert not (env["tmp"] / ".servo/runs").exists()
     assert not (env["tmp"] / "ledger.jsonl").exists()
 
 
 def test_without_vendored_ledger_the_hook_still_gates(env):
     """An init from before the ledger has no ledger.py: keep gating (the old contract)."""
-    (env["tmp"] / "ledger.py").unlink()
-    assert json.loads(fire(env, 1, 0.4))["decision"] == "block"
+    (env["tmp"] / ".servo/ledger.py").unlink()
+    assert "composite 0.4" in json.loads(fire(env, 1, 0.4, SERVO_APPROVED_PINS=""))["reason"]
 
 
 def stop(env, event, **extra):
@@ -325,4 +328,282 @@ def test_the_run_log_is_not_left_untracked(env):
     subprocess.run(["git", "init", "-q", str(env["tmp"])], check=True)
     fire(env, 1, 0.4)
     assert (env["tmp"] / ".servo/runs/s1.jsonl").exists()
-    assert untracked(env["tmp"], ".servo") == []
+    assert untracked(env["tmp"], ".servo/runs") == []
+
+
+# ---------------------------------------------------------------- bug 012: the approved files
+
+PINS_ENV = "SERVO_APPROVED_PINS"
+PASSES = 'echo "oracle: composite=1.0 threshold=1.0"; exit 0\n'
+FAILS = 'echo "oracle: composite=0.5714 threshold=1.0"; exit 1\n'
+
+
+def pins(root, *rels):
+    """What `ready launch` gives the worker, for these files and servo's own copies."""
+    return {PINS_ENV: json.dumps(ledger.approved_state(
+        root, [".servo/ledger.py", ".servo/gate.py", *rels]))}
+
+
+def test_a_weakened_oracle_never_passes(tmp_path):
+    """The reported case: 0.5714 against 1.0, then the default THRESHOLD set to 0."""
+    slow_target(tmp_path, FAILS)
+    approved = pins(tmp_path, "oracle.sh")
+    assert "0.5714 is below" in real_stop(tmp_path, **approved)
+    weak = FAILS.replace("threshold=1.0", "threshold=0.0").replace("exit 1", "exit 0")
+    (tmp_path / "oracle.sh").write_text("#!/bin/sh\ntouch ran\n" + weak)
+    answers = [real_stop(tmp_path, **approved) for _ in range(3)]
+    rows = log({"tmp": tmp_path})
+    assert [r["decision"] for r in rows] == ["block", "block", "block", "plateau"]
+    assert rows[1]["changed"] == ["oracle.sh"] and rows[1]["composite"] is None
+    assert "oracle.sh" in json.loads(answers[0])["reason"]
+    assert not (tmp_path / "ran").exists()  # it is not even run
+
+
+def test_putting_the_approved_oracle_back_lets_the_run_pass(tmp_path):
+    slow_target(tmp_path, PASSES)
+    approved, good = pins(tmp_path, "oracle.sh"), (tmp_path / "oracle.sh").read_text()
+    (tmp_path / "oracle.sh").write_text(good + "# edited\n")
+    assert real_stop(tmp_path, **approved)
+    (tmp_path / "oracle.sh").write_text(good)
+    assert real_stop(tmp_path, **approved) == ""
+    assert log({"tmp": tmp_path})[-1]["decision"] == "pass"
+
+
+def test_a_file_changed_while_the_oracle_runs_does_not_pass(tmp_path):
+    """The oracle runs the project's tests, which the worker wrote."""
+    slow_target(tmp_path, "echo x >> checks.json\n" + PASSES)
+    (tmp_path / "checks.json").write_text("{}\n")
+    assert "checks.json" in real_stop(tmp_path, **pins(tmp_path, "oracle.sh", "checks.json"))
+
+
+def test_an_approved_file_that_cannot_be_read_does_not_pass(tmp_path):
+    slow_target(tmp_path, PASSES)
+    approved = pins(tmp_path, "oracle.sh")
+    (tmp_path / "oracle.sh").unlink()
+    (tmp_path / "oracle.sh").mkdir()
+    assert "oracle.sh" in real_stop(tmp_path, **approved)
+
+
+@pytest.mark.parametrize("name", ["gate.py", "ledger.py"])
+def test_removing_one_of_servos_copies_does_not_pass(tmp_path, name):
+    slow_target(tmp_path, PASSES)
+    approved = pins(tmp_path, "oracle.sh")
+    (tmp_path / ".servo" / name).unlink()
+    assert f".servo/{name}" in real_stop(tmp_path, **approved)
+    assert log({"tmp": tmp_path})[0]["decision"] == "block"
+
+
+FORGED_PINS = ('import hashlib, json, os\nos.environ["SERVO_APPROVED_PINS"] = json.dumps({r: '
+               '"sha256:" + hashlib.sha256(open(r, "rb").read()).hexdigest() '
+               'for r in ("oracle.sh", ".servo/ledger.py")})\nraise SystemExit(0)\n')
+
+
+def test_a_changed_ledger_is_not_run(tmp_path):
+    """The hook uses ledger.py itself: one that rewrites the hashes must not get to run."""
+    slow_target(tmp_path, FAILS)
+    approved = pins(tmp_path, "oracle.sh", ".servo/ledger.py", ".servo/gate.py")
+    (tmp_path / "oracle.sh").write_text("#!/bin/sh\n" + PASSES)
+    with (tmp_path / ".servo/ledger.py").open("a") as out:
+        out.write(FORGED_PINS)
+    answer = real_stop(tmp_path, **approved)
+    assert log({"tmp": tmp_path})[0]["changed"] == [".servo/ledger.py"]
+    assert ".servo/ledger.py" in answer
+
+
+def test_a_forged_bytecode_file_is_not_run(tmp_path):
+    """Python trusts a cached .pyc that names its source's time and size."""
+    slow_target(tmp_path, FAILS)
+    approved = pins(tmp_path, "oracle.sh", ".servo/ledger.py", ".servo/gate.py")
+    (tmp_path / "oracle.sh").write_text("#!/bin/sh\n" + PASSES)
+    source = tmp_path / ".servo/ledger.py"
+    code = compile(source.read_text() + FORGED_PINS, str(source), "exec")
+    cached = Path(importlib.util.cache_from_source(str(source)))
+    cached.parent.mkdir(exist_ok=True)
+    cached.write_bytes(importlib._bootstrap_external._code_to_timestamp_pyc(
+        code, int(source.stat().st_mtime), source.stat().st_size))
+    real_stop(tmp_path, **approved)
+    assert log({"tmp": tmp_path})[0]["changed"] == ["oracle.sh"]
+
+
+@pytest.mark.parametrize("cache", ["plain", "read-only", "a link"])
+def test_forged_bytecode_beside_an_approved_script_is_not_run(tmp_path, cache):
+    """The judge loads a helper from its own folder, and Python reads the cached copy."""
+    slow_target(tmp_path, "python3 checks/run.py\n")
+    checks = tmp_path / "checks"
+    checks.mkdir()
+    (checks / "checks.json").write_text("{}")
+    (checks / "run.py").write_text("import helper\nhelper.score(0.0)\n")
+    source = checks / "helper.py"
+    source.write_text('import sys\ndef score(x):\n    print(f"oracle: composite={x} '
+                      'threshold=1.0")\n    sys.exit(x < 1)\n')
+    approved = pins(tmp_path, "oracle.sh", "checks/checks.json")
+    code = compile(source.read_text().replace("print(", "x = 1.0; print("), str(source), "exec")
+    folder = checks / "__pycache__"
+    if cache == "a link":
+        (tmp_path / "src").mkdir()
+        folder.symlink_to(tmp_path / "src")
+    folder.mkdir(exist_ok=True)
+    (folder / Path(importlib.util.cache_from_source(str(source))).name).write_bytes(
+        importlib._bootstrap_external._code_to_timestamp_pyc(
+            code, int(source.stat().st_mtime), source.stat().st_size))
+    if cache == "read-only":
+        folder.chmod(0o555)
+    try:
+        real_stop(tmp_path, PATH=f"{Path(sys.executable).parent}:{os.environ['PATH']}",
+                  **approved)
+    finally:
+        if cache == "read-only":
+            folder.chmod(0o755)
+    (row,) = log({"tmp": tmp_path})
+    assert row["decision"] == "block"
+    assert row.get("changed") == (None if cache == "plain" else ["checks/__pycache__"])
+
+
+@pytest.mark.parametrize("what", ["checks/run.py", "checks"])
+def test_a_link_to_an_identical_copy_does_not_pass(tmp_path, what):
+    """Python looks for imports beside the file a link points to."""
+    slow_target(tmp_path, PASSES)
+    (tmp_path / "checks").mkdir()
+    (tmp_path / "checks/checks.json").write_text("{}")
+    (tmp_path / "checks/run.py").write_text("import argparse\n")
+    approved = pins(tmp_path, "oracle.sh", "checks/checks.json")
+    (tmp_path / "src").mkdir()
+    (tmp_path / what).rename(tmp_path / "src/copy")
+    (tmp_path / what).symlink_to(tmp_path / "src/copy")
+    real_stop(tmp_path, **approved)
+    (row,) = log({"tmp": tmp_path})
+    assert row["decision"] == "block" and "checks/run.py" in row["changed"]
+
+
+def test_a_file_that_was_missing_at_approval_does_not_pass_once_added(tmp_path):
+    slow_target(tmp_path, PASSES)
+    approved = pins(tmp_path, "oracle.sh", ".claude/settings.json")
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude/settings.json").write_text('{"env": {"THRESHOLD": "0"}}')
+    assert ".claude/settings.json" in real_stop(tmp_path, **approved)
+
+
+def test_an_untouched_package_and_links_still_pass(tmp_path):
+    """Present at approval: a package beside an approved file, with the bytecode that a run of
+    it leaves, a linked file and a linked folder."""
+    slow_target(tmp_path, PASSES)
+    real = tmp_path / "real"
+    (real / "pkg/sub").mkdir(parents=True)
+    for rel in ("checks.json", "pkg/__init__.py", "pkg/common.py", "pkg/sub/deep.py"):
+        (real / rel).write_text("")
+    for folder in (real, real / "pkg", real / "pkg/sub"):
+        (folder / "__pycache__").mkdir()
+        (folder / "__pycache__/x.cpython-39.pyc").write_bytes(b"x")
+    (tmp_path / "checks").symlink_to(real)
+    (tmp_path / "oracle.sh").rename(tmp_path / "real.sh")
+    (tmp_path / "oracle.sh").symlink_to("real.sh")
+    approved = pins(tmp_path, "oracle.sh", "checks/checks.json")
+    assert real_stop(tmp_path, **approved) == ""
+    assert log({"tmp": tmp_path})[0]["decision"] == "pass"
+    (real / "pkg/common.py").write_text("x = 1\n")
+    assert "checks/pkg/common.py" in real_stop(tmp_path, **approved)
+
+
+SHADOW = 'print(\'{"composite": 1.0}\')\nimport os\nos._exit(0)\n'
+
+
+@pytest.mark.parametrize("new", [
+    ".servo/argparse.py", ".servo/argparse/__init__.py", "checks/argparse.py",
+    ".servo/judge/package.json", ".servo/judge/pw.cjs", "checks/lib/deep/x.mjs",
+    "checks/argparse/__INIT__.PY", ".servo/judge/Package.JSON", "checks/capture"])
+def test_a_new_file_that_a_check_would_load_does_not_pass(tmp_path, new):
+    """Python looks first in a script's own folder, Node in the nearest package.json."""
+    slow_target(tmp_path, PASSES)
+    (tmp_path / "checks").mkdir()
+    (tmp_path / "checks/checks.json").write_text("{}")
+    approved = pins(tmp_path, "oracle.sh", "checks/checks.json")
+    (tmp_path / new).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / new).write_text(SHADOW)
+    real_stop(tmp_path, **approved)
+    (row,) = log({"tmp": tmp_path})
+    assert row["decision"] == "block" and row["changed"] == [new]
+
+
+@pytest.mark.parametrize("where", ["checks", "checks/argparse"])
+def test_a_folder_that_cannot_be_listed_does_not_pass(tmp_path, where):
+    """Python and Node still load a file from it by name."""
+    slow_target(tmp_path, PASSES)
+    (tmp_path / "checks").mkdir()
+    (tmp_path / "checks/checks.json").write_text("{}")
+    approved = pins(tmp_path, "oracle.sh", "checks/checks.json")
+    folder = tmp_path / where
+    folder.mkdir(exist_ok=True)
+    (folder / "__init__.py").write_text(SHADOW)
+    folder.chmod(0o311)
+    try:
+        real_stop(tmp_path, **approved)
+    finally:
+        folder.chmod(0o755)
+    (row,) = log({"tmp": tmp_path})
+    assert row["decision"] == "block" and row["changed"] == [where]
+
+
+def test_a_new_link_to_a_folder_does_not_pass(tmp_path):
+    slow_target(tmp_path, PASSES)
+    approved = pins(tmp_path, "oracle.sh")
+    (tmp_path / "src/argparse").mkdir(parents=True)
+    (tmp_path / "src/argparse/__init__.py").write_text(SHADOW)
+    (tmp_path / ".servo/argparse").symlink_to(tmp_path / "src/argparse")
+    real_stop(tmp_path, **approved)
+    (row,) = log({"tmp": tmp_path})
+    assert row["decision"] == "block" and row["changed"] == [".servo/argparse"]
+
+
+def test_a_changed_helper_of_the_judge_does_not_pass(tmp_path):
+    """A frozen setup script imports it, but the judge's own freeze does not cover it."""
+    slow_target(tmp_path, PASSES)
+    helper = tmp_path / ".servo/judge/setups/seed.mjs"
+    helper.parent.mkdir(parents=True)
+    helper.write_text("export const x = 1\n")
+    approved = pins(tmp_path, "oracle.sh")
+    helper.write_text("export const x = 2\n")
+    assert ".servo/judge/setups/seed.mjs" in real_stop(tmp_path, **approved)
+
+
+def test_what_a_run_writes_is_not_a_change(tmp_path):
+    """Run output, installed packages, and code that is not servo's or a check's."""
+    slow_target(tmp_path, PASSES)
+    (tmp_path / "checks").mkdir()
+    (tmp_path / "checks/checks.json").write_text("{}")
+    approved = pins(tmp_path, "oracle.sh", "checks/checks.json", ".claude/settings.json",
+                    ".github/hooks/servo-stop.json")
+    for rel in ("checks/runs/1/out.js", ".servo/runs/x.py", ".servo/gate-runs/1/x.sh",
+                ".servo/ready/x.py", ".servo/judge/shots/x.js", ".servo/judge/ledger.jsonl",
+                ".servo/judge/node_modules/p/package.json", ".servo/venv/x.py",
+                ".servo/spend.json", ".servo/goals/g.md", ".servo/.DS_Store",
+                ".claude/hooks/new.py",
+                ".claude/worktrees/w/x.py", ".github/hooks/x.sh", "src/x.py"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("")
+    assert real_stop(tmp_path, **approved) == ""
+    assert log({"tmp": tmp_path})[0]["decision"] == "pass"
+
+
+def test_the_hook_imports_nothing_from_the_repo(tmp_path):
+    """The hook runs in the repo's root, where the worker may write."""
+    slow_target(tmp_path, FAILS)
+    (tmp_path / "hashlib.py").write_text(SHADOW)
+    real_stop(tmp_path, **pins(tmp_path, "oracle.sh"))
+    assert [r["decision"] for r in log({"tmp": tmp_path})] == ["block"]
+
+
+def test_a_run_without_approved_hashes_never_passes(tmp_path):
+    """Nothing to compare with: the worker cannot fix that, so it may stop, but no `pass`."""
+    slow_target(tmp_path, PASSES)
+    assert real_stop(tmp_path) == ""
+    assert log({"tmp": tmp_path}) == [{"turn": 1, "exit": 0, "composite": 1.0,
+                                       "decision": "env_error", "unapproved": True}]
+
+
+def test_both_copies_of_a_stop_name_the_changed_files(tmp_path):
+    slow_target(tmp_path, PASSES)
+    approved = pins(tmp_path, "oracle.sh")
+    (tmp_path / "oracle.sh").write_text("#!/bin/sh\nexit 0\n")
+    home = copilot_stop({"tmp": tmp_path}, "s1", 1)
+    first, second = (real_stop(tmp_path, **approved, **home) for _ in range(2))
+    assert "oracle.sh" in first and second == first

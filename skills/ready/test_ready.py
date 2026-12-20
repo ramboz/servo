@@ -205,6 +205,8 @@ def test_launch_compares_the_oracle_with_the_gates_own_limit(target, tmp_path):
     proc = launch(target, "claude", "--budget-usd", "5")
     assert proc.returncode == 2 and "oracle_exceeds_hook_timeout" in proc.stderr
     (target / ".servo/install.json").write_text('{"gate_timeout_seconds": 60}')
+    assert "frozen_hash_mismatch" in launch(target, "claude", "--budget-usd", "5").stderr
+    slow_approval(target, tmp_path, 27.0)  # it also says which checks are required (bug 012)
     assert launch(target, "claude", "--budget-usd", "5").returncode == 0
 
 
@@ -247,6 +249,8 @@ def test_launch_refuses_a_hook_the_host_cuts_off_first(target, tmp_path, host, a
     assert proc.returncode == 2 and "hook_timeout_too_short" in proc.stderr
     assert path in proc.stderr and proc.stdout == ""
     registered(target, path, good)
+    assert "frozen_hash_mismatch" in launch(target, host, *args).stderr  # bug 012
+    approved(target, tmp_path)
     assert launch(target, host, *args).returncode == 0
     (target / ".servo/install.json").write_text('{"gate_timeout_seconds": 900}')
     assert "hook_timeout_too_short" in launch(target, host, *args).stderr
@@ -424,7 +428,7 @@ def test_launch_marks_the_run_unattended_and_reserves_its_cap(target, tmp_path):
     import ledger
     assert argv[:3] == ["env", f"{ledger.UNATTENDED_ENV}=1",
                         f"{ledger.RUN_ID_ENV}={entry['run_id']}"]
-    assert argv[8:11] == ["60", "claude", "-p"]  # after the `timeout` words
+    assert argv[9:12] == ["60", "claude", "-p"]  # after the pins and the `timeout` words
     assert entry["kind"] == "launch" and entry["goal"] == "g" and entry["reserved"] == 5.0
     assert entry["unit"] == "usd" and entry["fingerprint"].startswith("sha256:")
 
