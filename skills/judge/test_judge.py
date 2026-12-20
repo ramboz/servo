@@ -2743,3 +2743,26 @@ class TextRubricModalityTests(unittest.TestCase):
             (d / "config.json").write_text(json.dumps(bad))
             with self.assertRaises(score.StaleError):
                 self._run(d, {"c1": [1.0]})
+
+
+class RunOutputIgnoredTests(unittest.TestCase):
+    """Bug 011 (found by bug 010's review): every judged oracle run appends to
+    `.servo/judge/ledger.jsonl` and retains `shots/app-*.png` beside the committed
+    config.json. Untracked and not ignored, jig's turn check blocks UNCOMMITTED on them."""
+
+    @unittest.expectedFailure  # bug 011: fixed when the judge ignores its run output
+    def test_judge_run_output_is_not_left_untracked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp).resolve()
+            subprocess.run(["git", "init", "-q", str(target)], check=True)
+            de.init(target)
+            eval_dir = target / ".servo" / "judge"
+            score._fe.write_ledger(eval_dir, {"score": 1.0})
+            score._shot_out_path(eval_dir, {"id": "home"}, "r1").write_bytes(b"png")
+            out = subprocess.run(["git", "-C", str(target), "ls-files", "-o",
+                                  "--exclude-standard", "--", ".servo/judge"],
+                                 capture_output=True, text=True, check=True)
+            left = set(out.stdout.split())
+            self.assertFalse({".servo/judge/ledger.jsonl",
+                              ".servo/judge/shots/app-home-r1.png"} & left, left)
+

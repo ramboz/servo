@@ -89,10 +89,10 @@ fix when servo is installed again. Until then, `ready check` still ignores `.ser
   - **Nits fixed:** the gate test class now sits above `__main__`; the follow-ups below.
   - **Nits left:** the v0 architecture text, and the Stop hook at its 100-line limit.
 
-**Not covered, for a follow-up:**
+**Not covered, for a follow-up** (the first is filed as [bug 011](011-oracle-component-run-output-left-untracked.md)):
 - **Other run-state writers.** These stay untracked and not ignored when an oracle
   component writes them, so jig would still block `UNCOMMITTED` on them:
-  - a judge component's `.servo/judge/<eval>/ledger.jsonl` and `shots/app-*.png`
+  - a judge component's `.servo/judge/ledger.jsonl` and `shots/app-*.png`
     (`skills/_common/fidelity_eval.py`, `skills/judge/score.py`);
   - a required spec-oracle component's `<oracle_dir>/runs/<run_id>/result.json`
     (`gate.py`). `_ignore_run_ledger` ignores only `ledger.jsonl`.
