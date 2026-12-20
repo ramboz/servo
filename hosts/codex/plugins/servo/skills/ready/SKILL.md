@@ -47,16 +47,15 @@ each variant it needs.
 These are refused as `mutation_perimeter_invalid`:
 - any other key;
 - an absolute, `~` or `..` glob;
-- a command with shell syntax, quotes or wildcards (`*` alone would be all of Bash);
 - an entry that is not one line of printable ASCII, single-spaced (a newline would start
   a second command no check sees);
-- a command with a code flag (`-c`, `-e`, `-`, also fused: `-cimport`, `--eval=x`);
-- a program given as a path (`src/run.sh`), which the run might be able to edit;
-- a shell, wrapper or package runner (`bash`, `env`, `xargs`, `find`, `sudo`, `npx`,
-  `uv`, `pipx`, `poetry`, `awk`, …, or `npm exec`, `yarn dlx`, `bun x`), and `git`
-  (`git -C . push` steps around the push deny);
-- a bare interpreter or runner with no module or target (`python3`, `node`, `make`,
-  `npm`).
+- a command that does not start with a known test runner (`TEST_RUNNERS` in `ready.py`:
+  `pytest`, `python3 -m pytest`, `python3 -m unittest`, `npm test`, `npm run test`,
+  `yarn test`, `go test`, `cargo test`, `make test`, `mvn test`, `jest`, `vitest`, …). An
+  allowlist, since a list of refused programs kept missing ones that run code from stdin
+  (`. /dev/stdin`, `python3 -m code`). You approve each command's arguments at `approve`;
+- a command with shell syntax, quotes or wildcards, or an argument naming stdin or a
+  `/dev/` or `/proc/` path.
 
 `check` records the perimeter in the artifact and pins its hash, so editing it after
 approval refuses the launch (`frozen_hash_mismatch`). The hash is part of the goal's
@@ -101,8 +100,9 @@ host does not trust it.
   so `deny` and the protected paths rest on the launch pins and the gate's own hash
   checks there. Copilot's `shell(...)` rules may match by prefix, so a granted command
   may take extra arguments there. Not probed yet.
-- **Limits on both hosts:** a granted `git add|commit|status …` may redirect its own
-  output to a file. On a case-insensitive filesystem (default macOS), whether a deny such
+- **Limits on both hosts:** if the host's matcher ignores output redirection, any granted
+  command (a test runner, `./oracle.sh`, a git command) may write its own output to a
+  file. On a case-insensitive filesystem (default macOS), whether a deny such
   as `Edit(oracle.sh)` also covers `Oracle.sh` depends on the host and was not probed.
   A program a granted interpreter runs (`python3 src/x.py`) is code the worker can write,
   like a `conftest.py`. The pins and the gate's hash checks cover all of these.

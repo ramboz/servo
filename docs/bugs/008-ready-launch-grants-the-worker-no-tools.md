@@ -183,7 +183,9 @@ In `skills/ready/ready.py`:
     the worker wrote: the tests (a `conftest.py`), and `./oracle.sh` itself. So on both
     hosts the launch pins and the gate's own hash checks remain the defence against a
     rewritten oracle.
-- **Perimeter commands** are plain words, granted exactly as written.
+- **Perimeter commands** are plain words, granted exactly as written. They must start with
+  a known test runner (`TEST_RUNNERS`, since the fourth review). The refusal list below was
+  the earlier, denylist form.
   - **Refused:** shell syntax, quotes, wildcards and code flags (`-c`, `-e`, `-`); a
     program given as a path; shells, wrappers and package runners (`bash`, `env`,
     `xargs`, `find`, `sudo`, `npx`, `awk`, …) and `git`; and a bare interpreter or runner
@@ -262,6 +264,17 @@ above). It is fixed now, with tests for each case. Its nits were also fixed: the
   the Claude test asserts the whole `allow` set.
 - **Nits documented:** Copilot rules may match by prefix; redirection from a granted git
   command; case-insensitive filesystems.
+
+**Fourth review:** fail, one blocker.
+- **Blocker:** the validator still accepted commands that run code from stdin, with no file
+  written: `. /dev/stdin`, `source /dev/stdin`, `python3 -m code`, `python3 -i`,
+  `make -f /dev/stdin`, `ed`, `gdb`, `python3 -m pip install x`.
+- **Fix:** perimeter commands are now an allowlist (`TEST_RUNNERS`): a command must start
+  with a known test runner. Any argument naming stdin, `/dev/` or `/proc/` is refused.
+- **Side effect:** this also removed the earlier heuristics' false refusals
+  (`pytest -c pytest.ini`, `cp x y`).
+- **Nits fixed:** the Copilot deny list is asserted exactly; the redirect limit is stated
+  for every granted command; bug 009's cost field and turn count.
 
 **Deviations from option 1 as written, for the owner:**
 - **Reads:** bare `Read`, `Glob` and `Grep` allow reads anywhere on disk, not only in the

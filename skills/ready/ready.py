@@ -230,22 +230,19 @@ PERIMETER_KEYS = {"allow", "deny", "commands"}
 # A perimeter command is words of these characters: no shell syntax, quotes or wildcards,
 # which a permission rule would read as a pattern (`*` alone is all of Bash).
 _COMMAND_WORD = re.compile(r"[A-Za-z0-9._/=:,+@%-]+")
-# Flags that turn an interpreter into "run this code" (`python3 -c`, `node -e`).
-_CODE_FLAGS = {"-c", "-e", "--eval", "--command", "-"}
-# Programs that run whatever they are given: shells, wrappers, package runners, and git
-# (whose own flags, `git -C . push`, step around the push deny).
-_REFUSED_PROGRAMS = {
-    "sh", "bash", "zsh", "dash", "fish", "ksh", "csh", "tcsh", "env", "xargs", "find",
-    "sudo", "su", "doas", "exec", "eval", "nohup", "timeout", "nice", "time", "command",
-    "builtin", "watch", "git", "npx", "pnpx", "bunx", "awk", "gawk", "sed", "ssh", "curl",
-    "wget", "uv", "uvx", "pipx", "poetry", "pdm", "pip", "pip3", "conda", "hatch", "nox",
-    "tox"}
-# Subcommands that turn a package manager into a package runner (`npm exec`, `bun x`).
-_RUNNER_SUBCOMMANDS = {"exec", "dlx", "x", "run-script"}
-# Interpreters and runners that need a module or a target (`python3 -m pytest`,
-# `make test`): alone they run code from stdin or a default file.
-_NEEDS_ARGUMENT = {"python", "python2", "python3", "node", "perl", "ruby", "php", "deno",
-                   "bun", "lua", "Rscript", "java", "make", "npm", "yarn", "pnpm"}
+# A perimeter command must start with a known test runner (fourth review): a list of
+# what may run is what bounds it; a denylist of what may not kept missing programs that
+# run code from stdin (`. /dev/stdin`, `python3 -m code`, `make -f /dev/stdin`). The
+# owner approves each command, arguments included, at `approve`.
+TEST_RUNNERS = (
+    ("pytest",), ("py.test",), ("python3", "-m", "pytest"), ("python", "-m", "pytest"),
+    ("python3", "-m", "unittest"), ("python", "-m", "unittest"), ("npm", "test"),
+    ("npm", "run", "test"), ("yarn", "test"), ("pnpm", "test"), ("bun", "test"),
+    ("jest",), ("vitest",), ("go", "test"), ("cargo", "test"), ("make", "test"),
+    ("make", "check"), ("mvn", "test"), ("gradle", "test"), ("dotnet", "test"),
+    ("swift", "test"), ("mix", "test"), ("rspec",), ("ctest",))
+# Arguments that hand a runner code from outside the files: stdin and file descriptors.
+_STDIN_ARG = re.compile(r"(^|[=/])(dev|proc)/|^-$")
 # Never editable by the run, whatever its perimeter allows: what judges it, what
 # configures the hosts and their hooks, and git's own config and hooks.
 PROTECTED = ("oracle.sh", ".servo/**", ".claude/**", ".github/**", ".git/**")
@@ -284,19 +281,14 @@ def load_perimeter(path: Path) -> dict:
             raise ValueError(f"perimeter glob {glob!r} must stay inside the target")
     for command in data.get("commands", []):
         words = command.split()
-        program = words[0]
-        code_flag = any(w in _CODE_FLAGS or w.startswith(("--eval", "--command"))
-                        or (w[:2] in ("-c", "-e", "-E") and not w.startswith("--"))
-                        for w in words)
-        if (not all(_COMMAND_WORD.fullmatch(w) for w in words)
-                or code_flag or program.startswith("-")):
-            raise ValueError(f"perimeter command {command!r} must be one plain command: "
-                             "words only, no shell syntax, quotes, wildcards or `-c`")
-        if "/" in program or program in _REFUSED_PROGRAMS or (
-                program in _NEEDS_ARGUMENT and len(words) < 2) or (
-                len(words) > 1 and words[1] in _RUNNER_SUBCOMMANDS):
-            raise ValueError(f"perimeter command {command!r} would run arbitrary code: name "
-                             "a test runner on PATH with its target (`python3 -m pytest`)")
+        runner = next((r for r in TEST_RUNNERS if tuple(words[:len(r)]) == r), None)
+        if runner is None:
+            raise ValueError(f"perimeter command {command!r} is not a known test runner "
+                             f"({', '.join(' '.join(r) for r in TEST_RUNNERS)})")
+        if not all(_COMMAND_WORD.fullmatch(w) for w in words) or any(
+                _STDIN_ARG.search(w) for w in words):
+            raise ValueError(f"perimeter command {command!r} must be plain words: no shell "
+                             "syntax, quotes, wildcards, stdin or /dev, /proc paths")
     return {key: [v.strip() for v in data.get(key, [])] for key in PERIMETER_KEYS}
 
 

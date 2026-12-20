@@ -83,10 +83,12 @@ Evidence from the hopper session's test repo (relayed by the coordinating sessio
 2026-12-20; read-only apart from one `spend status`):
 
 - **The ledger** for `37de5b8a492c`: one `launch` (reserved 1.0, 23:14:43Z), then three
-  `observe` entries (block, block, plateau at 23:15:10Z). Each has a non-null `log`
+  `observe` entries (block, block, plateau at 23:15:10Z). That's three Stop-hook turns; the
+  report's "plateau after 2 turns" counted the two blocks. Each has a non-null `log`
   pointing at the worker's transcript and `spent: null`. That rules out H3.
-- **The transcript** has exactly one `cost-state` line, `costUSD: 0.2378786`, written at
-  exit. That rules out H2.
+- **The transcript** has exactly one `cost-state` line ($0.2378786), written at exit. The
+  relay named its field `costUSD`. `ledger.py` reads `totalCostUSD`, and the run settled
+  at that amount, so the line carries `totalCostUSD`. That rules out H2.
 - **Claude Code** 2.1.353. **The worker** exited 0 on its own after about 27 s, with no
   kill or timeout.
 - **hopper's first `spend status`** ran within seconds of the worker's exit, before the

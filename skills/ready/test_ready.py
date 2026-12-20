@@ -687,7 +687,7 @@ def test_copilot_grant_is_scoped_and_denies_push(target, tmp_path):
     for tool in ("write", "shell(python3 -m pytest)", "shell(./oracle.sh)",
                  "shell(git add)", "shell(git commit)"):
         assert tool in allowed, tool
-    assert "shell(git push)" in denied
+    assert denied == ["shell(git push)"]
     assert not any(a.startswith("--allow-all") for a in argv)
     granted = ["python3 -m pytest", "./oracle.sh", "git add", "git commit", "git status"]
     assert set(allowed) == {"write", *(f"shell({c})" for c in granted)}
@@ -714,6 +714,12 @@ def test_copilot_grant_is_scoped_and_denies_push(target, tmp_path):
         "uv run src/x.py", "uvx ruff", "pipx run x", "poetry run x", "npm exec x",
         "yarn dlx x", "bun x y")),
     {"allow": ["src/**\n**"]},
+    # fourth review: code from stdin, and anything that is not a known test runner
+    *({"allow": ["src/**"], "commands": [c]} for c in (
+        ". /dev/stdin", "source /dev/stdin", "python3 -m code", "python3 -i",
+        "python3 /dev/stdin", "node /dev/stdin", "make -f /dev/stdin", "make test -f/dev/stdin",
+        "pytest /dev/stdin", "pytest /proc/self/fd/0", "ed", "gdb", "tclsh",
+        "python3 -m pip install x", "cp x oracle.sh", "pytest -")),
 ])
 def test_check_refuses_a_perimeter_that_grants_nothing_definite(target, tmp_path, perimeter):
     (target / "perimeter.json").write_text(json.dumps(perimeter))
@@ -724,7 +730,9 @@ def test_check_refuses_a_perimeter_that_grants_nothing_definite(target, tmp_path
 
 
 @pytest.mark.parametrize("command", ["python3 -m pytest", "pytest -q tests", "npm test",
-                                     "go test ./...", "cargo test", "make test"])
+                                     "go test ./...", "cargo test", "make test",
+                                     "python3 -m pytest -c pytest.ini", "pytest -E x",
+                                     "python3 -m unittest", "npm run test"])
 def test_check_accepts_a_plain_test_command(target, tmp_path, command):
     (target / "perimeter.json").write_text(json.dumps({"allow": ["src/**"],
                                                        "commands": [command]}))
