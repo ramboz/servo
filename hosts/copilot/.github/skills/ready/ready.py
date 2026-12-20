@@ -33,6 +33,7 @@ import math
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -192,12 +193,17 @@ def oracle_concern(code, scored: bool):
 
 
 CEILING = ".servo/spend.json"
+POLICY = ".servo/launch.json"
+# Owner settings that need a fresh approval when they change, but are no new evidence.
+OWNER_FILES = {CEILING: ("spend_ceiling_changed", "ceiling"),
+               POLICY: ("launch_policy_changed", "launch policy")}
 
 
 def pin_hashes(target: Path, slice_rel=None) -> dict:
     pins = {"oracle.sh": sha256_file(oracle_script(target))}
-    if (target / CEILING).is_file():  # a changed spend ceiling needs fresh approval
-        pins[CEILING] = sha256_file(target / CEILING)
+    for rel in OWNER_FILES:
+        if (target / rel).is_file():
+            pins[rel] = sha256_file(target / rel)
     if slice_rel:
         pins[slice_rel] = sha256_file(target / slice_rel)
     for rel in approved_components(target):
@@ -209,8 +215,8 @@ def pin_hashes(target: Path, slice_rel=None) -> dict:
 
 def fingerprint(objective: str, pins: dict) -> str:
     """The goal's evidence: its text, the approved criteria and the oracle (the pins).
-    The spend ceiling is pinned too, but a new budget is not new evidence."""
-    pins = {k: v for k, v in pins.items() if k != CEILING}
+    The owner's budget and launch policy are pinned too, but are no new evidence."""
+    pins = {k: v for k, v in pins.items() if k not in OWNER_FILES}
     blob = json.dumps({"objective": objective, "pins": pins}, sort_keys=True)
     return "sha256:" + hashlib.sha256(blob.encode()).hexdigest()
 
@@ -466,6 +472,12 @@ def cmd_check(args) -> int:
     checks = deterministic_checks(target, budget_usd=args.budget_usd, credits=args.credits,
                                   perimeter=args.mutation_perimeter)
     pins = pin_hashes(target, slice_info and slice_info["path"])
+    if args.host == "claude" or POLICY in pins:
+        try:  # launch refuses; fixing the file then needs this check, and its judge, again
+            launch_policy(target)
+        except Refusal as refusal:
+            print(f"ready: note: `launch` for Claude will refuse ({refusal.code}): {refusal}",
+                  file=sys.stderr)
     repeat = repeat_failure_check(target, args.goal, objective, pins)
     if repeat:
         checks.append(_check("repeat_failure", "concern", repeat))
@@ -570,6 +582,27 @@ def verify_oracle_now(target: Path, args) -> None:
         raise Refusal(broken["code"], broken["message"])
 
 
+def verify_pins(target: Path, args, data: dict) -> None:
+    pins = data.get("pins") or {}
+    if args.host == "claude" and POLICY not in pins:
+        launch_policy(target)  # none, or a bad one: say that before "added since approval"
+    for rel, (code, what) in OWNER_FILES.items():
+        now = sha256_file(target / rel) if (target / rel).is_file() else None
+        if now != pins.get(rel):
+            raise Refusal(code, f"{rel} was added, changed or removed since approval; "
+                                f"re-run check and approve to accept the new {what}")
+    try:
+        for rel, want in pins.items():
+            if sha256_file(target / rel) != want:
+                raise Refusal("frozen_hash_mismatch", f"{rel} changed since ready check; "
+                                                      "re-run check and approve again")
+        current = pin_hashes(target, (data.get("slice") or {}).get("path"))
+    except OSError as exc:
+        raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}") from exc
+    if set(current) != set(pins):
+        raise Refusal("frozen_hash_mismatch", "the set of judged components changed since check")
+
+
 def verify_launch(target: Path, args, data: dict) -> None:
     if args.bg:
         raise Refusal("bg_refused", "--bg detaches the run from the Stop hook and the cap")
@@ -585,22 +618,7 @@ def verify_launch(target: Path, args, data: dict) -> None:
         raise Refusal("unapproved_ready", "the ready artifact is not an approved `ready` verdict")
     if tree_state(target) != "clean":
         raise Refusal("dirty_tree", "the work tree must be clean (tracked files) and in git")
-    pins = data.get("pins") or {}
-    ceiling = target / CEILING
-    now = sha256_file(ceiling) if ceiling.is_file() else None
-    if now != pins.get(CEILING):
-        raise Refusal("spend_ceiling_changed", f"{CEILING} was added, changed or removed since "
-                      "approval; re-run check and approve to accept the new ceiling")
-    try:
-        for rel, want in pins.items():
-            if sha256_file(target / rel) != want:
-                raise Refusal("frozen_hash_mismatch", f"{rel} changed since ready check; "
-                                                      "re-run check and approve again")
-        current = pin_hashes(target, (data.get("slice") or {}).get("path"))
-    except OSError as exc:
-        raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}") from exc
-    if set(current) != set(pins):
-        raise Refusal("frozen_hash_mismatch", "the set of judged components changed since check")
+    verify_pins(target, args, data)
     verify_stop_hook(target, args.host, ledger.gate_timeout(target))
     verify_oracle_time(data.get("oracle_seconds"), oracle_limit(target, args))
     if args.host == "copilot":
@@ -611,8 +629,100 @@ def verify_launch(target: Path, args, data: dict) -> None:
                 f"Copilot needs --credits >= {floor} "
                 f"({COPILOT_MIN_CREDITS} minimum + {COPILOT_OVERRUN} soft-cap overrun)",
             )
-    elif args.host == "claude" and (args.budget_usd is None or args.budget_usd <= 0):
-        raise Refusal("no_cap", "Claude needs a positive --budget-usd")
+    elif args.host == "claude":
+        if args.budget_usd is None or args.budget_usd <= 0:
+            raise Refusal("no_cap", "Claude needs a positive --budget-usd")
+        launch_policy(target)
+        timeout_command()
+
+
+# ---------------------------------------------------------------- the Claude command
+
+# `init` writes this same file (init.py LAUNCH_POLICY; a test compares the two).
+POLICY_EXAMPLE = ('{"allowed_commands": ["python3", "git add", "git commit", "git status", '
+                  '"git diff", "git log"], "timeout_minutes": 40}')
+_PLAIN_COMMAND = re.compile(r"[A-Za-z0-9_./+@-]+( [A-Za-z0-9_./+@:=-]+)*")
+MAX_MINUTES = 7 * 24 * 60
+INTERRUPT_GRACE = 60  # seconds Claude gets to end after the interrupt
+
+
+def launch_policy(target: Path) -> dict:
+    """What a Claude worker may run and for how long, from the file the owner commits."""
+    path = target / POLICY
+    if not path.exists():
+        raise Refusal("no_launch_policy", f"{POLICY} is missing: it says which commands a Claude "
+                      f"worker may run and for how long. Commit one like this: {POLICY_EXAMPLE}")
+    try:
+        policy = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        raise Refusal("bad_launch_policy", f"{POLICY} is unreadable: {exc}") from exc
+
+    def bad(why):
+        return Refusal("bad_launch_policy", f"{POLICY}: {why}. One that works: {POLICY_EXAMPLE}")
+    if not isinstance(policy, dict):
+        raise bad("not a JSON object")
+    unknown = sorted(set(policy) - {"allowed_commands", "timeout_minutes"})
+    if unknown:
+        raise bad(f"unknown key {unknown[0]!r}")
+    commands, minutes = policy.get("allowed_commands"), policy.get("timeout_minutes")
+    if not isinstance(commands, list) or not commands:
+        raise bad("allowed_commands must be a list with at least one command")
+    for command in commands:
+        if not isinstance(command, str) or not _PLAIN_COMMAND.fullmatch(command):
+            raise bad(f"{command!r} is not plain words (no wildcard, bracket, comma or "
+                      "shell syntax)")
+    if (isinstance(minutes, bool) or not isinstance(minutes, (int, float))
+            or not 0 < minutes <= MAX_MINUTES):
+        raise bad(f"timeout_minutes must be a number above 0, {MAX_MINUTES} (a week) at most")
+    return policy
+
+
+def timeout_command() -> str:
+    for name in ("timeout", "gtimeout"):
+        if shutil.which(name):
+            return name
+    raise Refusal("no_timeout_command", "neither `timeout` nor `gtimeout` is installed, so nothing "
+                  "would end a Claude run that hangs (GNU coreutils has it)")
+
+
+def personal_instructions(target: Path) -> list:
+    """Globs for the user's own CLAUDE.md and rules. Claude looks in every parent folder, so
+    it finds them in `~/.claude` although the user's settings are off. None may match a file
+    of the target: a glob that could is left out."""
+    target, folders = target.resolve(), [Path.home() / ".claude"]
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        folders.append(Path(os.environ["CLAUDE_CONFIG_DIR"]))
+    globs = []
+    for folder in folders:
+        for base in (Path(os.path.abspath(folder)), folder.resolve()):
+            for path, suffix in ((base / "CLAUDE.md", ""), (base / "rules", "/**")):
+                real = (path.parent.resolve() / path.name, path.resolve())
+                if not any(r.is_relative_to(target) or target.is_relative_to(r) for r in real):
+                    globs.append(f"{path}{suffix}")
+    return list(dict.fromkeys(globs))
+
+
+def claude_command(target: Path, objective: str, cap: float) -> list:
+    """Complete on its own: a dispatcher runs it as printed. Claude has no time limit of its
+    own, and without the rest it would be refused edits, or start with the user's setup."""
+    policy = launch_policy(target)
+    commands = policy["allowed_commands"]
+    allowed = ", ".join(f"`{c}`" for c in commands)
+    note = ("You run unattended, so nobody can approve anything. The shell commands you may run "
+            f"start with: {allowed}. Other commands are refused, except simple ones that read or "
+            "change files in this folder, such as `ls` and `mkdir`. `git push` is not allowed. "
+            "Change files with the edit tools. Run each command plainly, without shell "
+            "variables or heredocs.")
+    settings = {"autoMemoryEnabled": False, "disableClaudeAiConnectors": True,
+                "claudeMdExcludes": personal_instructions(target)}
+    return [timeout_command(), "-s", "INT", "-k", str(INTERRUPT_GRACE),
+            str(math.ceil(policy["timeout_minutes"] * 60)),
+            "claude", "-p", f"{objective}\n\n{note}", "--max-budget-usd", f"{cap:g}",
+            "--output-format", "json", "--permission-mode", "acceptEdits",
+            "--setting-sources", "project", "--strict-mcp-config",
+            "--settings", json.dumps(settings),
+            "--allowedTools", ",".join(f"Bash({c} *)" for c in commands),
+            "--disallowedTools", "Bash(git push *)"]
 
 
 def load_ceiling(target: Path) -> dict:
@@ -662,13 +772,14 @@ def cmd_launch(args) -> int:
     if repeat:
         raise Refusal("repeat_failure", repeat)
     verify_oracle_now(target, args)  # last of the checks, before any budget is read
+    verify_pins(target, args, data)  # the oracle ran the project's tests: they can write files
     book = ledger.ledger_path(target)
     unit, cap, reserved = budget_within_ceiling(target, args, book)
     run_id = uuid.uuid4().hex[:12]
     env = ["env", f"{ledger.UNATTENDED_ENV}=1", f"{ledger.RUN_ID_ENV}={run_id}"]
     usage_file = None
     if args.host == "claude":
-        command = ["claude", "-p", objective, "--max-budget-usd", f"{cap:g}"]
+        command = claude_command(target, objective, cap)
     elif args.host == "copilot":
         usage_file = str(book.parent / "usage" / f"{run_id}.json")
         # A -p run in an untrusted folder skips the repository's hooks, so the gate

@@ -58,15 +58,48 @@ for that limit (`hook_timeout_too_short`), hook files from an older servo
 (`stale_stop_hook`), an oracle that no longer works or already passes (`launch` runs it once
 more; a judged component makes its model calls again), `--bg`, Codex (unless
 `--allow-codex`), `spend_ceiling_exhausted`, `spend_ceiling_changed`, `bad_spend_ceiling`
-and `repeat_failure`.
+and `repeat_failure`. For Claude also `no_launch_policy`, `bad_launch_policy` and
+`no_timeout_command`; `launch_policy_changed` for every host (see "What a Claude worker may do").
 
-Claude: `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id> claude -p … --max-budget-usd B`.
+Claude: `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id> timeout … claude -p … --max-budget-usd B …`.
 Copilot: the same `env` prefix, `copilot -p … --autopilot --max-autopilot-continues N
 --max-ai-credits C --usage-output-file <ledger dir>/usage/<id>.json`. Any plugin's
 Stop hook can read `PEGBOARD_UNATTENDED=1` to know no human is attending (the names
 are a proposal, kept in `ledger.py`). The Stop hook (`.servo/stop-hook.sh`) is the
 only continuation driver, and it gates only runs carrying that signal: in a session a
 person is attending it runs nothing and allows the stop.
+
+**What a Claude worker may do.** The printed command is complete: run it exactly as printed.
+The owner commits `.servo/launch.json` (`init` writes this one if there is none):
+
+```json
+{"allowed_commands": ["python3", "git add", "git commit", "git status", "git diff", "git log"],
+ "timeout_minutes": 40}
+```
+
+- *Permissions:* file edits are accepted, and so are shell commands that start with an entry.
+  Claude itself also allows simple commands that read, and `mkdir`, `touch`, `rm`, `rmdir`,
+  `mv`, `cp` and `sed` on files inside the target.
+  Entries are plain words, such as `npm test`. `git push` is always denied. `launch` adds a
+  short note after the approved objective that tells the worker these rules. This keeps a run
+  on track; it is no sandbox, because an allowed `python3` can run anything. Claude also
+  refuses edits under `.claude/`, except in `.claude/worktrees/`.
+- *Time limit:* after `timeout_minutes` (a week at most) the run is interrupted, and killed 60 seconds later if
+  it is still there. The exit code is 124 for an interrupted run and 137 for a killed one. It
+  needs `timeout` or `gtimeout` (GNU coreutils). stdout is one JSON object
+  (`--output-format json`) with `total_cost_usd`.
+- *Dispatchers:* the printed command spans several lines, because the objective does. Give all
+  of stdout to a shell. To stop a run early, send TERM or INT, never KILL: `timeout` cannot
+  pass KILL on, so Claude would keep running, with no time limit.
+- *Isolation:* the worker loads the project's settings, plugins and instructions, and none of
+  the user's: no personal plugins, MCP servers, claude.ai connectors, auto-memory, `CLAUDE.md`
+  or rules. `--strict-mcp-config` also leaves out MCP servers from the project's `.mcp.json` and
+  its plugins. So enable a plugin the worker needs in the project's `.claude/settings.json`.
+  Settings kept only in the user's own file do not reach it, such as a cloud provider's
+  credentials: put those in the environment of the dispatcher.
+- *Approval:* the file is pinned at `check`. Adding, changing or removing it afterwards
+  refuses `launch_policy_changed` until `check` and `approve` run again. It is not new
+  evidence for the repeat-failure stop.
 
 **Gate time limit.** The Stop hook gives each gate run 25 seconds, or what the repo sets as
 `"gate_timeout_seconds"` in `.servo/install.json` (`SERVO_GATE_TIMEOUT` overrides both). A

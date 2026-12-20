@@ -728,10 +728,19 @@ def _ignore_run_files(servo: Path) -> None:
               f"yourself: {' '.join(RUN_PATHS)}", file=sys.stderr)
 
 
+# What a Claude worker may run unattended, and for how long (`ready launch` reads it). The
+# owner edits it; ready.py shows the same text when it is missing.
+LAUNCH_POLICY = {"allowed_commands": ["python3", "git add", "git commit", "git status",
+                                      "git diff", "git log"], "timeout_minutes": 40}
+
+
 def _install_runtime_files(target: Path) -> None:
     """Vendor the gate, the Stop hook and the CI required check (ADR-0044/0045)."""
     servo = target / ".servo"
     _ignore_run_files(servo)
+    policy = servo / "launch.json"
+    if not policy.exists() and not policy.is_symlink():
+        policy.write_text(json.dumps(LAUNCH_POLICY, indent=2) + "\n")
     gate = servo / "gate.py"
     shutil.copyfile(_gate_source(), gate)
     # The Stop hook imports the run ledger from beside the gate (spend and repeat-failure).

@@ -78,10 +78,21 @@ over the copies in `.servo/`, and set the hook's timeout from 30 to 600 in
 both. `launch` refuses a target without these changes. If your oracle can take more than 25
 seconds, also raise the limit: see "Gate time limit" in the `ready` skill.
 
+Launching Claude now needs `.servo/launch.json`, which says what the worker may run and for how
+long. Copy the one under "What a Claude worker may do" in the `ready` skill, edit it, commit it,
+then run `check` and `approve` again. If a dispatcher of yours adds flags to the printed
+command, drop them: the command is complete.
+
 `init` now writes `.servo/.gitignore`. To get the same in an existing target, put `/ready/`,
-`/runs/`, `/gate-runs/`, `/judge/ledger.jsonl`, `/judge/shots/` and `__pycache__/` in that file, one per
-line.
-A file that git already tracks stays tracked until you run `git rm --cached` on it and commit.
+`/runs/`, `/gate-runs/`, `/judge/ledger.jsonl`, `/judge/shots/` and `__pycache__/` in that
+file, one per line. A file that git already tracks stays tracked until you run
+`git rm --cached` on it and commit.
+
+In a repo with the servo-gate workflow, a spec-oracle now keeps a copy of the check engine
+beside its checks. One made with beta.3 points at the plugin on your machine, so it can only
+fail in CI. For each spec-oracle, run `generate`, `approve` and `install` of the new plugin's
+`oracle_overlay.py` again, with the options you first used, and commit. Then `ready check` and
+`approve` every goal again.
 
 ### Moving a target from beta.1
 

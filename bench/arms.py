@@ -21,18 +21,34 @@ PY = sys.executable
 
 
 PAID_TIMEOUT = 1800
+PAID_GRACE = 90  # `timeout` itself kills a child that ignores TERM after 60 seconds
 
 
 def paid_run(argv, cwd=None, env=None):
     """Runner for paid launches: agent runs take minutes, unlike the 120s free-run runner."""
+    p = subprocess.Popen(argv, cwd=cwd, env={**os.environ, **(env or {})},
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
-        p = subprocess.run(argv, cwd=cwd, env={**os.environ, **(env or {})},
-                           capture_output=True, text=True, timeout=PAID_TIMEOUT)
-        return p.returncode, p.stdout, p.stderr
-    except subprocess.TimeoutExpired as exc:
-        def _txt(v):
-            return v.decode() if isinstance(v, bytes) else (v or "")
-        return 124, _txt(exc.stdout), "timeout after %ss" % PAID_TIMEOUT
+        out, err = p.communicate(timeout=PAID_TIMEOUT)
+        return p.returncode, out, err
+    except subprocess.TimeoutExpired:
+        return 124, _end_run(p), "timeout after %ss" % PAID_TIMEOUT
+    except BaseException:  # Ctrl-C too: nothing paid may go on without the bench
+        _end_run(p)
+        raise
+
+
+def _end_run(p) -> str:
+    """End a run and return its output. The printed command is `timeout … claude`: TERM is
+    passed on, KILL is not, and the agent would go on spending without the bench."""
+    p.terminate()
+    for wait in (PAID_GRACE, 5):
+        try:
+            return p.communicate(timeout=wait)[0]
+        except subprocess.TimeoutExpired as exc:
+            p.kill()
+            out = exc.stdout or ""
+    return out.decode(errors="replace") if isinstance(out, bytes) else out
 
 
 def ensure_arm(cfg: dict, arm: str, run=subprocess_run) -> Path:

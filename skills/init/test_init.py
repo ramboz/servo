@@ -1377,6 +1377,23 @@ class HookRegistrationTests(unittest.TestCase):
         self.assertFalse((self.target / "elsewhere").exists())
         self.assertTrue((servo / "stop-hook.sh").is_file())
 
+    def test_writes_a_launch_policy_once(self):
+        """052-01: the owner's own file survives, also with --force."""
+        policy = self.target / ".servo/launch.json"
+        self.assertEqual(run_scaffold(self.target).returncode, 0)
+        self.assertEqual(json.loads(policy.read_text()), {
+            "allowed_commands": ["python3", "git add", "git commit", "git status", "git diff",
+                                 "git log"], "timeout_minutes": 40})
+        policy.write_text("mine")
+        self.assertEqual(run_scaffold(self.target, "--force").returncode, 0)
+        self.assertEqual(policy.read_text(), "mine")
+
+    def test_a_dangling_launch_policy_link_is_not_written_through(self):
+        (self.target / ".servo").mkdir()
+        (self.target / ".servo/launch.json").symlink_to(self.target / "elsewhere")
+        self.assertEqual(run_scaffold(self.target).returncode, 0)
+        self.assertFalse((self.target / "elsewhere").exists())
+
     def test_opt_out_writes_no_registration(self):
         result = run_scaffold(self.target, "--no-register-hooks")
         self.assertEqual(result.returncode, 0, result.stderr)
