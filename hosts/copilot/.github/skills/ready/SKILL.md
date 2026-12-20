@@ -29,7 +29,9 @@ python3 skills/ready/ready.py check --target T --goal G --prompt "<objective>" \
 ```
 
 Writes `.servo/ready/G.json` with `approval_status: proposed`. Exit `0` ready,
-`1` needs_tightening, `2` unsafe_for_autonomy or a missing prerequisite.
+`1` needs_tightening, `2` unsafe_for_autonomy or a missing prerequisite. `init` makes git
+ignore this file, so a new worktree or clone does not have it: run `check` and `approve`
+where the run will start, or commit the approved file with `git add -f`.
 
 The brief is `--prompt`, `--brief-file`, `.servo/goals/G.md`, or a jig v3 slice:
 `--slice docs/specs/NNN-name/slice-MM-x.md` (`--goal` defaults to `NNN-MM`). The slice

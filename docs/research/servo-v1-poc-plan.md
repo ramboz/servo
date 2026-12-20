@@ -249,8 +249,10 @@ spec-oracle, the real readiness judge, a `$1` ceiling, and the printed command w
   That stand-down did not work, because Copilot sends `transcript_path` to both copies. See W19 and W20.
 
 **Open questions for hopper and jig.**
-- For worktree runs, `.servo/` (approved ready artifacts, gate, ledger, hook) and the hook
-  registration must be committed; `.servo/runs/` and `.servo/gate-runs/` need not be.
+- For worktree runs, `.servo/` (gate, ledger, hook) and the hook registration must be
+  committed; `.servo/runs/` and `.servo/gate-runs/` need not be. Since GH-99 `init` makes git
+  ignore `.servo/ready/` too: run `check` and `approve` in the worktree, or `git add -f` the
+  approved file.
 - hopper can read `ready.py spend status --target T --goal G` (JSON) to allocate across
   items, and should `spend record --usd 0` for a printed command it never ran (otherwise
   that run counts at its full cap).
