@@ -728,9 +728,9 @@ def _ignore_run_files(servo: Path) -> None:
               f"yourself: {' '.join(RUN_PATHS)}", file=sys.stderr)
 
 
-# How long a Claude worker may run unattended (`ready launch` reads it). What it may edit and
-# run is the approved mutation perimeter (bug 008). The owner edits it; ready.py shows the
-# same text when it is missing.
+# How long a Claude worker may run unattended (`ready launch` reads it). The owner adds the
+# test commands a worker may run (`allowed_commands`); what it may edit is the approved
+# mutation perimeter (bug 008). ready.py shows the same text when it is missing.
 LAUNCH_POLICY = {"timeout_minutes": 40}
 
 

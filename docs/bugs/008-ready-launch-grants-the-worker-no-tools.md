@@ -155,13 +155,34 @@ For option 1 to work:
 
 1. "go with option 1 for bug 008".
 2. The test command comes from a perimeter `commands` list. The perimeter is validated,
-   required by `launch` and pinned.
+   required by `launch` and pinned. *Superseded on 2026-12-20, below.*
 3. "Yes, allow subagents": the Claude worker may use `Agent`/`Task` for jig's unattended
    review demand. Subagents inherit the session's permission rules.
 4. Copilot gets the coarser grant.
 5. Both paid probes: Claude here, Copilot on the owner's Mac.
 
+## Owner decision (2026-12-20): commands in the launch policy, no `--jig`
+
+After this fix was merged, the owner chose "Remove both": the perimeter's `commands` list and
+`launch --jig`.
+
+- The test commands are in `.servo/launch.json` `allowed_commands` again, as spec 052-01 had
+  them, so that file is the one place for what the worker may run and for how long. `check`
+  pins it and `launch` refuses it changed (`launch_policy_changed`), as before. Each command
+  is checked as the reviews below demanded of `commands` and granted exactly as written. A
+  perimeter that still has `commands` is refused (`mutation_perimeter_invalid`), and so is a
+  policy that lists `git` or a bare `python3`, as `init` wrote before (`bad_launch_policy`).
+  servo grants git and `./oracle.sh` itself. Copilot reads the policy when there is one.
+- `launch --jig` is gone. Under jig's unattended Stop hook the worker hands off.
+- Two side effects. A bad command no longer fails `check`: it prints a note, and `launch`
+  refuses. And the commands are no longer part of the goal's fingerprint, since the launch
+  policy is an owner file, like the spend ceiling. So adding a command after a failed run
+  does not clear the repeat-failure stop; `override` does.
+
 ## Fix
+
+The rest of this record describes the fix as merged on 2026-12-19, with `commands` in the
+perimeter and `--jig`.
 
 In `skills/ready/ready.py`:
 

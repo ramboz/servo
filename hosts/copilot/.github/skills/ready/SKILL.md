@@ -57,22 +57,12 @@ not report counts as that $1 until `spend record` settles it.
 
 The mutation perimeter is a JSON object (bug 008). `allow` is a non-empty list of
 path globs, relative to the target, that the run may edit. `deny` is an optional list of
-globs it may never edit. `commands` is an optional list of the plain commands it may run,
-such as its tests (`"python3 -m pytest"`). It may run each one exactly as written, with
-no extra arguments, since extra flags could run other code (`make test --eval=…`). List
-each variant it needs.
-These are refused as `mutation_perimeter_invalid`:
-- any other key;
+globs it may never edit. What it may run is in the launch policy ("What a worker may run",
+below). These are refused as `mutation_perimeter_invalid`:
+- `commands` (since 2026-12-20 they go in `.servo/launch.json`), and any other key;
 - an absolute, `~` or `..` glob;
 - an entry that is not one line of printable ASCII, single-spaced (a newline would start
-  a second command no check sees);
-- a command that does not start with a known test runner (`TEST_RUNNERS` in `ready.py`:
-  `pytest`, `python3 -m pytest`, `python3 -m unittest`, `npm test`, `npm run test`,
-  `yarn test`, `go test`, `cargo test`, `make test`, `mvn test`, `jest`, `vitest`, …). An
-  allowlist, since a list of refused programs kept missing ones that run code from stdin
-  (`. /dev/stdin`, `python3 -m code`). You approve each command's arguments at `approve`;
-- a command with shell syntax, quotes or wildcards, or an argument naming stdin or a
-  `/dev/` or `/proc/` path.
+  a second rule no check sees).
 
 `check` records the perimeter in the artifact and pins its hash, so editing it after
 approval refuses the launch (`frozen_hash_mismatch`). The hash is part of the goal's
@@ -84,19 +74,20 @@ A human then runs `ready.py approve --target T --goal G`. Nothing auto-approves.
 
 ```
 python3 skills/ready/ready.py launch --target T --goal G --host claude|copilot|codex \
-  [--budget-usd B] [--credits C] [--jig <abs>/bin/jig]
+  [--budget-usd B] [--credits C]
 ```
 
 Prints exactly one host command (exit `0`) or a named refusal on stderr (exit `2`).
-The command grants the worker its tools from the approved perimeter. A headless worker
+The command grants the worker its tools: edits from the approved perimeter, commands from
+the launch policy (`.servo/launch.json`, below). A headless worker
 with no granted tools can do nothing, and a folder's own settings are ignored where the
 host does not trust it.
 
 - **Claude:** `--permission-mode dontAsk` plus `--settings` with `permissions`, so
   nothing prompts and any tool call not allowed is denied.
   - **Allowed:** `Edit`/`Write` on the `allow` globs; `Read`, `Glob`, `Grep`;
-    subagents (`Agent`/`Task`, for jig's unattended review); the perimeter's
-    `commands` and `./oracle.sh`, exactly; `git add|commit|status|rev-parse|ls-files`
+    subagents (`Agent`/`Task`, for jig's unattended review); the launch policy's
+    `allowed_commands` and `./oracle.sh`, exactly; `git add|commit|status|rev-parse|ls-files`
     with arguments; and `git diff`, `git log` and `git branch --show-current` exactly
     (`--output=` would write a file); and `ls`, `pwd` and `mkdir`. `rm`, `mv` and `cp` are
     not granted. A probe (2026-12-20) showed the Edit/Write denies bind them, but the
@@ -113,16 +104,9 @@ host does not trust it.
     adds to the printed rules. `launch` refuses one that allows edits or every command
     (`project_allows_edits`), as it would widen the perimeter. Rules for single commands stay
     in force.
-  - jig's checker, only with `launch --jig <abs>/bin/jig` (the enabled plugin's own):
-    `check --turn` and `status` exactly, `teeth -- <command>` for each perimeter command,
-    and `tag` with arguments, each as `<path> …` and `python3 <path> …`. Not `base` or
-    `adopt`, which change what jig checks against. The resolved path must be plain
-    characters, a file and outside the target (refusal `jig_invalid`). `jig teeth` needs
-    a command naming the test file. If `core.hooksPath` points into an `allow` glob,
-    `git commit` runs hooks the worker wrote. Without
-    `--jig`, the worker hands off under jig's unattended Stop hook. The note
-    tells it to amend trailers with `git commit --amend --no-edit --trailer`, since
-    `git -c` is not granted.
+  - jig's checker is not granted: under jig's unattended Stop hook the worker hands off.
+    If `core.hooksPath` points into an `allow` glob, `git commit` runs hooks the worker
+    wrote.
   - A note after the approved objective in `-p` (spec 052-03) tells the worker these
     limits, names each granted command, and says that nobody can approve a tool. The
     artifact's objective and the goal's fingerprint do not change.
@@ -132,7 +116,7 @@ host does not trust it.
     not probed.
 - **Copilot:** `--allow-tool write`, `shell(<command>)` for the same commands, git
   subcommands except `git diff` and `git log` (its rules may match by prefix, and
-  `--output=` writes a file), and jig commands (`shell(<jig> tag)`), and `--deny-tool 'shell(git push)'`. Copilot has no per-path write rule,
+  `--output=` writes a file), and `--deny-tool 'shell(git push)'`. Copilot has no per-path write rule,
   so nothing holds its edits to the perimeter; the Stop hook does compare the approved files
   that decide the score. Copilot's `shell(...)` rules may match by prefix, so a granted command
   may take extra arguments there. Not probed yet.
@@ -153,8 +137,9 @@ for that limit (`hook_timeout_too_short`), hook files from an older servo
 (`stale_stop_hook`), an oracle that no longer works or already passes (`launch` runs it once
 more; a judged component makes its model calls again), `--bg`, Codex (unless
 `--allow-codex`), `spend_ceiling_exhausted`, `spend_ceiling_changed`, `bad_spend_ceiling`
-and `repeat_failure`. For Claude also `no_launch_policy`, `bad_launch_policy`,
-`project_allows_edits` and `no_timeout_command`; `launch_policy_changed` for every host (see "What a Claude worker may do").
+and `repeat_failure`. For Claude also `no_launch_policy`, `project_allows_edits` and
+`no_timeout_command`; `bad_launch_policy` for Claude and Copilot; `launch_policy_changed` for
+every host (see "What a worker may run").
 
 Claude: `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id> SERVO_APPROVED_PINS=<hashes> timeout …
 claude -p … --max-budget-usd B …`.
@@ -165,17 +150,27 @@ are a proposal, kept in `ledger.py`). The Stop hook (`.servo/stop-hook.sh`) is t
 only continuation driver, and it gates only runs carrying that signal: in a session a
 person is attending it runs nothing and allows the stop.
 
-**What a Claude worker may do.** The printed command is complete: run it exactly as printed.
-The owner commits `.servo/launch.json` (`init` writes this one if there is none):
+**What a worker may run.** The printed command is complete: run it exactly as printed.
+The owner commits `.servo/launch.json` (`init` writes one with only the time limit if there
+is none) and adds the project's test commands:
 
 ```json
-{"timeout_minutes": 40}
+{"allowed_commands": ["python3 -m pytest"], "timeout_minutes": 40}
 ```
 
-- *Permissions:* the approved mutation perimeter's grant, above (bug 008). It supersedes
-  spec 052-01's `acceptEdits` and `allowed_commands`: a policy that still has
-  `allowed_commands` is refused (`bad_launch_policy`), so list those commands in the
-  perimeter's `commands` and approve again.
+- *Commands:* each one is granted as written: exactly on Claude, with no extra arguments
+  since extra flags could run other code (`make test --eval=…`), so list each variant it
+  needs; on Copilot as `shell(<command>)`, whose rules may match by prefix. It must be
+  plain words that start with a known test runner (`TEST_RUNNERS` in `ready.py`: `pytest`,
+  `python3 -m pytest`, `npm test`, `go test`, `cargo test`, `make test`, …), an allowlist,
+  since a list of refused programs kept missing ones that run code from stdin
+  (`. /dev/stdin`, `python3 -m code`): no shell syntax, quotes, wildcards, stdin or `/dev/`
+  and `/proc/` paths. A bad command is noted by `check` and refused by `launch`. servo grants `./oracle.sh` and git itself, so a policy naming `git` or a bare
+  `python3`, as `init` wrote before 2026-12-20, is refused (`bad_launch_policy`). Claude
+  needs the file; Copilot reads it when there is one and needs no `timeout_minutes`; Codex
+  is granted no command. `check` pins it.
+- *Permissions:* edits are the approved mutation perimeter's grant, above (bug 008). It
+  supersedes spec 052-01's `acceptEdits`. A perimeter that names `commands` is refused.
 - *Time limit:* after `timeout_minutes` (a week at most) the run is interrupted, and killed 60 seconds later if
   it is still there. The exit code is 124 for an interrupted run and 137 for a killed one. It
   needs `timeout` or `gtimeout` (GNU coreutils). stdout is one JSON object

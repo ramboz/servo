@@ -28,7 +28,7 @@ from test_ready import (  # noqa: E402,F401
 )
 
 BUDGET = ("--budget-usd", "5")
-POLICY = {"timeout_minutes": 1.5}
+POLICY = {"allowed_commands": ["python3 -m pytest"], "timeout_minutes": 1.5}
 
 
 def policy(target, value=POLICY):
@@ -62,8 +62,8 @@ def test_the_command_carries_the_permissions_and_output_format(target, tmp_path)
     policy(target)
     argv = printed(target, tmp_path)
     assert value(argv, "--output-format") == "json"
-    # Bug 008 supersedes 052-01's acceptEdits and --allowedTools from allowed_commands: the
-    # grant is the approved perimeter, under dontAsk (test_ready has its full shape).
+    # Bug 008 supersedes 052-01's acceptEdits and --allowedTools: the grant is the approved
+    # perimeter and the policy's commands, exactly, under dontAsk (test_ready has its shape).
     assert value(argv, "--permission-mode") == "dontAsk"
     assert not {"--allowedTools", "--disallowedTools", "acceptEdits"} & set(argv)
     permissions = json.loads(value(argv, "--settings"))["permissions"]
@@ -88,7 +88,7 @@ def test_the_printed_words_really_interrupt_then_kill(tmp_path, monkeypatch, ans
     """The same words around a stand-in: an interrupt it can answer, then a kill."""
     monkeypatch.setattr(ready, "INTERRUPT_GRACE", 1)
     monkeypatch.setattr(ready, "launch_policy", lambda _: {**POLICY, "timeout_minutes": 0.04})
-    words = ready.claude_command(tmp_path, "goal", 1, {**PERIMETER, "deny": []})
+    words = ready.claude_command(tmp_path, "goal", 1, PERIMETER)
     words = words[:words.index("claude")]
     handler = "lambda *_: (print(1), sys.exit(0))" if answers else "signal.SIG_IGN"
     body = f"import signal, sys, time; signal.signal(signal.SIGINT, {handler}); time.sleep(30)"
@@ -124,18 +124,51 @@ def test_a_missing_policy_is_refused_with_one_that_works(target, tmp_path):
 
 @pytest.mark.parametrize("bad", [
     "not json", "[]", {}, {**POLICY, "allow": []},
-    # bug 008: the commands come from the approved perimeter; a policy still naming them
-    # is refused rather than silently ignored
-    {**POLICY, "allowed_commands": ["python3"]}, {**POLICY, "allowed_commands": []},
-    {"allowed_commands": ["python3"]},
+    {**POLICY, "allowed_commands": ["python3"]}, {**POLICY, "allowed_commands": "pytest"},
+    {"allowed_commands": ["pytest"]},
+    # what `init` wrote before 2026-12-20: servo grants git itself; `python3` runs anything
+    {"allowed_commands": ["python3", "git add", "git commit", "git status", "git diff",
+                          "git log"], "timeout_minutes": 40},
     *({**POLICY, "timeout_minutes": m} for m in (0, -1, "40", True, None, 1e308, 10 ** 400)),
     '{"timeout_minutes": Infinity}', '{"timeout_minutes": NaN}'])
 def test_a_bad_policy_is_refused(target, tmp_path, bad):
     policy(target, bad)
     approved(target, tmp_path)
     message = refused(target, "bad_launch_policy")
-    if isinstance(bad, dict) and "allowed_commands" in bad:
-        assert "mutation perimeter" in message
+    if isinstance(bad, dict) and "git add" in bad.get("allowed_commands", []):
+        assert "'python3' is not a known test runner" in message
+
+
+@pytest.mark.parametrize("command", [
+    "pytest; rm -rf .", "*", "python3 -c import-os", "pytest 'tests'", "pytest tests/[a]*", "",
+    "python3", "python", "node", "perl", "ruby", "bash", "sh", "env", "xargs", "find src", "git",
+    "git diff", "git add", "./oracle.sh", "npx jest", "sudo pytest", "src/run.sh", "./src/run.sh",
+    "make", "python3 -m pytest\nbash src/evil.sh", "pytest\u000bsh x", "pytest\u2028sh -s",
+    "pytest  -q", "python3 -cimport", "node --eval=x", "perl -Esay", "uv run src/x.py", "uvx ruff",
+    "pipx run x", "poetry run x", "npm exec x", "yarn dlx x", "bun x y", ". /dev/stdin",
+    "source /dev/stdin", "python3 -m code", "python3 -i", "python3 /dev/stdin", "node /dev/stdin",
+    "make -f /dev/stdin", "make test -f/dev/stdin", "pytest /dev/stdin", "pytest /proc/self/fd/0",
+    "ed", "gdb", "tclsh", "python3 -m pip install x", "cp x oracle.sh", "pytest -",
+])
+def test_a_command_that_grants_nothing_definite_is_refused(tmp_path, command):
+    """Bug 008's reviews, now for the launch policy: a command is granted exactly as
+    written, so it must be plain words that start with a known test runner."""
+    (tmp_path / ".servo").mkdir()
+    (tmp_path / ".servo/launch.json").write_text(json.dumps({**POLICY,
+                                                             "allowed_commands": [command]}))
+    with pytest.raises(ready.Refusal) as refusal:
+        ready.launch_policy(tmp_path)
+    assert refusal.value.code == "bad_launch_policy"
+    if command.split()[:1] in (["git"], ["./oracle.sh"]):
+        assert "granted by servo itself" in str(refusal.value)
+
+
+@pytest.mark.parametrize("commands", [[], ["python3 -m pytest", "pytest -q tests"]])
+def test_a_policy_may_name_no_command_or_several(tmp_path, commands):
+    (tmp_path / ".servo").mkdir()
+    (tmp_path / ".servo/launch.json").write_text(json.dumps({**POLICY,
+                                                             "allowed_commands": commands}))
+    assert ready.launch_policy(tmp_path)["allowed_commands"] == commands
 
 
 @pytest.mark.parametrize("before,after", [
@@ -153,6 +186,23 @@ def test_a_policy_changed_after_check_needs_a_new_approval(target, tmp_path, bef
     refused(target, "launch_policy_changed")
     policy(target, {**POLICY, "timeout_minutes": 3})
     printed(target, tmp_path)
+
+
+@pytest.mark.parametrize("before,after", [
+    (None, POLICY), (POLICY, {**POLICY, "allowed_commands": ["pytest"]}), (POLICY, None)])
+def test_copilot_refuses_a_policy_changed_after_check(target, tmp_path, before, after):
+    """Copilot grants the policy's commands and may write anywhere in the folder, so the pin
+    is what keeps an unapproved command out of its grant."""
+    path = target / ".servo/launch.json"
+    for step in (before, after):
+        if step is None:
+            path.unlink()
+            commit(target)
+        else:
+            policy(target, step)
+        if step is before:
+            approved(target, tmp_path)
+    refused(target, "launch_policy_changed", host="copilot", args=("--credits", "40"))
 
 
 @pytest.mark.parametrize("name,code", [
