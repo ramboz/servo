@@ -181,6 +181,86 @@ def test_launch_refuses_oracle_over_hook_timeout(target, tmp_path):
     assert "oracle_exceeds_hook_timeout" in proc.stderr
 
 
+def slow_approval(target, tmp_path, seconds):
+    approved(target, tmp_path)
+    artifact = target / ".servo/ready/g.json"
+    artifact.write_text(json.dumps({**json.loads(artifact.read_text()),
+                                    "oracle_seconds": seconds}))
+
+
+def test_launch_compares_the_oracle_with_the_gates_own_limit(target, tmp_path):
+    """GH-90: 27s passed the old 30s bar, but the hook's gate gives up at 25s."""
+    slow_approval(target, tmp_path, 27.0)
+    proc = launch(target, "claude", "--budget-usd", "5")
+    assert proc.returncode == 2 and "oracle_exceeds_hook_timeout" in proc.stderr
+    (target / ".servo/install.json").write_text('{"gate_timeout_seconds": 60}')
+    assert launch(target, "claude", "--budget-usd", "5").returncode == 0
+
+
+CLAUDE_STOP = 'sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh"'
+
+
+def claude_hooks(**servo):
+    other = {"type": "command", "command": "jig stop", "timeout": 1}
+    return {"hooks": {"Stop": [{"hooks": [other]},
+                               {"hooks": [{"command": CLAUDE_STOP, **servo}]}]}}
+
+
+def copilot_hooks(**servo):
+    return {"hooks": {"agentStop": [{"bash": "sh .servo/stop-hook.sh", **servo}]}}
+
+
+CLAUDE_FILE, COPILOT_FILE = ".claude/settings.json", ".github/hooks/servo-stop.json"
+
+
+def registered(target, path, registration):
+    (target / path).parent.mkdir(parents=True, exist_ok=True)
+    (target / path).write_text(json.dumps(registration))
+    commit(target)
+
+
+@pytest.mark.parametrize("host,args,path,short,good", [
+    ("claude", ("--budget-usd", "5"), CLAUDE_FILE, claude_hooks(timeout=30), claude_hooks()),
+    ("copilot", ("--credits", "40"), COPILOT_FILE, copilot_hooks(timeoutSec=30),
+     copilot_hooks(timeoutSec=600)),
+    # Copilot's own default is 30s, and it runs the Claude registration as well.
+    ("copilot", ("--credits", "40"), COPILOT_FILE, copilot_hooks(), copilot_hooks(timeoutSec=600)),
+    ("copilot", ("--credits", "40"), CLAUDE_FILE, claude_hooks(timeout=30),
+     claude_hooks(timeout=600))])
+def test_launch_refuses_a_hook_the_host_cuts_off_first(target, tmp_path, host, args, path,
+                                                       short, good):
+    """GH-90: the 30s an older init registered leaves the 25s gate no room to answer."""
+    registered(target, path, short)
+    approved(target, tmp_path)
+    proc = launch(target, host, *args)
+    assert proc.returncode == 2 and "hook_timeout_too_short" in proc.stderr
+    assert path in proc.stderr and proc.stdout == ""
+    registered(target, path, good)
+    assert launch(target, host, *args).returncode == 0
+    (target / ".servo/install.json").write_text('{"gate_timeout_seconds": 900}')
+    assert "hook_timeout_too_short" in launch(target, host, *args).stderr
+
+
+@pytest.mark.parametrize("name", ["stop-hook.sh", "ledger.py"])
+def test_launch_refuses_the_hook_files_of_an_older_servo(target, tmp_path, name):
+    """GH-90: the run is gated by the target's own copies. Those from before the gate's time
+    limit let a slow oracle's run stop unchecked, whatever install.json says."""
+    root = READY_PY.parents[2]
+    (target / ".servo").mkdir(exist_ok=True)
+    for rel in ("templates/stop-hook.sh", "skills/ready/ledger.py"):
+        source = (root / rel).read_text()
+        (target / ".servo" / Path(rel).name).write_text(source)
+    commit(target)
+    approved(target, tmp_path)
+    assert launch(target, "claude", "--budget-usd", "5").returncode == 0
+    copy = target / ".servo" / name
+    copy.write_text(copy.read_text().replace("gate_timeout", "old_name"))
+    commit(target)
+    proc = launch(target, "claude", "--budget-usd", "5")
+    assert proc.returncode == 2 and "stale_stop_hook" in proc.stderr and proc.stdout == ""
+    assert f"/{name} over it" in proc.stderr
+
+
 def test_launch_refuses_unapproved(target, tmp_path):
     assert check(target, tmp_path).returncode == 0
     proc = launch(target, "claude", "--budget-usd", "5")

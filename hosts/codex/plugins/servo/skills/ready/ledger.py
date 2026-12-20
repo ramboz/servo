@@ -33,12 +33,32 @@ LEDGER_ENV = "SERVO_LEDGER"
 # A Claude transcript is read as final only this long after the last allowed stop, so
 # the cost of the final turn, logged after the hook, is in it.
 SETTLE_QUIET_SECONDS = 60
+GATE_TIMEOUT_ENV = "SERVO_GATE_TIMEOUT"
+GATE_TIMEOUT_DEFAULT = 25  # fits the 30s hook timeout that older inits registered
 FAILED_ENDS = ("plateau", "cap")
 NANO = 1e9
 
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def gate_timeout(target: Path) -> float:
+    """Seconds the Stop hook gives one gate run: the environment, then the repo's own
+    `gate_timeout_seconds` in `.servo/install.json`, then 25. 0 means no limit."""
+    try:
+        repo = json.loads((Path(target) / ".servo/install.json").read_text())
+    except (OSError, ValueError):
+        repo = None
+    for value in (os.environ.get(GATE_TIMEOUT_ENV),
+                  repo.get("gate_timeout_seconds") if isinstance(repo, dict) else None):
+        try:
+            seconds = float(value)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= seconds < float("inf"):
+            return int(seconds) if seconds == int(seconds) else seconds
+    return GATE_TIMEOUT_DEFAULT
 
 
 def ledger_path(target: Path) -> Path:
