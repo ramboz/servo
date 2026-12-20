@@ -1347,6 +1347,26 @@ class HookRegistrationTests(unittest.TestCase):
                         "__pycache__"):
             self.assertNotIn(written, shown)
 
+    def test_the_stop_hook_leaves_a_committed_repo_clean(self):
+        """GH-99: a dispatcher publishes a run only from a clean worktree."""
+        def git(*args):
+            return subprocess.run(["git", "-C", str(self.target), "-c", "user.name=t", "-c",
+                                   "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null",
+                                   *args], capture_output=True, text=True, check=True).stdout
+        git("init", "-q")
+        result = run_scaffold(self.target)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        git("add", "-A")
+        git("commit", "-q", "-m", "init")
+        signal = re.search(r'UNATTENDED_ENV = "(\w+)"',
+                           (self.target / ".servo/ledger.py").read_text()).group(1)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
+        subprocess.run(["sh", ".servo/stop-hook.sh"], cwd=self.target, text=True, check=True,
+                       input=json.dumps({"session_id": "s", "cwd": str(self.target)}),
+                       capture_output=True, env={**env, signal: "1"})
+        self.assertTrue(list((self.target / ".servo/runs").iterdir()))  # it did write
+        self.assertEqual(git("status", "--porcelain", "-uall"), "")
+
     def test_an_ignore_file_init_cannot_use_does_not_stop_it(self):
         servo = self.target / ".servo"
         servo.mkdir()
