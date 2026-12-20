@@ -141,9 +141,9 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    scaffold. Earlier versions of this step did not register the hook, so a run
    that followed them had no Stop-hook continuation unless you registered it by hand.
    Claude needs no trusted folder for this: the Stop hook runs in one it has never trusted
-   too, and `ready launch` prints the permissions as flags. What Claude ignores there is the
-   project's own `permissions` and the plugin marketplaces it declares, so install the plugins
-   that the worker needs beforehand.
+   too, and `ready launch` prints the permissions as flags. Claude ignores the project's own
+   `permissions.allow` there, and the plugin marketplaces it declares. So install the plugins
+   that the worker needs beforehand, and enable them in the project's `.claude/settings.json`.
    Copilot skips a repository's hooks in a folder it does not trust, so `ready
    launch` prints `copilot -p` with `--trust-folder`, which trusts the folder for
    that run only.
