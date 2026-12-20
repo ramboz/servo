@@ -86,6 +86,24 @@ generated artifacts: edit canonical root source, run
 `python3 scripts/build_host_packages.py`, and commit the regenerated `hosts/`
 tree. Never patch `hosts/` by hand.
 
+### The v1 line (`v1-poc`)
+
+release-please does not run there, so a beta is cut by hand. In one pull request:
+
+1. Set the new version in the two root manifests (`.claude-plugin/plugin.json` and
+   `.codex-plugin/plugin.json`).
+2. Set the new tag in `.claude-plugin/marketplace.json` (`ref`), which Claude Code installs
+   from, and in the `git clone -b <tag>` lines for Copilot in `README.md` and
+   `docs/v1-field-trial.md`.
+3. Set the version and tag in the first lines of `docs/v1-field-trial.md`.
+4. Run `python3 scripts/build_host_packages.py`, which writes the manifests and READMEs in
+   `hosts/`.
+
+`scripts/validate_manifests.py`, the host drift check and the docs tests fail CI if one of
+these is missed. Nothing checks that the tag exists, so push it right after the merge: until
+then, a new Claude install fails. The Codex and Copilot marketplace files use a path inside
+their own checkout and hold no ref: those hosts install whatever that checkout is at.
+
 Local release verification:
 
 ```bash
