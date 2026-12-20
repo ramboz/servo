@@ -707,23 +707,29 @@ def jig_bin(tmp_path):
 
 def test_launch_grants_jigs_checker_when_given(target, tmp_path, jig_bin):
     """Bug 008: under jig's unattended Stop hook the worker must read its tree sha, run
-    `jig check --turn` and prove its test's teeth, or every jig slice ends in hand-off."""
+    `jig check --turn` and prove its test's teeth, or every jig slice ends in hand-off.
+    jig's own session text names the checker `python3 <plugin>/bin/jig` (fifth review)."""
     approved(target, tmp_path)
+    bare = json.loads(flag_value(argv_of(launch(target, "claude", "--budget-usd", "1")),
+                                 "--settings"))["permissions"]
     argv = argv_of(launch(target, "claude", "--budget-usd", "1", "--jig", str(jig_bin)))
-    allow = set(json.loads(flag_value(argv, "--settings"))["permissions"]["allow"])
-    jig_rules = {r for r in allow if str(jig_bin) in r}
-    assert jig_rules == {f"Bash({jig_bin} check --turn)", f"Bash({jig_bin} status)",
-                         f"Bash({jig_bin} tag *)",
-                         f"Bash({jig_bin} teeth -- python3 -m pytest)"}
+    perms = json.loads(flag_value(argv, "--settings"))["permissions"]
+    forms = (str(jig_bin), f"python3 {jig_bin}")
+    jig_rules = {f"Bash({f} {c})" for f in forms
+                 for c in ("check --turn", "status", "tag *", "teeth -- python3 -m pytest")}
+    assert set(perms["allow"]) == set(bare["allow"]) | jig_rules
+    assert perms["deny"] == bare["deny"]
     note = flag_value(argv, "--append-system-prompt")
-    for part in (f"{jig_bin} check --turn", f"{jig_bin} teeth -- python3 -m pytest",
+    for part in (f"python3 {jig_bin} check --turn", f"{jig_bin} teeth -- python3 -m pytest",
                  "git rev-parse", "git commit --amend --no-edit --trailer", "git -c"):
         assert part in note, part
+    plain = argv_of(launch(target, "copilot", "--credits", "40"))
     argv = argv_of(launch(target, "copilot", "--credits", "40", "--jig", str(jig_bin)))
-    allowed = {argv[i + 1] for i, a in enumerate(argv) if a == "--allow-tool"}
-    assert {t for t in allowed if str(jig_bin) in t} == {
-        f"shell({jig_bin} check --turn)", f"shell({jig_bin} status)", f"shell({jig_bin} tag)",
-        f"shell({jig_bin} teeth -- python3 -m pytest)"}
+    tools = lambda a, flag: {a[i + 1] for i, x in enumerate(a) if x == flag}  # noqa: E731
+    assert tools(argv, "--allow-tool") - tools(plain, "--allow-tool") == {
+        f"shell({f} {c})" for f in forms
+        for c in ("check --turn", "status", "tag", "teeth -- python3 -m pytest")}
+    assert tools(argv, "--deny-tool") == tools(plain, "--deny-tool")
 
 
 def test_launch_grants_no_jig_rule_without_jig(target, tmp_path):
@@ -734,13 +740,13 @@ def test_launch_grants_no_jig_rule_without_jig(target, tmp_path):
 
 
 @pytest.mark.parametrize("where", ["relative", "inside", "not_jig", "spaced", "missing",
-                                   "not_executable"])
+                                   "link_inside", "link_not_jig"])
 def test_launch_refuses_a_jig_path_it_cannot_grant_exactly(target, tmp_path, jig_bin, where):
     """The rule names the checker by path: one the worker could edit, or one with shell
     syntax in it, would grant more than jig."""
     approved(target, tmp_path)
     path = {"relative": "plugin/bin/jig", "inside": None, "not_jig": None, "spaced": None,
-            "missing": str(tmp_path / "gone" / "bin" / "jig"), "not_executable": None}[where]
+            "missing": str(tmp_path / "gone" / "bin" / "jig")}.get(where)
     if where == "inside":
         inner = target / "tools" / "bin" / "jig"
         inner.parent.mkdir(parents=True)
@@ -758,9 +764,22 @@ def test_launch_refuses_a_jig_path_it_cannot_grant_exactly(target, tmp_path, jig
         spaced.write_text("#!/bin/sh\n")
         spaced.chmod(0o755)
         path = str(spaced)
-    elif where == "not_executable":
-        jig_bin.chmod(0o644)
-        path = str(jig_bin)
+    elif where == "link_inside":
+        inner = target / "tools" / "jig.py"
+        inner.parent.mkdir(parents=True)
+        inner.write_text("#!/bin/sh\n")
+        link = tmp_path / "elsewhere" / "bin" / "jig"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(inner)
+        path = str(link)
+    elif where == "link_not_jig":
+        other = tmp_path / "py" / "python3"
+        other.parent.mkdir()
+        other.write_text("#!/bin/sh\n")
+        link = tmp_path / "other" / "bin" / "jig"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(other)
+        path = str(link)
     proc = launch(target, "claude", "--budget-usd", "1", "--jig", path)
     assert proc.returncode == 2 and "jig_invalid" in proc.stderr, proc.stderr
     if where == "relative":

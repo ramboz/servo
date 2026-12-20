@@ -118,7 +118,7 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    the worker's grant on the command line (`--settings`, from the perimeter; bug 008)
    instead of relying on the project's settings. A probe (2026-12-19) confirmed that the
    grant applies, and servo's Stop hook fires, in a folder Claude never trusted. A
-   project-enabled jig plugin there was not probed. If you need jig's hook, open Claude
+   jig plugin loaded with `--plugin-dir` worked there too; a project-enabled one was not probed. If you need jig's hook, open Claude
    interactively in the target once and accept the trust dialog first.
    Copilot skips a repository's hooks in a folder it does not trust, so `ready
    launch` prints `copilot -p` with `--trust-folder`, which trusts the folder for
@@ -137,7 +137,7 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    launched worker is granted: it may edit only the `allow` globs, never the `deny`
    ones, and may run only the `commands`, exactly as written (plus `./oracle.sh` and git
    add/commit/status/rev-parse/ls-files; never `git push`). `check` pins it. For a jig slice, pass
-   `ready launch --jig <plugin>/bin/jig` (absolute, outside the target) so the worker
+   `ready launch --jig <plugin>/bin/jig` (the enabled plugin's, outside the target) so the worker
    may run `jig check --turn`, `jig status`, `jig tag` and `jig teeth -- <command>`;
    without it the worker hands off under jig's unattended hook.
    ```json

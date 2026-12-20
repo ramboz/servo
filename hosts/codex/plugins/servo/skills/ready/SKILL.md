@@ -89,18 +89,22 @@ host does not trust it.
   - The denies bind the Edit and Write tools only. A granted command (the tests,
     `./oracle.sh`) runs code the worker wrote. So, as on Copilot, the launch pins and the
     gate's own hash checks remain the defence against a rewritten oracle.
-  - jig's checker, only with `launch --jig <abs>/bin/jig`: `check --turn` and `status`
-    exactly, `teeth -- <command>` for each perimeter command, and `tag` with arguments.
-    Not `base` or `adopt`, which change what jig checks against. The path must be plain
-    characters, executable and outside the target (refusal `jig_invalid`). Without
+  - jig's checker, only with `launch --jig <abs>/bin/jig` (the enabled plugin's own):
+    `check --turn` and `status` exactly, `teeth -- <command>` for each perimeter command,
+    and `tag` with arguments, each as `<path> …` and `python3 <path> …`. Not `base` or
+    `adopt`, which change what jig checks against. The resolved path must be plain
+    characters, a file and outside the target (refusal `jig_invalid`). `jig teeth` needs
+    a command naming the test file. If `core.hooksPath` points into an `allow` glob,
+    `git commit` runs hooks the worker wrote. Without
     `--jig`, the worker hands off under jig's unattended Stop hook. The system prompt
     tells it to amend trailers with `git commit --amend --no-edit --trailer`, since
     `git -c` is not granted.
   - A system prompt (`--append-system-prompt`) tells the worker these limits, and that
     nobody can approve a tool.
   - The grant applies in a folder Claude has never trusted, and project settings, so
-    servo's Stop hook, still load (probe, 2026-12-19). A project-enabled jig plugin in
-    such a folder was not probed.
+    servo's Stop hook, still load (probe, 2026-12-19). jig's plugin loaded with
+    `--plugin-dir` fired its Stop hook there too (probes 5-6); a project-enabled one was
+    not probed.
 - **Copilot:** `--allow-tool write`, `shell(<command>)` for the same commands, git
   subcommands and jig commands (`shell(<jig> tag)`), and `--deny-tool 'shell(git push)'`. Copilot has no per-path write rule,
   so `deny` and the protected paths rest on the launch pins and the gate's own hash

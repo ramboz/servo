@@ -258,7 +258,7 @@ JIG_EXACT = ("check --turn", "status")
 
 def load_jig(target: Path, value) -> str:
     """The path of jig's checker as a permission rule names it: absolute, plain words,
-    `.../bin/jig`, executable and outside the target, where the worker cannot rewrite it.
+    `.../bin/jig`, a file outside the target, where the worker cannot rewrite it.
     None without `--jig`. Raises Refusal `jig_invalid` otherwise."""
     if value is None:
         return None
@@ -271,8 +271,8 @@ def load_jig(target: Path, value) -> str:
                       "or shell syntax, which a permission rule would read as a pattern")
     if path.name != "jig" or path.parent.name != "bin":
         raise Refusal("jig_invalid", f"--jig {path} is not jig's checker (.../bin/jig)")
-    if not path.is_file() or not os.access(path, os.X_OK):
-        raise Refusal("jig_invalid", f"--jig {path} is not an executable file")
+    if not path.is_file():
+        raise Refusal("jig_invalid", f"--jig {path} is not a file")
     if path.is_relative_to(target):
         raise Refusal("jig_invalid", f"--jig {path} is inside the target, where the run "
                       "could rewrite it")
@@ -280,11 +280,17 @@ def load_jig(target: Path, value) -> str:
 
 
 def jig_commands(perimeter: dict, jig) -> list:
-    """jig's commands granted exactly; `tag` takes arguments (it only logs them)."""
+    """jig's commands granted exactly, in both forms: jig's own session text names its
+    checker `python3 <plugin>/bin/jig` (fifth review), and the bare path runs it too.
+    `tag` takes arguments (it only logs them); see jig_tag."""
     if not jig:
         return []
-    return [*(f"{jig} {c}" for c in JIG_EXACT),
-            *(f"{jig} teeth -- {c}" for c in perimeter["commands"])]
+    return [f"{form} {c}" for form in (jig, f"python3 {jig}")
+            for c in (*JIG_EXACT, *(f"teeth -- {c}" for c in perimeter["commands"]))]
+
+
+def jig_tag(jig) -> list:
+    return [f"{jig} tag", f"python3 {jig} tag"] if jig else []
 
 
 def load_perimeter(path: Path) -> dict:
@@ -356,8 +362,7 @@ def claude_grant(target: Path, perimeter: dict, perimeter_rel=None, jig=None) ->
         allow.append(f"Bash({command})")
     for sub in GIT_WITH_ARGS:
         allow += [f"Bash(git {sub})", f"Bash(git {sub} *)"]
-    if jig:
-        allow.append(f"Bash({jig} tag *)")
+    allow += [f"Bash({tag} *)" for tag in jig_tag(jig)]
     deny = []
     for glob in [*perimeter["deny"], *protected_paths(target, perimeter_rel)]:
         deny += [f"Edit({glob})", f"Write({glob})"]
@@ -373,7 +378,7 @@ def grant_note(perimeter: dict, jig=None) -> str:
     command with `echo`, so the whole line was denied, and then asked for approval."""
     exact = [*perimeter["commands"], "./oracle.sh", *(f"git {s}" for s in GIT_BARE),
              *jig_commands(perimeter, jig)]
-    with_args = [*(f"git {s}" for s in GIT_WITH_ARGS), *([f"{jig} tag"] if jig else [])]
+    with_args = [*(f"git {s}" for s in GIT_WITH_ARGS), *jig_tag(jig)]
     return (
         "This run is unattended: nobody can answer a question or approve a tool. "
         f"You may edit only files matching {', '.join(perimeter['allow'])}. "
@@ -395,7 +400,7 @@ def copilot_grant(perimeter: dict, jig=None) -> list:
     exact = [*perimeter["commands"], "./oracle.sh", *jig_commands(perimeter, jig)]
     tools = ["write", *(f"shell({c})" for c in exact),
              *(f"shell(git {sub})" for sub in GIT_WITH_ARGS), "shell(git branch --show-current)",
-             *([f"shell({jig} tag)"] if jig else [])]
+             *(f"shell({tag})" for tag in jig_tag(jig))]
     out = []
     for tool in tools:
         out += ["--allow-tool", tool]

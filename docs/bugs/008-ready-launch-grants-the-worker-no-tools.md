@@ -200,9 +200,15 @@ In `skills/ready/ready.py`:
   first draft) matched any `python3` call, so it was dropped. After the owner chose "Grant
   narrow commands" and then a wider jig list, `launch --jig <abs>/bin/jig` grants
   `check --turn` and `status` exactly, `teeth -- <command>` per perimeter command, and
-  `tag *` (it only logs). `base` and `adopt` are not granted. The path is refused
-  (`jig_invalid`) unless absolute, plain characters, `.../bin/jig`, executable and outside
-  the target. Without `--jig`, the worker hands off.
+  `tag *` (it only logs), each both as `<path> …` and as `python3 <path> …`, the form
+  jig's own session text uses. `base` and `adopt` are not granted. The path is resolved,
+  then refused (`jig_invalid`) unless absolute, plain characters, `.../bin/jig`, a file and
+  outside the target. Pass the enabled plugin's own `bin/jig`, since the worker runs the
+  path jig prints. Without `--jig`, the worker hands off.
+  - **`teeth` limit:** `jig teeth` refuses (`TEETH_VACUOUS`) a command that names no changed
+    test file, so `teeth -- python3 -m pytest` cannot pass. Granting extra arguments would
+    reopen the flag risk above. For a bug slice that needs teeth, approve a command that
+    names the test (`python3 -m pytest tests/test_x.py`).
 - **More read-only git:** `git rev-parse` and `git ls-files` with arguments (jig's review
   needs `git rev-parse HEAD^{tree}`), and `git branch --show-current` exactly. The system
   prompt says to amend with `git commit --amend --no-edit --trailer`, as `git -c` is not
@@ -257,7 +263,21 @@ scratch folder, no permissions in the fixture, a stub readiness judge):
    - It wrote `src/hello.py`, ran `./oracle.sh` and committed.
    - The gate passed on turn 1.
 
-Probe total: $0.0307.
+5. **$0.0154**, with jig's plugin (`--plugin-dir`, `jig.enforce`) and `--jig`, the
+   prompt naming the jig commands in the bare-path form. No denials. The worker
+   committed, ran `git rev-parse HEAD^{tree}`, `jig status`, `jig check --turn` and
+   `jig teeth`. Teeth blocked `TEETH_VACUOUS` (see the limit above), and jig's Stop hook
+   fired.
+6. **$0.0117**, after the fifth review, the prompt saying only "follow jig's
+   instructions". The worker ran `python3 <plugin>/bin/jig check --turn` and
+   `python3 <plugin>/bin/jig status`, both allowed, with no denials.
+   - **New finding, not fixed here:** jig blocked `UNCOMMITTED` on servo's own
+     `.servo/ready/<goal>.json` and `.servo/runs/<session>.jsonl`. servo's tree check
+     skips `.servo/`, jig's does not, and the worker rightly won't commit files it didn't
+     write. So a jig slice still ends in hand-off until servo ignores or commits these.
+     Probe 5 also hit an untracked `__pycache__/`, which the fixture now ignores.
+
+Probe total: $0.0578.
 
 **Second review:** fail. Blocker (a) was only half closed (see "Perimeter commands"
 above). It is fixed now, with tests for each case. Its nits were also fixed: the stale
@@ -284,6 +304,18 @@ above). It is fixed now, with tests for each case. Its nits were also fixed: the
 - **Nits fixed:** the Copilot deny list is asserted exactly; the redirect limit is stated
   for every granted command; bug 009's cost field and turn count.
 
+**Fifth review:** fail, one blocker; no way to escape the grant found.
+- **Blocker:** only `<path> check --turn` was granted, but jig's SessionStart text names
+  the checker `python3 <plugin>/bin/jig`, so the worker's call would be denied.
+- **Fix:** both forms are granted exactly; the executable-bit check is gone. Probe 6
+  confirms it.
+- **Nits fixed:** the `--jig` test asserts the whole allow and deny sets; symlink cases
+  (a link into the target, a link to another program) are refused; the `teeth` limit and
+  the enabled-plugin path are documented.
+- **Nit documented:** if the repo's `core.hooksPath` points into an `allow` glob,
+  `git commit` runs hooks the worker wrote, under the "granted commands run worker code"
+  limit.
+
 **Deviations from option 1 as written, for the owner:**
 - **Reads:** bare `Read`, `Glob` and `Grep` allow reads anywhere on disk, not only in the
   folder. The `Read(./**)` form was not probed.
@@ -291,7 +323,6 @@ above). It is fixed now, with tests for each case. Its nits were also fixed: the
   hands off under jig's unattended hook.
 
 **Still not verified live:**
-- a jig plugin enabled in an untrusted folder;
 - Copilot's `--allow-tool` / `--deny-tool` form (the owner's Mac).
 
 ## What the owner decided on
