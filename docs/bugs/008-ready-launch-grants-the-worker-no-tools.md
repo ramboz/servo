@@ -176,8 +176,8 @@ In `skills/ready/ready.py`:
 - **`launch`** refuses `no_perimeter` and `mutation_perimeter_invalid`, and adds the grant:
   - `claude_grant`: `--permission-mode dontAsk --settings '{"permissions":{...}}'`;
   - `copilot_grant`: `--allow-tool` and `--deny-tool`.
-- **`PROTECTED`** (`oracle.sh`, `.servo/**`, `.claude/**`, `.github/**`, `.git/**`),
-  the perimeter file, each approved component's directory and each judged config are
+- **`PROTECTED`** (`oracle.sh`, `.servo/**`, `.claude/**`, `.github/**`, `.git/**`,
+  and nested `**/.git/**` and `**/.git`), the perimeter file, each approved component's directory and each judged config are
   always denied to Edit/Write on Claude.
   - **What the denies cover:** the Edit and Write tools only. A granted command runs code
     the worker wrote: the tests (a `conftest.py`), and `./oracle.sh` itself. So on both
@@ -315,6 +315,14 @@ above). It is fixed now, with tests for each case. Its nits were also fixed: the
 - **Nit documented:** if the repo's `core.hooksPath` points into an `allow` glob,
   `git commit` runs hooks the worker wrote, under the "granted commands run worker code"
   limit.
+
+**Sixth review:** pass, no blockers. Nits fixed: nested `.git` directories and gitfiles are denied
+(`**/.git/**`, `**/.git`, since a nested repo's `core.fsmonitor` would run on a granted `git status`);
+the symlink test now reaches the inside-the-target check; `--jig` is in the usage lines;
+the docs list Copilot's git grant and the exact git commands correctly; a comment no
+longer claims `approve` shows the perimeter. Copilot's `shell(git branch --show-current)`
+is unprobed with the rest of Copilot. A bare nested repo with `core.worktree` remains
+open, under the "granted commands run worker code" limit.
 
 **Deviations from option 1 as written, for the owner:**
 - **Reads:** bare `Read`, `Glob` and `Grep` allow reads anywhere on disk, not only in the

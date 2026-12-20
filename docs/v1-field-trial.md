@@ -136,7 +136,8 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    Write a perimeter file first, e.g. `T/.servo/perimeter.json`. It is what the
    launched worker is granted: it may edit only the `allow` globs, never the `deny`
    ones, and may run only the `commands`, exactly as written (plus `./oracle.sh` and git
-   add/commit/status/rev-parse/ls-files; never `git push`). `check` pins it. For a jig slice, pass
+   add/commit/status/rev-parse/ls-files and `git branch --show-current`, plus `git diff`
+   and `git log` exactly on Claude only; never `git push`). `check` pins it. For a jig slice, pass
    `ready launch --jig <plugin>/bin/jig` (the enabled plugin's, outside the target) so the worker
    may run `jig check --turn`, `jig status`, `jig tag` and `jig teeth -- <command>`;
    without it the worker hands off under jig's unattended hook.

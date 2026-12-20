@@ -5,7 +5,7 @@
                      [--budget-usd B | --credits C] [--mutation-perimeter F]
     ready.py approve --target T --goal G      # human step: proposed -> approved
     ready.py launch  --target T --goal G --host claude|copilot|codex
-                     [--budget-usd B] [--credits C] [--max-continues N]
+                     [--budget-usd B] [--credits C] [--max-continues N] [--jig PATH]
     ready.py override --target T --goal G --reason TEXT   # owner: relaunch after plateau/cap
     ready.py spend status --target T [--goal G]           # ceiling, charged, remaining (JSON)
     ready.py spend record --target T --run R --usd X|--credits X
@@ -233,7 +233,8 @@ _COMMAND_WORD = re.compile(r"[A-Za-z0-9._/=:,+@%-]+")
 # A perimeter command must start with a known test runner (fourth review): a list of
 # what may run is what bounds it; a denylist of what may not kept missing programs that
 # run code from stdin (`. /dev/stdin`, `python3 -m code`, `make -f /dev/stdin`). The
-# owner approves each command, arguments included, at `approve`.
+# perimeter file, commands and arguments included, is pinned at `check`; the owner reads
+# it before `approve`.
 TEST_RUNNERS = (
     ("pytest",), ("py.test",), ("python3", "-m", "pytest"), ("python", "-m", "pytest"),
     ("python3", "-m", "unittest"), ("python", "-m", "unittest"), ("npm", "test"),
@@ -245,7 +246,10 @@ TEST_RUNNERS = (
 _STDIN_ARG = re.compile(r"(^|[=/])(dev|proc)/|^-$")
 # Never editable by the run, whatever its perimeter allows: what judges it, what
 # configures the hosts and their hooks, and git's own config and hooks.
-PROTECTED = ("oracle.sh", ".servo/**", ".claude/**", ".github/**", ".git/**")
+# `**/.git/**` and `**/.git` (sixth review): a nested repo's config, or a gitfile pointing
+# at one (`core.fsmonitor`), runs a command on a granted `git status` there.
+PROTECTED = ("oracle.sh", ".servo/**", ".claude/**", ".github/**", ".git/**", "**/.git/**",
+             "**/.git")
 # Git subcommands the run may use with arguments, and those it may use only exactly as
 # written (`git diff --output=<file>` writes a file). rev-parse and ls-files only read:
 # jig's review needs the tree sha (`git rev-parse HEAD^{tree}`).

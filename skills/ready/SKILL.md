@@ -79,7 +79,7 @@ A human then runs `ready.py approve --target T --goal G`. Nothing auto-approves.
 
 ```
 python3 skills/ready/ready.py launch --target T --goal G --host claude|copilot|codex \
-  [--budget-usd B] [--credits C]
+  [--budget-usd B] [--credits C] [--jig <abs>/bin/jig]
 ```
 
 Prints exactly one host command (exit `0`) or a named refusal on stderr (exit `2`).
@@ -96,7 +96,7 @@ host does not trust it.
     (`--output=` would write a file). `Read`, `Glob` and `Grep` are not limited to the
     folder.
   - **Denied:** `Edit`/`Write` on the `deny` globs, `oracle.sh`, `.servo/**`,
-    `.claude/**`, `.github/**`, `.git/**`, the perimeter file, each approved component's
+    `.claude/**`, `.github/**`, `.git/**` (nested ones too), the perimeter file, each approved component's
     directory and each judged config; and `git push`.
   - The denies bind the Edit and Write tools only. A granted command (the tests,
     `./oracle.sh`) runs code the worker wrote. So, as on Copilot, the launch pins and the
@@ -118,7 +118,8 @@ host does not trust it.
     `--plugin-dir` fired its Stop hook there too (probes 5-6); a project-enabled one was
     not probed.
 - **Copilot:** `--allow-tool write`, `shell(<command>)` for the same commands, git
-  subcommands and jig commands (`shell(<jig> tag)`), and `--deny-tool 'shell(git push)'`. Copilot has no per-path write rule,
+  subcommands except `git diff` and `git log` (its rules may match by prefix, and
+  `--output=` writes a file), and jig commands (`shell(<jig> tag)`), and `--deny-tool 'shell(git push)'`. Copilot has no per-path write rule,
   so `deny` and the protected paths rest on the launch pins and the gate's own hash
   checks there. Copilot's `shell(...)` rules may match by prefix, so a granted command
   may take extra arguments there. Not probed yet.

@@ -659,7 +659,8 @@ def test_claude_grant_is_the_perimeter_and_nothing_wider(target, tmp_path):
     for rule in ("Edit(src/vendor/**)", "Write(src/vendor/**)", "Edit(oracle.sh)",
                  "Write(oracle.sh)", "Edit(.servo/**)", "Edit(.claude/**)", "Edit(.github/**)",
                  f"Edit({component}/**)", f"Write({component}/**)", "Edit(.git/**)",
-                 "Write(.git/**)", "Edit(perimeter.json)", "Write(perimeter.json)",
+                 "Write(.git/**)", "Edit(**/.git/**)", "Write(**/.git/**)", "Write(**/.git)",
+                 "Edit(perimeter.json)", "Write(perimeter.json)",
                  "Bash(git push)", "Bash(git push *)"):
         assert rule in deny, rule
     commands = {r for r in allow if r.startswith("Bash(")}
@@ -765,7 +766,7 @@ def test_launch_refuses_a_jig_path_it_cannot_grant_exactly(target, tmp_path, jig
         spaced.chmod(0o755)
         path = str(spaced)
     elif where == "link_inside":
-        inner = target / "tools" / "jig.py"
+        inner = target / "tools" / "bin" / "jig"
         inner.parent.mkdir(parents=True)
         inner.write_text("#!/bin/sh\n")
         link = tmp_path / "elsewhere" / "bin" / "jig"
