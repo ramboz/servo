@@ -676,6 +676,39 @@ class ApproveTests(unittest.TestCase):
         # The approved checks are tripwire-pinned too (review hardening).
         self.assertIn("approved_content_hash", plan)
 
+    def test_approve_writes_plan_md_from_the_approved_checks(self):
+        """GH-98: checks filled in by hand, and the file made for review still said 1 of 2."""
+        plan_md = self.spec_dir / "oracle/099-demo/plan.md"
+        _write_plan(self.spec_dir, "099-demo", [  # written by hand: fields are missing
+            {"id": "AC-1", "family": "command", "command": ["sh", "-c", "exit 0 | cat"],
+             "statement": "a | b\nc"},
+            {"id": "AC-2", "family": "file_presence", "path": "present.txt"},
+        ], residual=[{"id": "AC-3"}])
+        plan_md.write_text("stale\n")
+        ov.approve(self.target, self.spec_dir, "099-demo")
+        text = plan_md.read_text()
+        self.assertNotIn("stale", text)
+        self.assertIn("**Status:** approved", text)
+        self.assertIn("| AC-1 | `command` | `sh -c 'exit 0 \\| cat'` |  | a \\| b c |", text)
+        self.assertIn("| AC-2 | `file_presence` | `present.txt` |", text)
+        self.assertIn("| AC-3 |", text.partition("## Residual judgment")[2])
+
+    def test_a_plan_md_that_cannot_be_written_stops_the_approval(self):
+        plan_md = self.spec_dir / "oracle/099-demo/plan.md"
+        plan_md.unlink(missing_ok=True)
+        plan_md.mkdir()
+        with self.assertRaises(OSError):
+            ov.approve(self.target, self.spec_dir, "099-demo")
+        self.assertNotIn("approval_status", self._plan())
+
+    def test_a_refused_approval_leaves_plan_md_alone(self):
+        plan_md = self.spec_dir / "oracle/099-demo/plan.md"
+        _write_plan(self.spec_dir, "099-demo", [{"id": "AC-1", "family": "command"}])
+        plan_md.write_text("as it was\n")
+        with self.assertRaises(ValueError):
+            ov.approve(self.target, self.spec_dir, "099-demo")
+        self.assertEqual(plan_md.read_text(), "as it was\n")
+
     def test_approve_refuses_non_falsifiable_negative_control(self):
         # Negative control that does NOT flip the check to failing → the check
         # is not falsifiable → approval refused (AC4).

@@ -78,11 +78,15 @@ Before generating anything, confirm:
 #    Read-only over the target; writes only under the spec's own oracle dir.
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/spec-oracle/oracle_plan.py" <target> <spec-path>
 #    → <spec-path's directory>/oracle/<spec-id>/{plan.md,checks.json}
+#    Criterion N of a slice gets a filled-in pytest command when tests named
+#    test_acN or test_acN_* exist and their file names that slice (see below).
 
-# 2. Review plan.md with the user. Deterministic checks are listed; residual
+# 2. Review plan.md with the user. Deterministic checks are listed with what each
+#    runs; "to fill in" marks one that cannot run yet. Residual
 #    judgment (taste / positioning / "good enough") is surfaced explicitly with
 #    a reason and a suggested human-review path. Elaborate executable fields
-#    (command, path, expected, ...) into checks.json as needed.
+#    (command, path, expected, ...) into checks.json, not into plan.md: approve
+#    writes plan.md again from checks.json, so that both say the same.
 
 # 3. Install the overlay as an ordinary oracle.sh component (does not approve).
 #    <spec-dir> is the spec's own directory (the parent of <spec-path>).
@@ -135,6 +139,16 @@ Each AC is classified into one family (or surfaced as residual judgment):
 `residual_judgment` (explicitly not deterministic — carries a reason + suggested
 review). JSON, archive, Markdown-link and reference-scan checks are written as
 `command` checks.
+
+**Criteria that already have tests.** This works for slices with an id such as `007-02`, with
+criteria numbered 1, 2, 3 and no other numbered lines between them. Criterion numbers repeat
+from slice to slice, so the planner uses a Python test file only for the one slice it names: in
+its file name (`test_007_02_limits.py`), or else in its text, such as a docstring with `007-02`
+or the slice's path, if it names no other slice. A note says when it leaves tests out because the
+numbering is different, or because the file names no slice, or this slice and others. The
+planned check is `python3 -m pytest -q <file>::<test> …`; change it in `checks.json` if the
+project runs its tests another way. A test proves a criterion only as well as it was written, and
+pytest counts a skipped test as a success, so read the tests before you approve.
 
 ## Shared AC grammar
 
