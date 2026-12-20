@@ -90,12 +90,15 @@ def oracle_dir_for_spec(spec_dir: Path, spec_id: str, *,
     return new_dir
 
 def _ignore_run_ledger(oracle_dir: Path) -> None:
-    """ledger.jsonl is run-scoped evidence that every oracle run appends to: keep it out
-    of git, or a committed spec-oracle dirties the tree and `ready launch` refuses."""
+    """ledger.jsonl and a required component's runs/<id>/result.json are run-scoped
+    evidence each oracle run writes: keep them out of git, or a committed spec-oracle
+    dirties the tree and `ready launch` refuses, and jig's turn check blocks UNCOMMITTED
+    on them (bug 011)."""
     ignore = oracle_dir / ".gitignore"
     lines = ignore.read_text().splitlines() if ignore.is_file() else []
-    if "ledger.jsonl" not in lines:
-        ignore.write_text("".join(f"{line}\n" for line in lines + ["ledger.jsonl"]))
+    missing = [entry for entry in ("ledger.jsonl", "runs/") if entry not in lines]
+    if missing:
+        ignore.write_text("".join(f"{line}\n" for line in lines + missing))
 
 
 def generate(target: Path, spec_dir: Path, spec_id: str, *,

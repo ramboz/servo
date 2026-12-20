@@ -2750,13 +2750,14 @@ class RunOutputIgnoredTests(unittest.TestCase):
     `.servo/judge/ledger.jsonl` and retains `shots/app-*.png` beside the committed
     config.json. Untracked and not ignored, jig's turn check blocks UNCOMMITTED on them."""
 
-    @unittest.expectedFailure  # bug 011: fixed when the judge ignores its run output
     def test_judge_run_output_is_not_left_untracked(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp).resolve()
             subprocess.run(["git", "init", "-q", str(target)], check=True)
             de.init(target)
             eval_dir = target / ".servo" / "judge"
+            self.assertEqual((eval_dir / "shots" / ".gitignore").read_text(), "*\n")
+            (eval_dir / "shots" / ".gitignore").unlink()  # an install from before bug 011
             score._fe.write_ledger(eval_dir, {"score": 1.0})
             score._shot_out_path(eval_dir, {"id": "home"}, "r1").write_bytes(b"png")
             out = subprocess.run(["git", "-C", str(target), "ls-files", "-o",

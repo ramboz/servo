@@ -1,5 +1,6 @@
 ---
-status: OPEN
+status: DONE
+resolved: 2026-12-20
 severity: medium
 reported: 2026-12-20
 ---
@@ -37,14 +38,14 @@ components write run output beside files the owner commits: the judge's `config.
 runtime, and the oracle's `checks.json` and fragment. Only the oracle's `ledger.jsonl` is
 ignored.
 
-## Repro (tests, `expectedFailure` until the fix)
+## Repro (tests; `expectedFailure` in d7cbb8b, red until the fix)
 
 - `skills/judge/test_judge.py::RunOutputIgnoredTests::test_judge_run_output_is_not_left_untracked`:
   after `judge init`, a ledger record and a retained shot are untracked and not ignored.
 - `skills/spec-oracle/test_oracle_overlay.py::GenerateTests::test_generate_keeps_required_component_results_out_of_git`:
   after `generate`, `runs/r1/result.json` is untracked and not ignored.
 
-With the markers removed, each fails on exactly those paths.
+Each fails on exactly those paths before the fix.
 
 ## Where the fix belongs (recommendation)
 
@@ -66,4 +67,29 @@ As in bug 010, the generated host copies under `hosts/` (of `score.py`, `judge.p
 `gate.py` and `oracle_overlay.py`) must be rebuilt with `scripts/build_host_packages.py`.
 
 Nothing moves and jig doesn't change, so no owner decision is needed beyond the go-ahead to
-build.
+build. The owner gave it: "Build bug 011 fix".
+
+## Fix
+
+As recommended:
+- **`oracle_overlay._ignore_run_ledger`** now adds `runs/` beside `ledger.jsonl` in the
+  oracle's committed `.gitignore`. It runs at `generate`, and so at a plain `install`.
+- **`gate.component_result`** drops a `*` `.gitignore` into `runs/`. It does this before
+  publishing a result, best-effort, at the resolved path it verified. That covers an oracle generated before the fix without touching its tracked
+  `.gitignore`. Test: `test_required_gate.py::…::test_required_results_ignore_themselves`.
+- **`judge.init`** (and so `install`) adds `ledger.jsonl` to `.servo/judge/.gitignore`, and
+  drops a `*` `.gitignore` into `shots/`.
+- **`score._shot_out_path`** does the same for `shots/` when the file is missing, for
+  installs from before the fix.
+- The host copies are rebuilt.
+
+**Existing installs:** a judge's ledger stays untracked until `judge init` or `install` runs
+again; then commit the new `.gitignore`. Oracle `runs/` and judge `shots/` are covered on
+their next write.
+
+**Review:** pass, no blockers. Nits fixed: the resolved path, the best-effort write and its
+order, the record's wording, and the judge SKILL.md note. Nit left: a text-modality
+`install` also gets a self-ignoring `shots/`; this predates the fix and is harmless.
+
+**Verified by tests:** the two repro tests plus the gate test. Five mutations, one per guard,
+each turn a test red. Not probed live: no probe yet uses a judge or a required component.

@@ -130,6 +130,20 @@ weighted_sum="0" """.rstrip())
         ledger = [json.loads(line) for line in (self.out / "ledger.jsonl").read_text().splitlines()]
         self.assertEqual(ledger[-1]["run_id"], payload["run_id"])
 
+    def test_required_results_ignore_themselves(self):
+        """Bug 011: an oracle generated before the fix has no `runs/` line in its
+        committed .gitignore, so the gate keeps `runs/` out of git itself."""
+        self.assertEqual(self.overlay("generate").returncode, 0)
+        self.install_required()
+        self.assertIn("runs/", (self.out / ".gitignore").read_text().splitlines())
+        ignore = self.out / ".gitignore"
+        ignore.write_text("ledger.jsonl\n")  # as generated before bug 011
+        (self.target / "subject").touch()
+        result, payload = self.gate()
+        self.assertEqual(result.returncode, 0, payload)
+        self.assertEqual((self.out / "runs" / ".gitignore").read_text(), "*\n")
+        self.assertEqual(ignore.read_text(), "ledger.jsonl\n")  # the tracked file is left alone
+
     def test_ac3_fail_plus_unknown_retains_failure_and_observed_absence(self):
         self.plan["checks"].append({
             "id": "capture", "family": "command", "required": True,

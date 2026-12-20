@@ -167,9 +167,9 @@ class GenerateTests(unittest.TestCase):
         (oracle_dir / ".gitignore").write_text("*.tmp\n")
         for _ in range(2):  # idempotent, and keeps what was there
             ov.generate(self.target, self.spec_dir, "099-demo")
-        self.assertEqual((oracle_dir / ".gitignore").read_text(), "*.tmp\nledger.jsonl\n")
+        self.assertEqual((oracle_dir / ".gitignore").read_text(),
+                         "*.tmp\nledger.jsonl\nruns/\n")
 
-    @unittest.expectedFailure  # bug 011: fixed when generate also ignores runs/
     def test_generate_keeps_required_component_results_out_of_git(self):
         """Bug 011 (found by bug 010's review): a required component writes
         `<oracle_dir>/runs/<run_id>/result.json` each gated turn (gate.py). Untracked and

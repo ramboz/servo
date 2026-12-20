@@ -1290,6 +1290,13 @@ def component_result(plan, result, checks_path, runtime_path):
         "evidence": result["evidence"],
         "required": interpret(entry["required_ids"], result["evidence"]),
     }
+    ignore = expected.parent.parent / ".gitignore"  # runs/: out of git (bug 011)
+    try:  # best-effort: a missing ignore must not fail the component
+        ignore.parent.mkdir(parents=True, exist_ok=True)
+        if not ignore.exists():
+            ignore.write_text("*\n")
+    except OSError:
+        pass
     return publish(destination, envelope)
 
 

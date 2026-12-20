@@ -87,6 +87,19 @@ def _eval_dir(target: Path) -> Path:
     return target / ".servo" / "judge"
 
 
+def _ignore_run_output(d: Path) -> None:
+    """Every judged run appends to ledger.jsonl and keeps its shots: keep them out of git,
+    or jig's turn check blocks UNCOMMITTED on them (bug 011). The committed .gitignore
+    gains the ledger; shots/ ignores itself (score.py does too, for older installs)."""
+    ignore = d / ".gitignore"
+    lines = ignore.read_text().splitlines() if ignore.is_file() else []
+    if "ledger.jsonl" not in lines:
+        ignore.write_text("".join(f"{line}\n" for line in lines + ["ledger.jsonl"]))
+    shots = d / "shots"
+    if shots.is_dir() and not (shots / ".gitignore").exists():
+        (shots / ".gitignore").write_text("*\n")
+
+
 def init(target: Path, *, transport=None, model=None, decoding_mode=None,
          modality: str = "visual") -> Path:
     """Scaffold ``.servo/judge/`` with the runtime + a config skeleton.
@@ -121,6 +134,7 @@ def init(target: Path, *, transport=None, model=None, decoding_mode=None,
                 config["judge"]["model"] = model
     for sub in ("", "refs", "setups", "shots") if modality == "visual" else ("", "refs"):
         (d / sub).mkdir(parents=True, exist_ok=True)
+    _ignore_run_output(d)
     for runtime, src_dir in (
         ("score.py", SKILL_DIR), ("capture.mjs", SKILL_DIR),
         ("capture_lib.mjs", SKILL_DIR), ("fidelity_eval.py", COMMON_DIR),
