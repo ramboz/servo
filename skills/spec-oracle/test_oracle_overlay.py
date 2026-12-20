@@ -168,7 +168,8 @@ class GenerateTests(unittest.TestCase):
         (oracle_dir / ".gitignore").write_text("*.tmp\n")
         for _ in range(2):  # idempotent, and keeps what was there
             ov.generate(self.target, self.spec_dir, "099-demo")
-        self.assertEqual((oracle_dir / ".gitignore").read_text(), "*.tmp\nledger.jsonl\n")
+        self.assertEqual((oracle_dir / ".gitignore").read_text(),
+                         "*.tmp\nledger.jsonl\n/runs/\n__pycache__/\n")
 
     def test_generate_requires_a_plan(self):
         # No checks.json yet → generate refuses (nothing to compile).

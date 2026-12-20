@@ -89,13 +89,15 @@ def oracle_dir_for_spec(spec_dir: Path, spec_id: str, *,
             return legacy_dir
     return new_dir
 
-def _ignore_run_ledger(oracle_dir: Path) -> None:
-    """ledger.jsonl is run-scoped evidence that every oracle run appends to: keep it out
-    of git, or a committed spec-oracle dirties the tree and `ready launch` refuses."""
+def _ignore_run_files(oracle_dir: Path) -> None:
+    """Every oracle run appends to ledger.jsonl, and with required checks also writes
+    runs/<id>/result.json: keep both out of git, or `ready launch` refuses a dirty tree and
+    a dispatcher that publishes only from a clean worktree never does."""
     ignore = oracle_dir / ".gitignore"
     lines = ignore.read_text().splitlines() if ignore.is_file() else []
-    if "ledger.jsonl" not in lines:
-        ignore.write_text("".join(f"{line}\n" for line in lines + ["ledger.jsonl"]))
+    missing = [x for x in ("ledger.jsonl", "/runs/", "__pycache__/") if x not in lines]
+    if missing:
+        ignore.write_text("".join(f"{line}\n" for line in lines + missing))
 
 
 def ci_runs_the_gate(target: Path) -> bool:
@@ -142,7 +144,7 @@ def generate(target: Path, spec_dir: Path, spec_id: str, *,
         render_fragment(spec_id, spec_oracle_dir=str(rel_oracle_dir),
                         vendor_engine=vendor_engine) + "\n")
 
-    _ignore_run_ledger(oracle_dir)
+    _ignore_run_files(oracle_dir)
     result = {"fragment": fragment_path}
     copies = {oracle_dir / "checks.py": _SHARED_ENGINE_PATH,
               oracle_dir / "gate.py": _REQUIRED_RUNTIME}
