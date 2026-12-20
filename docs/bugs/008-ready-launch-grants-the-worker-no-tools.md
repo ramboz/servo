@@ -196,9 +196,17 @@ In `skills/ready/ready.py`:
   - **Why exact:** with a ` *` suffix, extra flags could run other code
     (`make test --eval=…`). Only `git add|commit|status` take arguments. `git diff` and
     `git log` are granted bare, because `--output=` writes a file.
-- **jig's checker is not granted.** Its path isn't known at launch, and a wildcard rule for
-  it (`Bash(python3 */bin/jig *)`, in the first draft) matched any `python3` call. Under
-  jig's unattended Stop hook, the worker hands off.
+- **jig's checker, by path.** A wildcard rule for it (`Bash(python3 */bin/jig *)`, in the
+  first draft) matched any `python3` call, so it was dropped. After the owner chose "Grant
+  narrow commands" and then a wider jig list, `launch --jig <abs>/bin/jig` grants
+  `check --turn` and `status` exactly, `teeth -- <command>` per perimeter command, and
+  `tag *` (it only logs). `base` and `adopt` are not granted. The path is refused
+  (`jig_invalid`) unless absolute, plain characters, `.../bin/jig`, executable and outside
+  the target. Without `--jig`, the worker hands off.
+- **More read-only git:** `git rev-parse` and `git ls-files` with arguments (jig's review
+  needs `git rev-parse HEAD^{tree}`), and `git branch --show-current` exactly. The system
+  prompt says to amend with `git commit --amend --no-edit --trailer`, as `git -c` is not
+  granted.
 - **A Claude `--append-system-prompt`** tells the worker its limits: run each command on its
   own, and nobody can approve a tool.
 
@@ -279,8 +287,8 @@ above). It is fixed now, with tests for each case. Its nits were also fixed: the
 **Deviations from option 1 as written, for the owner:**
 - **Reads:** bare `Read`, `Glob` and `Grep` allow reads anywhere on disk, not only in the
   folder. The `Read(./**)` form was not probed.
-- **jig's checker:** it isn't granted, so the worker hands off under jig's unattended hook
-  instead of running `jig check --turn`.
+- **jig's checker:** granted only when `launch --jig` names it; without it the worker
+  hands off under jig's unattended hook.
 
 **Still not verified live:**
 - a jig plugin enabled in an untrusted folder;

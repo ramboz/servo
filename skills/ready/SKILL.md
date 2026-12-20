@@ -91,24 +91,30 @@ host does not trust it.
   nothing prompts and any tool call not allowed is denied.
   - **Allowed:** `Edit`/`Write` on the `allow` globs; `Read`, `Glob`, `Grep`;
     subagents (`Agent`/`Task`, for jig's unattended review); the perimeter's
-    `commands` and `./oracle.sh`, exactly; `git add|commit|status` with arguments; and
-    `git diff` and `git log` bare (`--output=` would write a file). `Read`, `Glob` and
-    `Grep` are not limited to the folder.
+    `commands` and `./oracle.sh`, exactly; `git add|commit|status|rev-parse|ls-files`
+    with arguments; and `git diff`, `git log` and `git branch --show-current` exactly
+    (`--output=` would write a file). `Read`, `Glob` and `Grep` are not limited to the
+    folder.
   - **Denied:** `Edit`/`Write` on the `deny` globs, `oracle.sh`, `.servo/**`,
     `.claude/**`, `.github/**`, `.git/**`, the perimeter file, each approved component's
     directory and each judged config; and `git push`.
   - The denies bind the Edit and Write tools only. A granted command (the tests,
     `./oracle.sh`) runs code the worker wrote. So, as on Copilot, the launch pins and the
     gate's own hash checks remain the defence against a rewritten oracle.
-  - jig's checker is not granted, because its path is not known here. Under jig's
-    unattended Stop hook the worker hands off.
+  - jig's checker, only with `launch --jig <abs>/bin/jig`: `check --turn` and `status`
+    exactly, `teeth -- <command>` for each perimeter command, and `tag` with arguments.
+    Not `base` or `adopt`, which change what jig checks against. The path must be plain
+    characters, executable and outside the target (refusal `jig_invalid`). Without
+    `--jig`, the worker hands off under jig's unattended Stop hook. The system prompt
+    tells it to amend trailers with `git commit --amend --no-edit --trailer`, since
+    `git -c` is not granted.
   - A system prompt (`--append-system-prompt`) tells the worker these limits, and that
     nobody can approve a tool.
   - The grant applies in a folder Claude has never trusted, and project settings, so
     servo's Stop hook, still load (probe, 2026-12-19). A project-enabled jig plugin in
     such a folder was not probed.
-- **Copilot:** `--allow-tool write`, `shell(<command>)` for the same commands and git
-  subcommands, and `--deny-tool 'shell(git push)'`. Copilot has no per-path write rule,
+- **Copilot:** `--allow-tool write`, `shell(<command>)` for the same commands, git
+  subcommands and jig commands (`shell(<jig> tag)`), and `--deny-tool 'shell(git push)'`. Copilot has no per-path write rule,
   so `deny` and the protected paths rest on the launch pins and the gate's own hash
   checks there. Copilot's `shell(...)` rules may match by prefix, so a granted command
   may take extra arguments there. Not probed yet.

@@ -666,8 +666,9 @@ def test_claude_grant_is_the_perimeter_and_nothing_wider(target, tmp_path):
     # Exactly as written: extra arguments could add flags (`make test --eval=...`) or
     # `git diff --output=oracle.sh`. Only these git subcommands take arguments.
     exact = {"python3 -m pytest", "./oracle.sh", "git diff", "git log",
-             "git add", "git commit", "git status"}
-    with_args = {"git add", "git commit", "git status"}
+             "git branch --show-current", "git add", "git commit", "git status",
+             "git rev-parse", "git ls-files"}
+    with_args = {"git add", "git commit", "git status", "git rev-parse", "git ls-files"}
     assert commands == {f"Bash({c})" for c in exact} | {f"Bash({c} *)" for c in with_args}
     edits = {r for r in allow if r.startswith(("Edit(", "Write("))}
     assert edits == {"Edit(src/**)", "Write(src/**)"}
@@ -689,8 +690,81 @@ def test_copilot_grant_is_scoped_and_denies_push(target, tmp_path):
         assert tool in allowed, tool
     assert denied == ["shell(git push)"]
     assert not any(a.startswith("--allow-all") for a in argv)
-    granted = ["python3 -m pytest", "./oracle.sh", "git add", "git commit", "git status"]
+    granted = ["python3 -m pytest", "./oracle.sh", "git add", "git commit", "git status",
+               "git rev-parse", "git ls-files", "git branch --show-current"]
     assert set(allowed) == {"write", *(f"shell({c})" for c in granted)}
+
+
+@pytest.fixture
+def jig_bin(tmp_path):
+    """A stand-in for jig's checker, outside the target, where jig's plugin keeps it."""
+    path = tmp_path / "plugin" / "bin" / "jig"
+    path.parent.mkdir(parents=True)
+    path.write_text("#!/bin/sh\n")
+    path.chmod(0o755)
+    return path.resolve()
+
+
+def test_launch_grants_jigs_checker_when_given(target, tmp_path, jig_bin):
+    """Bug 008: under jig's unattended Stop hook the worker must read its tree sha, run
+    `jig check --turn` and prove its test's teeth, or every jig slice ends in hand-off."""
+    approved(target, tmp_path)
+    argv = argv_of(launch(target, "claude", "--budget-usd", "1", "--jig", str(jig_bin)))
+    allow = set(json.loads(flag_value(argv, "--settings"))["permissions"]["allow"])
+    jig_rules = {r for r in allow if str(jig_bin) in r}
+    assert jig_rules == {f"Bash({jig_bin} check --turn)", f"Bash({jig_bin} status)",
+                         f"Bash({jig_bin} tag *)",
+                         f"Bash({jig_bin} teeth -- python3 -m pytest)"}
+    note = flag_value(argv, "--append-system-prompt")
+    for part in (f"{jig_bin} check --turn", f"{jig_bin} teeth -- python3 -m pytest",
+                 "git rev-parse", "git commit --amend --no-edit --trailer", "git -c"):
+        assert part in note, part
+    argv = argv_of(launch(target, "copilot", "--credits", "40", "--jig", str(jig_bin)))
+    allowed = {argv[i + 1] for i, a in enumerate(argv) if a == "--allow-tool"}
+    assert {t for t in allowed if str(jig_bin) in t} == {
+        f"shell({jig_bin} check --turn)", f"shell({jig_bin} status)", f"shell({jig_bin} tag)",
+        f"shell({jig_bin} teeth -- python3 -m pytest)"}
+
+
+def test_launch_grants_no_jig_rule_without_jig(target, tmp_path):
+    approved(target, tmp_path)
+    argv = argv_of(launch(target, "claude", "--budget-usd", "1"))
+    assert "jig" not in flag_value(argv, "--settings")
+    assert "jig" not in flag_value(argv, "--append-system-prompt")
+
+
+@pytest.mark.parametrize("where", ["relative", "inside", "not_jig", "spaced", "missing",
+                                   "not_executable"])
+def test_launch_refuses_a_jig_path_it_cannot_grant_exactly(target, tmp_path, jig_bin, where):
+    """The rule names the checker by path: one the worker could edit, or one with shell
+    syntax in it, would grant more than jig."""
+    approved(target, tmp_path)
+    path = {"relative": "plugin/bin/jig", "inside": None, "not_jig": None, "spaced": None,
+            "missing": str(tmp_path / "gone" / "bin" / "jig"), "not_executable": None}[where]
+    if where == "inside":
+        inner = target / "tools" / "bin" / "jig"
+        inner.parent.mkdir(parents=True)
+        inner.write_text("#!/bin/sh\n")
+        inner.chmod(0o755)
+        path = str(inner)
+    elif where == "not_jig":
+        other = jig_bin.parent / "python3"
+        other.write_text("#!/bin/sh\n")
+        other.chmod(0o755)
+        path = str(other)
+    elif where == "spaced":
+        spaced = tmp_path / "Application Support" / "bin" / "jig"
+        spaced.parent.mkdir(parents=True)
+        spaced.write_text("#!/bin/sh\n")
+        spaced.chmod(0o755)
+        path = str(spaced)
+    elif where == "not_executable":
+        jig_bin.chmod(0o644)
+        path = str(jig_bin)
+    proc = launch(target, "claude", "--budget-usd", "1", "--jig", path)
+    assert proc.returncode == 2 and "jig_invalid" in proc.stderr, proc.stderr
+    if where == "relative":
+        assert "absolute" in proc.stderr
 
 
 @pytest.mark.parametrize("perimeter", [

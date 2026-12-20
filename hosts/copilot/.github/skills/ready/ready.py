@@ -246,10 +246,45 @@ _STDIN_ARG = re.compile(r"(^|[=/])(dev|proc)/|^-$")
 # Never editable by the run, whatever its perimeter allows: what judges it, what
 # configures the hosts and their hooks, and git's own config and hooks.
 PROTECTED = ("oracle.sh", ".servo/**", ".claude/**", ".github/**", ".git/**")
-# Git subcommands the run may use with arguments, and those it may use only bare
-# (`git diff --output=<file>` writes a file).
-GIT_WITH_ARGS = ("add", "commit", "status")
-GIT_BARE = ("diff", "log")
+# Git subcommands the run may use with arguments, and those it may use only exactly as
+# written (`git diff --output=<file>` writes a file). rev-parse and ls-files only read:
+# jig's review needs the tree sha (`git rev-parse HEAD^{tree}`).
+GIT_WITH_ARGS = ("add", "commit", "status", "rev-parse", "ls-files")
+GIT_BARE = ("diff", "log", "branch --show-current")
+# jig's checker, when `launch --jig` names it: what its unattended Stop hook asks the
+# worker to run. `base` and `adopt` change what jig checks against, so are not granted.
+JIG_EXACT = ("check --turn", "status")
+
+
+def load_jig(target: Path, value) -> str:
+    """The path of jig's checker as a permission rule names it: absolute, plain words,
+    `.../bin/jig`, executable and outside the target, where the worker cannot rewrite it.
+    None without `--jig`. Raises Refusal `jig_invalid` otherwise."""
+    if value is None:
+        return None
+    raw = Path(value)
+    if not raw.is_absolute():
+        raise Refusal("jig_invalid", f"--jig {value} must be an absolute path")
+    path = raw.resolve()
+    if not _COMMAND_WORD.fullmatch(str(path)):
+        raise Refusal("jig_invalid", f"--jig {path} must be plain characters: no spaces "
+                      "or shell syntax, which a permission rule would read as a pattern")
+    if path.name != "jig" or path.parent.name != "bin":
+        raise Refusal("jig_invalid", f"--jig {path} is not jig's checker (.../bin/jig)")
+    if not path.is_file() or not os.access(path, os.X_OK):
+        raise Refusal("jig_invalid", f"--jig {path} is not an executable file")
+    if path.is_relative_to(target):
+        raise Refusal("jig_invalid", f"--jig {path} is inside the target, where the run "
+                      "could rewrite it")
+    return str(path)
+
+
+def jig_commands(perimeter: dict, jig) -> list:
+    """jig's commands granted exactly; `tag` takes arguments (it only logs them)."""
+    if not jig:
+        return []
+    return [*(f"{jig} {c}" for c in JIG_EXACT),
+            *(f"{jig} teeth -- {c}" for c in perimeter["commands"])]
 
 
 def load_perimeter(path: Path) -> dict:
@@ -303,23 +338,26 @@ def protected_paths(target: Path, perimeter_rel=None) -> list:
     return list(dict.fromkeys(paths))
 
 
-def claude_grant(target: Path, perimeter: dict, perimeter_rel=None) -> list:
+def claude_grant(target: Path, perimeter: dict, perimeter_rel=None, jig=None) -> list:
     """`dontAsk`: nothing prompts, and any tool call not allowed here is denied. Passed as
     `--settings`, which applies in a folder Claude does not trust, where the project's own
     `permissions` are ignored (probe, 2026-12-19); project settings, and so the Stop hooks,
     still load. The denies bind the Edit and Write tools only: a granted command (the tests,
     `./oracle.sh`) runs code the worker wrote, so the launch pins and the gate's own hash
-    checks stay the defence against a rewritten oracle. jig's checker is not granted: its
-    path is not known here and a wildcard rule for it would grant any `python3` call, so
-    under jig's unattended Stop hook the worker hands off instead."""
+    checks stay the defence against a rewritten oracle. jig's checker is granted by the
+    path `launch --jig` gives, never by a pattern: one for it would grant any `python3`
+    call."""
     allow = ["Read", "Glob", "Grep", "Agent", "Task"]  # subagents: jig's unattended review
     for glob in perimeter["allow"]:
         allow += [f"Edit({glob})", f"Write({glob})"]
     # Exactly as written: extra arguments could add flags (`make test --eval=...`).
-    for command in [*perimeter["commands"], "./oracle.sh", *(f"git {s}" for s in GIT_BARE)]:
+    for command in [*perimeter["commands"], "./oracle.sh", *(f"git {s}" for s in GIT_BARE),
+                    *jig_commands(perimeter, jig)]:
         allow.append(f"Bash({command})")
     for sub in GIT_WITH_ARGS:
         allow += [f"Bash(git {sub})", f"Bash(git {sub} *)"]
+    if jig:
+        allow.append(f"Bash({jig} tag *)")
     deny = []
     for glob in [*perimeter["deny"], *protected_paths(target, perimeter_rel)]:
         deny += [f"Edit({glob})", f"Write({glob})"]
@@ -327,30 +365,37 @@ def claude_grant(target: Path, perimeter: dict, perimeter_rel=None) -> list:
     settings = {"permissions": {"allow": allow, "deny": deny}}
     return ["--permission-mode", "dontAsk",
             "--settings", json.dumps(settings, separators=(",", ":")),
-            "--append-system-prompt", grant_note(perimeter)]
+            "--append-system-prompt", grant_note(perimeter, jig)]
 
 
-def grant_note(perimeter: dict) -> str:
+def grant_note(perimeter: dict, jig=None) -> str:
     """What the worker may do, said once. In the probe the worker chained an allowed
     command with `echo`, so the whole line was denied, and then asked for approval."""
-    exact = [*perimeter["commands"], "./oracle.sh", *(f"git {s}" for s in GIT_BARE)]
+    exact = [*perimeter["commands"], "./oracle.sh", *(f"git {s}" for s in GIT_BARE),
+             *jig_commands(perimeter, jig)]
+    with_args = [*(f"git {s}" for s in GIT_WITH_ARGS), *([f"{jig} tag"] if jig else [])]
     return (
         "This run is unattended: nobody can answer a question or approve a tool. "
         f"You may edit only files matching {', '.join(perimeter['allow'])}. "
         f"You may run only these commands, exactly as written, with no extra arguments: "
-        f"{', '.join(exact)}; and {', '.join(f'git {s}' for s in GIT_WITH_ARGS)} "
-        "with arguments. "
+        f"{', '.join(exact)}; and {', '.join(with_args)} with arguments. "
         "Run each command on its own: a line that chains, pipes or redirects to any other "
         "program (`;`, `&&`, `|`, `echo`, `>`) is denied whole. Never `git push`. "
-        "When a step is denied, do the rest, commit what you have and stop.")
+        "When a step is denied, do the rest, commit what you have and stop."
+        + (" For jig's trailers, read the tree with `git rev-parse HEAD^{tree}` and amend "
+           "with `git commit --amend --no-edit --trailer 'Key: value'`; `git -c` is not "
+           "granted." if jig else ""))
 
 
-def copilot_grant(perimeter: dict) -> list:
+def copilot_grant(perimeter: dict, jig=None) -> list:
     """Copilot has no per-path write rule: `write` is folder-wide (the trusted folder), so
     the perimeter's `deny` and the protected paths rest on the launch pins and the gate's
-    own hash checks there. As on Claude, jig's checker is not granted (hand-off)."""
-    tools = ["write", *(f"shell({c})" for c in [*perimeter["commands"], "./oracle.sh"]),
-             *(f"shell(git {sub})" for sub in GIT_WITH_ARGS)]
+    own hash checks there. Its `shell(...)` rules may match by prefix: the coarser grant
+    the owner chose."""
+    exact = [*perimeter["commands"], "./oracle.sh", *jig_commands(perimeter, jig)]
+    tools = ["write", *(f"shell({c})" for c in exact),
+             *(f"shell(git {sub})" for sub in GIT_WITH_ARGS), "shell(git branch --show-current)",
+             *([f"shell({jig} tag)"] if jig else [])]
     out = []
     for tool in tools:
         out += ["--allow-tool", tool]
@@ -765,6 +810,7 @@ def cmd_launch(args) -> int:
         perimeter = load_perimeter(target / data["perimeter"])
     except (OSError, ValueError) as exc:
         raise Refusal("mutation_perimeter_invalid", str(exc)) from exc
+    jig = load_jig(target, args.jig)
     verify_oracle_now(target, args)  # last of the checks, before any budget is read
     book = ledger.ledger_path(target)
     unit, cap, reserved = budget_within_ceiling(target, args, book)
@@ -773,7 +819,7 @@ def cmd_launch(args) -> int:
     usage_file = None
     if args.host == "claude":
         command = ["claude", "-p", objective, "--max-budget-usd", f"{cap:g}",
-                   *claude_grant(target, perimeter, data["perimeter"])]
+                   *claude_grant(target, perimeter, data["perimeter"], jig)]
     elif args.host == "copilot":
         usage_file = str(book.parent / "usage" / f"{run_id}.json")
         # A -p run in an untrusted folder skips the repository's hooks, so the gate
@@ -781,7 +827,7 @@ def cmd_launch(args) -> int:
         command = ["copilot", "-p", objective, "--trust-folder", "--autopilot",
                    "--max-autopilot-continues", str(args.max_continues),
                    "--max-ai-credits", f"{cap:g}", "--usage-output-file", usage_file,
-                   *copilot_grant(perimeter)]
+                   *copilot_grant(perimeter, jig)]
     else:
         command = ["codex", "exec", objective]
     ledger.append(book, {"kind": "launch", "run_id": run_id, "goal": args.goal,
@@ -863,6 +909,8 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--hook-timeout", type=float, default=HOOK_TIMEOUT_DEFAULT)
             p.add_argument("--bg", action="store_true")
             p.add_argument("--allow-codex", action="store_true")
+            p.add_argument("--jig", help="jig's checker (.../bin/jig, absolute): grants the "
+                           "commands its unattended Stop hook asks for")
     spend = sub.add_parser("spend").add_subparsers(dest="spend", required=True)
     status = spend.add_parser("status")
     status.add_argument("--target", type=Path, required=True)
