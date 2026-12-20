@@ -79,6 +79,16 @@ needed, and targets set up before the fix are covered on their next write.
 A target's installed `.servo/stop-hook.sh` and `.servo/gate.py` are copies, so they get the
 fix when servo is installed again. Until then, `ready check` still ignores `.servo/ready/`.
 
+**Reviews:**
+- **The record (4898d0b):** pass, by a separate fresh reviewer. Its nit was that `docs/architecture.md` calls all of
+  `.servo/` git-ignored, not just `gate-runs/`; the root cause above now says so.
+- **The fix (a478be1):** pass, no blockers. The reviewer checked each reader of these folders
+  it found: pins, `tree_state`, the gate-runs readers, `verify_bench_diffs`, bench `w9`
+  and `init`. None trips over the `.gitignore` or the ignored files. A pre-existing
+  `.gitignore` is left alone, and concurrent writes are harmless.
+  - **Nits fixed:** the gate test class now sits above `__main__`; the follow-ups below.
+  - **Nits left:** the v0 architecture text, and the Stop hook at its 100-line limit.
+
 **Not covered, for a follow-up:**
 - **Other run-state writers.** These stay untracked and not ignored when an oracle
   component writes them, so jig would still block `UNCOMMITTED` on them:
