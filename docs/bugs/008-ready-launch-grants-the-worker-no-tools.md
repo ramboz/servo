@@ -22,8 +22,8 @@ so the gate stays at 0.0", and servo's Stop hook ended the run as `plateau` afte
 
 ## Root cause
 
-`cmd_launch` (`skills/ready/ready.py:621-629` at 4568d82) builds the worker's command with a cap and the
-unattended signal, but grants no tools:
+`cmd_launch` (`skills/ready/ready.py:621-629` at 4568d82) builds the worker's command with a
+cap and the unattended signal, but grants no tools:
 
 - **Claude:** `claude -p <objective> --max-budget-usd <cap>`. There is no `--permission-mode`,
   `--allowedTools` or `--settings`. In `-p` mode a tool call that would prompt is denied. A
@@ -136,8 +136,8 @@ The fix will add tests for what the chosen option grants and denies.
 ## Perimeter
 
 Today `--mutation-perimeter` accepts any JSON (`{}` passes, `ready.py:262-266` at 4568d82).
-It isn't pinned, the artifact doesn't record its path, and nothing reads it after `check`. The judge is
-told only that a perimeter is "declared". So it bounds nothing.
+It isn't pinned, the artifact doesn't record its path, and nothing reads it after `check`.
+The judge is told only that a perimeter is "declared". So it bounds nothing.
 
 The shape ADR-0029 names, "allowlisted paths + protected denylist", is the one the live check
 already writes: `{"allow": ["solver.py"], "deny": ["test_*.py", ".servo/**", "oracle.sh"]}`.
@@ -177,8 +177,8 @@ In `skills/ready/ready.py`:
   - `claude_grant`: `--permission-mode dontAsk --settings '{"permissions":{...}}'`;
   - `copilot_grant`: `--allow-tool` and `--deny-tool`.
 - **`PROTECTED`** (`oracle.sh`, `.servo/**`, `.claude/**`, `.github/**`, `.git/**`,
-  and nested `**/.git/**` and `**/.git`), the perimeter file, each approved component's directory and each judged config are
-  always denied to Edit/Write on Claude.
+  and nested `**/.git/**` and `**/.git`), the perimeter file, each approved component's
+  directory and each judged config are always denied to Edit/Write on Claude.
   - **What the denies cover:** the Edit and Write tools only. A granted command runs code
     the worker wrote: the tests (a `conftest.py`), and `./oracle.sh` itself. So on both
     hosts the launch pins and the gate's own hash checks remain the defence against a
@@ -211,8 +211,8 @@ In `skills/ready/ready.py`:
     names the test (`python3 -m pytest tests/test_x.py`).
 - **More read-only git:** `git rev-parse` and `git ls-files` with arguments (jig's review
   needs `git rev-parse HEAD^{tree}`), and `git branch --show-current` exactly. The note
-  (first a system prompt; the note in `-p` since the merge with spec 052, below) says to amend with `git commit --amend --no-edit --trailer`, as `git -c` is not
-  granted.
+  (first a system prompt; the note in `-p` since the merge with spec 052, below) says to
+  amend with `git commit --amend --no-edit --trailer`, as `git -c` is not granted.
 - **A note to the Claude worker** (first `--append-system-prompt`; the note in `-p` since the
   merge with spec 052, below) tells the worker its limits: run each command on its
   own, and nobody can approve a tool.
@@ -317,13 +317,13 @@ above). It is fixed now, with tests for each case. Its nits were also fixed: the
   `git commit` runs hooks the worker wrote, under the "granted commands run worker code"
   limit.
 
-**Sixth review:** pass, no blockers. Nits fixed: nested `.git` directories and gitfiles are denied
-(`**/.git/**`, `**/.git`, since a nested repo's `core.fsmonitor` would run on a granted `git status`);
-the symlink test now reaches the inside-the-target check; `--jig` is in the usage lines;
-the docs list Copilot's git grant and the exact git commands correctly; a comment no
-longer claims `approve` shows the perimeter. Copilot's `shell(git branch --show-current)`
-is unprobed with the rest of Copilot. A bare nested repo with `core.worktree` remains
-open, under the "granted commands run worker code" limit.
+**Sixth review:** pass, no blockers. Nits fixed: nested `.git` directories and gitfiles are
+denied (`**/.git/**`, `**/.git`, since a nested repo's `core.fsmonitor` would run on a granted
+`git status`); the symlink test now reaches the inside-the-target check; `--jig` is in the usage
+lines; the docs list Copilot's git grant and the exact git commands correctly; a comment no
+longer claims `approve` shows the perimeter. Copilot's `shell(git branch --show-current)` is
+unprobed with the rest of Copilot. A bare nested repo with `core.worktree` remains open, under
+the "granted commands run worker code" limit.
 
 **Built-ins (owner, 2026-12-20):** "I'm not sure I like built in commands not working".
 Four probes ($0.026, haiku, never-trusted folder) checked how Claude treats shell
