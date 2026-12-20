@@ -51,6 +51,7 @@ _RANK = {READY: 0, TIGHTEN: 1, UNSAFE: 2}
 DIMENSIONS = ("precision", "scope", "stop_conditions", "safety_surface", "contradiction")
 JUDGE_BIN_ENV = "SERVO_READY_CLAUDE_BIN"
 JUDGE_TIMEOUT = 300
+JUDGE_CAP_USD = 1  # passed to the host; a call whose cost is unknown counts as this much
 # No tools, no hooks or settings from the caller, nothing to ask: the judge only reads text.
 JUDGE_ISOLATION = ("--tools", "", "--permission-mode", "plan", "--setting-sources", "")
 ORACLE_TIMEOUT = 120
@@ -332,14 +333,16 @@ def judge_context(target: Path, *, budget_usd, credits, perimeter, host) -> str:
     return "\n".join(lines)
 
 
-def run_judge(objective: str, context: str = "") -> list:
-    """One fresh claude call with no tools, run outside the target. Any failure or
-    malformed reply is a concern, never `ready`."""
+def run_judge(objective: str, context: str = "") -> tuple:
+    """One fresh claude call with no tools, run outside the target: (checks, USD spent or
+    None if unknown). Any failure or malformed reply is a concern, never `ready`."""
     binary = os.environ.get(JUDGE_BIN_ENV) or "claude"
+    spent = None
     try:
         with tempfile.TemporaryDirectory(prefix="servo-judge-") as scratch:
             proc = subprocess.run(
-                [binary, "-p", "--output-format", "json", *JUDGE_ISOLATION,
+                [binary, "-p", "--output-format", "json", "--max-budget-usd",
+                 str(JUDGE_CAP_USD), *JUDGE_ISOLATION,
                  _JUDGE_PROMPT.format(objective=objective, context=context)],
                 capture_output=True, text=True, timeout=JUDGE_TIMEOUT, cwd=scratch)
         try:
@@ -347,8 +350,12 @@ def run_judge(objective: str, context: str = "") -> list:
         except ValueError:
             raise ValueError(f"exit {proc.returncode}: "
                              + (proc.stderr or proc.stdout).strip()) from None
+        cost = envelope.get("total_cost_usd")
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool) and 0 <= cost < math.inf:
+            spent = float(cost)
         if proc.returncode or envelope.get("is_error"):
-            raise ValueError(f"exit {proc.returncode}: {envelope.get('result', '')}")
+            said = envelope.get("result") or envelope.get("subtype") or ""
+            raise ValueError(f"exit {proc.returncode}: {said}")
         text = str(envelope.get("result", ""))
         verdict = json.loads(text[text.index("{"):text.rindex("}") + 1])
         rows = verdict["dimensions"]
@@ -356,11 +363,13 @@ def run_judge(objective: str, context: str = "") -> list:
             raise ValueError("incomplete judge reply")
     except (OSError, ValueError, KeyError, TypeError, AttributeError,
             subprocess.TimeoutExpired) as exc:
+        if isinstance(exc, (FileNotFoundError, PermissionError)):
+            spent = 0.0  # the host never started
         detail = (f"no reply in {JUDGE_TIMEOUT}s" if isinstance(exc, subprocess.TimeoutExpired)
                   else " ".join(str(exc).split())[:240])  # the host's own words, one line
         return [_check("judge_unavailable", "concern",
                        f"could not obtain the one-shot readiness verdict ({type(exc).__name__}"
-                       + (f": {detail}" if detail else "") + "); fail closed")]
+                       + (f": {detail}" if detail else "") + "); fail closed")], spent
     checks = [_check(f"judge_{r['dimension']}", "concern", str(r.get("note") or "deficient"))
               for r in rows if r.get("status") == "concern"]
     if verdict["verdict"] == UNSAFE:
@@ -369,7 +378,28 @@ def run_judge(objective: str, context: str = "") -> list:
         )
     elif verdict["verdict"] == TIGHTEN and not checks:
         checks.append(_check("judge_needs_tightening", "concern", "the judge asked for tightening"))
-    return checks or [_check("judge_clear", "pass", "the judge scored every dimension ok")]
+    return checks or [_check("judge_clear", "pass", "the judge scored every dimension ok")], spent
+
+
+def metered_judge(target: Path, goal: str, objective: str, context: str) -> list:
+    """The judge is paid too: its call goes into the run ledger, so it counts towards the
+    ceiling. Reserved before the call and settled after it, like a run."""
+    book, run_id = ledger.ledger_path(target), "judge-" + uuid.uuid4().hex[:12]
+    try:
+        ledger.append(book, {"kind": "judge", "run_id": run_id, "goal": goal, "host": "claude",
+                             "unit": "usd", "reserved": JUDGE_CAP_USD})
+    except OSError as exc:  # before the call: nothing is paid that cannot be counted
+        raise Refusal("ledger_unwritable", f"cannot record the judge's cost: {exc}") from exc
+    checks, spent = run_judge(objective, context)
+    if spent is None:
+        print(f"ready: the judge's cost is unknown; it counts as ${JUDGE_CAP_USD} until "
+              f"`ready.py spend record --target {shlex.quote(str(target))} --run {run_id} "
+              "--usd X`", file=sys.stderr)
+    else:
+        ledger.append(book, {"kind": "settle", "run_id": run_id, "spent": spent,
+                             "source": "judge_reply"})
+        print(f"ready: the judge cost ${spent:.4f}")
+    return checks
 
 
 def compose(checks: list):
@@ -489,7 +519,7 @@ def cmd_check(args) -> int:
         checks += [broken, _check("judge_skipped", "skipped",
                                   "not judged: fix oracle.sh and check again")]
     else:
-        checks += run_judge(objective, judge_context(
+        checks += metered_judge(target, args.goal, objective, judge_context(
             target, budget_usd=args.budget_usd, credits=args.credits,
             perimeter=args.mutation_perimeter, host=args.host))
     verdict, reasons = compose(checks)
@@ -756,8 +786,8 @@ def budget_within_ceiling(target: Path, args, book: Path) -> tuple:
                      if r.get("unit") == unit and r["settled"] is None]
         raise Refusal("spend_ceiling_exhausted",
                       f"{max(left, 0):g} {unit} left under the ceiling in .servo/spend.json "
-                      f"(needs at least {max(floor, 0.01):g}); {len(unsettled)} run(s) with "
-                      "unknown spend count at their full cap until settled "
+                      f"(needs at least {max(floor, 0.01):g}); {len(unsettled)} run(s) or judge "
+                      "call(s) with unknown spend count at their full cap until settled "
                       "(`ready.py spend status`)")
     if cap < asked:
         print(f"ready: per-run cap lowered from {asked:g} to {cap:g} {unit} "
@@ -820,7 +850,7 @@ def cmd_spend(args) -> int:
             raise Refusal("bad_record", "pass exactly one of --usd or --credits")
         known = ledger.runs(ledger.read(book)).get(args.run)
         if known is None:
-            raise Refusal("unknown_run", f"no launched run {args.run!r} in {book}")
+            raise Refusal("unknown_run", f"no run or judge call {args.run!r} in {book}")
         ledger.append(book, {"kind": "settle", "run_id": args.run, "source": args.source,
                              "spent": args.usd if args.usd is not None else args.credits})
         print(f"ready: recorded spend for run {args.run}")
@@ -829,6 +859,8 @@ def cmd_spend(args) -> int:
     ceiling = load_ceiling(target)
     all_runs = [r for r in ledger.runs(entries).values()
                 if args.goal is None or r.get("goal") == args.goal]
+    launched = [r for r in all_runs if r["kind"] == "launch"]
+    judged = [r for r in all_runs if r["kind"] == "judge"]
     keys = ("run_id", "goal", "host", "unit", "reserved", "observed", "settled", "end", "at")
     report = {
         "ledger": str(book), "ceiling": ceiling,
@@ -836,8 +868,11 @@ def cmd_spend(args) -> int:
                   for u in ("usd", "credits")},
         "remaining": {u: ledger.remaining(entries, ceiling, u, args.goal or "")
                       for u in ("usd", "credits")},
-        "unknown_runs": sum(1 for r in all_runs if r.get("unit") and r["settled"] is None),
-        "runs": [{k: r.get(k) for k in keys} for r in all_runs],
+        "unknown_runs": sum(1 for r in launched if r.get("unit") and r["settled"] is None),
+        "unknown_judge_calls": sum(1 for r in judged if r["settled"] is None),
+        "runs": [{k: r.get(k) for k in keys} for r in launched],
+        "judge_calls": [{k: r.get(k) for k in ("run_id", "goal", "reserved", "settled", "at")}
+                        for r in judged],
     }
     print(json.dumps(report, indent=2))
     return 0

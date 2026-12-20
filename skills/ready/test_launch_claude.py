@@ -51,7 +51,7 @@ def value(argv, flag):
 def refused(target, code, host="claude", args=BUDGET, env=None):
     proc = run("launch", "--target", str(target), "--goal", "g", "--host", host, *args, env=env)
     assert proc.returncode == 2 and f"refused ({code})" in proc.stderr, proc.stderr
-    assert proc.stdout == "" and not (target / ".git/servo/ledger.jsonl").exists()
+    assert proc.stdout == "" and ledger_of(target) == []
     return proc.stderr
 
 

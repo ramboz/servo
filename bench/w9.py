@@ -25,7 +25,7 @@ import plan  # noqa: E402
 ROOT = HERE.parent
 RESULTS = HERE / "results"
 CFG = json.loads((HERE / "config.json").read_text())
-PER_CALL_CAP_USD = 0.5
+PER_CALL_CAP_USD = 1  # ready.py JUDGE_CAP_USD: what a call of unknown cost counts as
 
 WRAPPER = r"""#!/usr/bin/env python3
 import json, os, subprocess, sys
