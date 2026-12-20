@@ -48,10 +48,13 @@ These are refused as `mutation_perimeter_invalid`:
 - any other key;
 - an absolute, `~` or `..` glob;
 - a command with shell syntax, quotes or wildcards (`*` alone would be all of Bash);
-- a command with a code flag (`-c`, `-e`, `-`);
+- an entry that is not one line of printable ASCII, single-spaced (a newline would start
+  a second command no check sees);
+- a command with a code flag (`-c`, `-e`, `-`, also fused: `-cimport`, `--eval=x`);
 - a program given as a path (`src/run.sh`), which the run might be able to edit;
 - a shell, wrapper or package runner (`bash`, `env`, `xargs`, `find`, `sudo`, `npx`,
-  `awk`, …), and `git` (`git -C . push` steps around the push deny);
+  `uv`, `pipx`, `poetry`, `awk`, …, or `npm exec`, `yarn dlx`, `bun x`), and `git`
+  (`git -C . push` steps around the push deny);
 - a bare interpreter or runner with no module or target (`python3`, `node`, `make`,
   `npm`).
 
@@ -96,7 +99,13 @@ host does not trust it.
 - **Copilot:** `--allow-tool write`, `shell(<command>)` for the same commands and git
   subcommands, and `--deny-tool 'shell(git push)'`. Copilot has no per-path write rule,
   so `deny` and the protected paths rest on the launch pins and the gate's own hash
-  checks there. Not probed yet.
+  checks there. Copilot's `shell(...)` rules may match by prefix, so a granted command
+  may take extra arguments there. Not probed yet.
+- **Limits on both hosts:** a granted `git add|commit|status …` may redirect its own
+  output to a file. On a case-insensitive filesystem (default macOS), whether a deny such
+  as `Edit(oracle.sh)` also covers `Oracle.sh` depends on the host and was not probed.
+  A program a granted interpreter runs (`python3 src/x.py`) is code the worker can write,
+  like a `conftest.py`. The pins and the gate's hash checks cover all of these.
 
 Refusals: no oracle, an approval with no perimeter (`no_perimeter`, e.g. one from
 before bug 008), an invalid perimeter, a missing approved component, an unapproved ready artifact,

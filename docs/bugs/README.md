@@ -9,4 +9,4 @@
 | 005 | evaluation-model-stale-overlay-path | medium | standard | DONE | yes | skills/execution-planner/test_execution_plan.py::PlanShapeTests::test_evaluation_model_from_colocated_overlay | claude/actionable-specs-adrs-b28ed5 |  |  |
 | 007 | agent-loop-overcounts-resumed-session-cost | medium | standard | DONE | yes | skills/agent-loop/test_loop.py::ResumedSessionCostDeltaTests | claude/model-tiering |  |  |
 | 008 | ready-launch-grants-the-worker-no-tools | high | standard | FIXED-PENDING-PROBES | yes | skills/ready/test_ready.py::test_launch_grants_the_headless_worker_its_tools | claude/v1-launch-permissions |  | option 1; paid probes pending |
-| 009 | claude-run-spend-left-unsettled | medium | standard | NEEDS-EVIDENCE | unknown | none yet | claude/v1-launch-permissions |  | may be by design (lazy settle) |
+| 009 | claude-run-spend-left-unsettled | medium | standard | NOT-A-BUG | no | none (by design) | claude/v1-launch-permissions |  | settles 60 s after exit, at launch or spend status |

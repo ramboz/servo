@@ -671,6 +671,8 @@ def test_claude_grant_is_the_perimeter_and_nothing_wider(target, tmp_path):
     assert commands == {f"Bash({c})" for c in exact} | {f"Bash({c} *)" for c in with_args}
     edits = {r for r in allow if r.startswith(("Edit(", "Write("))}
     assert edits == {"Edit(src/**)", "Write(src/**)"}
+    others = allow - edits - {r for r in allow if r.startswith("Bash(")}
+    assert others == {"Read", "Glob", "Grep", "Agent", "Task"}
     assert not {"Bash(*)", "Bash", "Edit", "Write"} & allow
     for wide in ("bypassPermissions", "acceptEdits", "--dangerously-skip-permissions",
                  "--allow-dangerously-skip-permissions"):
@@ -705,6 +707,13 @@ def test_copilot_grant_is_scoped_and_denies_push(target, tmp_path):
         "python3", "python", "node", "perl", "ruby", "bash", "sh", "env", "xargs",
         "find src", "git", "git diff", "npx jest", "sudo pytest", "src/run.sh",
         "./src/run.sh", "make")),
+    # third review: a second line, or a fused or prefixed code flag, or a package runner
+    *({"allow": ["src/**"], "commands": [c]} for c in (
+        "python3 -m pytest\nbash src/evil.sh", "pytest\x0bsh x", "pytest\u2028sh -s",
+        "pytest  -q", "python3 -cimport", "node --eval=x", "perl -Esay",
+        "uv run src/x.py", "uvx ruff", "pipx run x", "poetry run x", "npm exec x",
+        "yarn dlx x", "bun x y")),
+    {"allow": ["src/**\n**"]},
 ])
 def test_check_refuses_a_perimeter_that_grants_nothing_definite(target, tmp_path, perimeter):
     (target / "perimeter.json").write_text(json.dumps(perimeter))

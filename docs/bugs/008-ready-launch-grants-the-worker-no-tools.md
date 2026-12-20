@@ -253,6 +253,16 @@ Probe total: $0.0307.
 above). It is fixed now, with tests for each case. Its nits were also fixed: the stale
 "jig's checker" line in the field-trial doc, and `git diff`/`git log` with `--output=`.
 
+**Third review:** fail, one blocker.
+- **Blocker:** a newline (or `\x0b`, `\u2028`) inside a command passed every refusal,
+  since only the first word was checked as a program.
+- **Fix:** every entry must now be one line of printable ASCII, single-spaced.
+- **Nits fixed:** code flags are matched fused too (`-cimport`, `--eval=x`); more package
+  runners are refused (`uv`, `uvx`, `pipx`, `poetry`, `npm exec`, `yarn dlx`, `bun x`, …);
+  the Claude test asserts the whole `allow` set.
+- **Nits documented:** Copilot rules may match by prefix; redirection from a granted git
+  command; case-insensitive filesystems.
+
 **Deviations from option 1 as written, for the owner:**
 - **Reads:** bare `Read`, `Glob` and `Grep` allow reads anywhere on disk, not only in the
   folder. The `Read(./**)` form was not probed.

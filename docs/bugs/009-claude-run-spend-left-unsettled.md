@@ -1,5 +1,6 @@
 ---
-status: NEEDS-EVIDENCE
+status: NOT-A-BUG
+resolved: 2026-12-20
 severity: medium
 reported: 2026-12-19
 ---
@@ -75,3 +76,29 @@ Even when H1 holds, a launcher that reads the ledger raw sees `null`. Two possib
 - The Stop hook, on an allowed stop, could leave a note that settlement follows after 60 s.
 
 Neither is built here.
+
+## Resolution: not a bug (H1, by design)
+
+Evidence from the hopper session's test repo (relayed by the coordinating session on
+2026-12-20; read-only apart from one `spend status`):
+
+- **The ledger** for `37de5b8a492c`: one `launch` (reserved 1.0, 23:14:43Z), then three
+  `observe` entries (block, block, plateau at 23:15:10Z). Each has a non-null `log`
+  pointing at the worker's transcript and `spent: null`. That rules out H3.
+- **The transcript** has exactly one `cost-state` line, `costUSD: 0.2378786`, written at
+  exit. That rules out H2.
+- **Claude Code** 2.1.353. **The worker** exited 0 on its own after about 27 s, with no
+  kill or timeout.
+- **hopper's first `spend status`** ran within seconds of the worker's exit, before the
+  60 s quiet period, so it showed `settled: None`.
+- **Run at 23:23:40Z** (about 8.5 min later), `spend status` appended
+  `{"kind": "settle", "source": "claude_transcript", "spent": 0.2378786}`, and
+  `unknown_runs` became 0.
+
+This session's Claude probe for bug 008 (2026-12-19) saw the same: after the quiet period,
+`spend status` settled the run at exactly its `total_cost_usd`.
+
+**What a reader sees before settlement:** anyone reading the raw ledger, or running
+`spend status` within 60 s of a run's exit, sees the full reservation. That is the stated
+rule ("unknown spend is never zero"), and `skills/ready/SKILL.md` already says when a run
+settles. No code change.

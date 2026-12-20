@@ -238,7 +238,10 @@ _REFUSED_PROGRAMS = {
     "sh", "bash", "zsh", "dash", "fish", "ksh", "csh", "tcsh", "env", "xargs", "find",
     "sudo", "su", "doas", "exec", "eval", "nohup", "timeout", "nice", "time", "command",
     "builtin", "watch", "git", "npx", "pnpx", "bunx", "awk", "gawk", "sed", "ssh", "curl",
-    "wget"}
+    "wget", "uv", "uvx", "pipx", "poetry", "pdm", "pip", "pip3", "conda", "hatch", "nox",
+    "tox"}
+# Subcommands that turn a package manager into a package runner (`npm exec`, `bun x`).
+_RUNNER_SUBCOMMANDS = {"exec", "dlx", "x", "run-script"}
 # Interpreters and runners that need a module or a target (`python3 -m pytest`,
 # `make test`): alone they run code from stdin or a default file.
 _NEEDS_ARGUMENT = {"python", "python2", "python3", "node", "perl", "ruby", "php", "deno",
@@ -270,18 +273,28 @@ def load_perimeter(path: Path) -> dict:
             raise ValueError(f"perimeter `{key}` must be a list of non-empty strings")
     if not data.get("allow"):
         raise ValueError("perimeter `allow` must name at least one path glob")
+    for value in data.get("allow", []) + data.get("deny", []) + data.get("commands", []):
+        # One line of printable ASCII, single-spaced: a newline or other separator would
+        # start a second command, or a second rule, that no check below sees.
+        if not all(" " <= ch <= "~" for ch in value) or value != " ".join(value.split()):
+            raise ValueError(f"perimeter entry {value!r} must be one line of printable "
+                             "ASCII, single-spaced")
     for glob in data.get("allow", []) + data.get("deny", []):
         if glob.startswith(("/", "~")) or ".." in Path(glob).parts:
             raise ValueError(f"perimeter glob {glob!r} must stay inside the target")
     for command in data.get("commands", []):
         words = command.split()
         program = words[0]
+        code_flag = any(w in _CODE_FLAGS or w.startswith(("--eval", "--command"))
+                        or (w[:2] in ("-c", "-e", "-E") and not w.startswith("--"))
+                        for w in words)
         if (not all(_COMMAND_WORD.fullmatch(w) for w in words)
-                or _CODE_FLAGS & set(words) or program.startswith("-")):
+                or code_flag or program.startswith("-")):
             raise ValueError(f"perimeter command {command!r} must be one plain command: "
                              "words only, no shell syntax, quotes, wildcards or `-c`")
         if "/" in program or program in _REFUSED_PROGRAMS or (
-                program in _NEEDS_ARGUMENT and len(words) < 2):
+                program in _NEEDS_ARGUMENT and len(words) < 2) or (
+                len(words) > 1 and words[1] in _RUNNER_SUBCOMMANDS):
             raise ValueError(f"perimeter command {command!r} would run arbitrary code: name "
                              "a test runner on PATH with its target (`python3 -m pytest`)")
     return {key: [v.strip() for v in data.get(key, [])] for key in PERIMETER_KEYS}
