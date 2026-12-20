@@ -545,6 +545,8 @@ def test_slice_is_the_brief_and_its_id_the_default_goal(target, tmp_path):
     assert data["slice"] == {"id": "007-02", "path": "docs/specs/007-limit/slice-02-limit.md"}
     assert "1. Tests pass." in data["objective"] and "status:" not in data["objective"]
     assert "Jig-Spec: 007-02" in data["objective"]
+    asked = data["objective"].partition("\n\n")[0]
+    assert "Follow jig's `build` skill" in asked  # GH-95: a worker not told skipped its steps
     assert "docs/specs/007-limit/slice-02-limit.md" in data["pins"]
 
 
