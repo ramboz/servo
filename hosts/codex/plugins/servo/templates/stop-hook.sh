@@ -41,6 +41,7 @@ sid = event.get("sessionId") or event.get("session_id")  # Copilot native / Clau
 session = re.sub(r"[^A-Za-z0-9_.-]", "_", str(sid or "default"))
 log = target / ".servo/runs" / (session + ".jsonl")
 log.parent.mkdir(parents=True, exist_ok=True)
+_ = (log.parent / ".gitignore").exists() or (log.parent / ".gitignore").write_text("*\n")  # bug 010
 # Copilot runs every registration (.claude/settings.json, .github/hooks) for one stop and
 # logs that stop once: a second copy repeats the first one's decision, nothing more (W18).
 stop = ledger.stop_id(event) if ledger and hasattr(ledger, "stop_id") else None

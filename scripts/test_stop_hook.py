@@ -227,7 +227,6 @@ def untracked(root, *paths):
     return out.stdout.split()
 
 
-@pytest.mark.xfail(strict=True, reason="bug 010: the run log is untracked, so jig blocks")
 def test_the_run_log_is_not_left_untracked(env):
     """Bug 010 (probe 6 of bug 008): jig's unattended Stop hook blocks UNCOMMITTED on
     `.servo/runs/<session>.jsonl`, which the worker did not write and will not commit."""

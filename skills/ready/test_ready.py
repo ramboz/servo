@@ -509,8 +509,7 @@ def test_ceiling_is_pinned_at_approval(target, tmp_path):
     proc = launch(target, "claude", "--budget-usd", "5")
     assert proc.returncode == 2 and proc.stdout == ""
     assert "spend_ceiling_changed" in proc.stderr and "approve" in proc.stderr
-    approved(target, tmp_path)
-    commit(target)  # the helper tracked the ready artifact; keep the tree clean
+    approved(target, tmp_path)  # the ready artifact is ignored (bug 010): no commit needed
     assert launch(target, "claude", "--budget-usd", "5").returncode == 0
 
 
@@ -868,7 +867,6 @@ def test_claude_worker_is_told_its_limits(target, tmp_path):
         assert part in note, part
 
 
-@pytest.mark.xfail(strict=True, reason="bug 010: the ready artifact is untracked, so jig blocks")
 def test_the_ready_artifact_is_not_left_untracked(target, tmp_path):
     """Bug 010 (probe 6 of bug 008): jig's unattended Stop hook blocks UNCOMMITTED on
     `.servo/ready/<goal>.json`, written at check and approve, after the tree was committed."""

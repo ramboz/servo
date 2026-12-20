@@ -576,8 +576,18 @@ def compose(checks: list):
 
 # ---------------------------------------------------------------- commands
 
+def ignore_dir(directory: Path) -> None:
+    """Keep servo's run state out of git (bug 010): jig's turn check counts every
+    untracked file that is not ignored as uncommitted work, and the worker rightly won't
+    commit files it didn't write. A `*` .gitignore ignores the folder and itself."""
+    ignore = directory / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n")
+
+
 def write_artifact(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    ignore_dir(path.parent)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
     os.replace(tmp, path)

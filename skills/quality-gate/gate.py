@@ -1213,6 +1213,9 @@ def context(target):
     if supplied and Path(supplied).resolve() != destination.resolve():
         raise ValueError("wrong gate result directory")
     destination.mkdir(parents=True, exist_ok=False)
+    ignore = destination.parent / ".gitignore"  # out of git, or jig blocks UNCOMMITTED (bug 010)
+    if not ignore.exists():
+        ignore.write_text("*\n")
     publish(destination / "invocation.json", {
         "schema_version": 1, "kind": "gate_invocation", "run_id": run_id})
     return run_id, destination

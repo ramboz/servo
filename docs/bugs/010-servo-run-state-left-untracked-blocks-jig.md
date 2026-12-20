@@ -1,5 +1,6 @@
 ---
-status: OPEN
+status: DONE
+resolved: 2026-12-20
 severity: high
 reported: 2026-12-20
 ---
@@ -31,17 +32,19 @@ servo and jig disagree about what counts as part of the work:
 
 servo writes its run state into the work tree and ignores none of it. The one exception is
 `oracle_overlay._ignore_run_ledger`, which writes a `.gitignore` for an oracle's
-`ledger.jsonl`. `docs/architecture.md` calls `.servo/gate-runs/` "git-ignored", but no
-servo code ignores it.
+`ledger.jsonl`. `docs/architecture.md` calls `.servo/` and `.servo/gate-runs/`
+"git-ignored", in its v0 heartbeat and campaign sections, but no servo code ignores them.
 
-## Repro (tests, strict `xfail` until the fix)
+## Repro (tests; strict `xfail` in 4898d0b, red until the fix)
 
 - `scripts/test_stop_hook.py::test_the_run_log_is_not_left_untracked`: one gated turn in
   a git repo leaves `.servo/runs/s1.jsonl` untracked and not ignored.
 - `skills/ready/test_ready.py::test_the_ready_artifact_is_not_left_untracked`: `check`
   plus `approve` leave `.servo/ready/g.json` untracked and not ignored.
+- `skills/quality-gate/test_gate.py::RunStateIgnoredTests`: the gate's `context()`, which
+  makes `.servo/gate-runs/<run>/` when oracle components run, leaves it untracked.
 
-With `--runxfail`, both fail on exactly those paths. The fix removes the markers.
+Each fails on exactly its own path before the fix.
 
 ## Where the fix belongs
 
@@ -59,7 +62,41 @@ With `--runxfail`, both fail on exactly those paths. The fix removes the markers
 4. **Have jig ignore `.servo/`.** This needs a jig change, and it hard-codes one tool's
    directory into another.
 
-**Open question for the owner:** is `.servo/ready/<goal>.json`, the approval record, meant to
-be committed for audit? Today nothing commits it, and `launch` passes with it untracked.
-Option 1 would make it ignored. If it should be kept, the owner commits it after
-`approve`, and only `runs/` and `gate-runs/` are ignored.
+**Owner decision (2026-12-20):** "Ignore approval record". So `.servo/ready/` is ignored
+with the rest.
+
+## Fix
+
+Option 1, in its simplest form. Each writer drops a `.gitignore` of `*` into its own folder
+when the file is missing, the way pytest keeps its cache out of git. The file ignores the
+folder and itself, so it is never tracked and never dirties a tree. No `init` change is
+needed, and targets set up before the fix are covered on their next write.
+
+- `ready.py` `write_artifact` covers `.servo/ready/`, through `ignore_dir`.
+- `templates/stop-hook.sh` covers `.servo/runs/`. The hook stays within its 100-line limit.
+- `gate.py` `context()` covers `.servo/gate-runs/`.
+
+A target's installed `.servo/stop-hook.sh` and `.servo/gate.py` are copies, so they get the
+fix when servo is installed again. Until then, `ready check` still ignores `.servo/ready/`.
+
+**Not covered, for a follow-up:**
+- **Other run-state writers.** These stay untracked and not ignored when an oracle
+  component writes them, so jig would still block `UNCOMMITTED` on them:
+  - a judge component's `.servo/judge/<eval>/ledger.jsonl` and `shots/app-*.png`
+    (`skills/_common/fidelity_eval.py`, `skills/judge/score.py`);
+  - a required spec-oracle component's `<oracle_dir>/runs/<run_id>/result.json`
+    (`gate.py`). `_ignore_run_ledger` ignores only `ledger.jsonl`.
+
+  The probes didn't hit them, because their oracle had no judge component and no required
+  one.
+- **Already-tracked approval records.** `.gitignore` doesn't untrack a file. A target that
+  already committed `.servo/ready/<goal>.json`, say by `git add -A`, runs
+  `git rm -r --cached .servo/ready` once. Otherwise each `check`/`approve` dirties the tree,
+  as before the fix.
+
+**Verified live (probe 7, $0.0128):** this was bug 008's probe 6, rerun on the fix. jig's
+plugin was loaded with `--plugin-dir`, with `jig.enforce` and `--jig`. The worker committed,
+and `git status` in the target was empty: `.servo/ready/` and `.servo/runs/` each held a
+`*` `.gitignore`. jig no longer blocked `UNCOMMITTED`. It stopped at its next rule instead:
+the commit must name a slice, and the probe's prompt-based goal has none. The worker
+handed off there, with no denials. A probe built on a real jig slice would go further.
