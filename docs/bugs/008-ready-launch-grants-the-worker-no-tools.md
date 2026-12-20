@@ -324,6 +324,27 @@ longer claims `approve` shows the perimeter. Copilot's `shell(git branch --show-
 is unprobed with the rest of Copilot. A bare nested repo with `core.worktree` remains
 open, under the "granted commands run worker code" limit.
 
+**Built-ins (owner, 2026-12-20):** "I'm not sure I like built in commands not working".
+Four probes ($0.026, haiku, never-trusted folder) checked how Claude treats shell
+file commands. The first two runs are the `acceptEdits` probe and its control:
+- **`acceptEdits` plus the deny list:** `rm`, `mv`, `cp` and `sed -i` on `oracle.sh` and
+  `.servo/` were denied. Without the deny, `rm oracle.sh` ran. `rm README.md` and
+  `touch docs/new.md` ran outside the `allow` globs, and `mv` always needs approval, so
+  it is refused.
+- **`dontAsk` with `rm`, `cp`, `touch`, `mkdir`, `ls` and `pwd` rules:** the denies still bound
+  them (`rm`, `touch` and `cp` on protected files were denied), and `rm README.md` ran.
+
+- **`mkdir`, after the review asked** (`dontAsk`, the real grant): `mkdir` on
+  `.git/index.lock`, `.git/hooks/pre-commit`, `.servo/x` and `.claude/hooks` was denied, and
+  so was `mkdir ../outside-x`. An empty `index.lock` or hook directory would break git for
+  the clone. `ls > README.md` was denied too. `mkdir src/ok`, `pwd` and `ls -la src` ran.
+
+So the deny list protects what judges the run in either mode, but no mode bounds Bash file
+commands by the `allow` globs. The owner chose to add the harmless built-ins: `ls`, `pwd` and
+`mkdir` are granted with arguments. `rm`, `mv` and `cp` stay ungranted. On Copilot,
+`shell(ls)` and `shell(mkdir)` have no path denies and are unprobed, but they add nothing
+beyond its folder-wide `write`.
+
 **Deviations from option 1 as written, for the owner:**
 - **Reads:** bare `Read`, `Glob` and `Grep` allow reads anywhere on disk, not only in the
   folder. The `Read(./**)` form was not probed.

@@ -255,6 +255,13 @@ PROTECTED = ("oracle.sh", ".servo/**", ".claude/**", ".github/**", ".git/**", "*
 # jig's review needs the tree sha (`git rev-parse HEAD^{tree}`).
 GIT_WITH_ARGS = ("add", "commit", "status", "rev-parse", "ls-files")
 GIT_BARE = ("diff", "log", "branch --show-current")
+# Shell built-ins a worker reaches for, which cannot change what judges the run: granted
+# with arguments. Probe (2026-12-20): the Edit/Write denies bind Bash file commands too
+# (`rm`, `cp`, `touch` on oracle.sh were denied), but the `allow` globs do not bound them,
+# so the ones that delete or overwrite (`rm`, `mv`, `cp`, `sed -i`) stay ungranted. A
+# fourth probe: `mkdir` on .git/index.lock, .git/hooks/x, .servo/, .claude/ and outside the
+# folder, and `ls > README.md`, were all denied. Copilot's `shell(...)` has no path denies.
+BUILTINS = ("ls", "pwd", "mkdir")
 # jig's checker, when `launch --jig` names it: what its unattended Stop hook asks the
 # worker to run. `base` and `adopt` change what jig checks against, so are not granted.
 JIG_EXACT = ("check --turn", "status")
@@ -367,6 +374,7 @@ def claude_grant(target: Path, perimeter: dict, perimeter_rel=None, jig=None) ->
     for sub in GIT_WITH_ARGS:
         allow += [f"Bash(git {sub})", f"Bash(git {sub} *)"]
     allow += [f"Bash({tag} *)" for tag in jig_tag(jig)]
+    allow += ["Bash(ls)", "Bash(ls *)", "Bash(pwd)", "Bash(mkdir *)"]
     deny = []
     for glob in [*perimeter["deny"], *protected_paths(target, perimeter_rel)]:
         deny += [f"Edit({glob})", f"Write({glob})"]
@@ -387,7 +395,9 @@ def grant_note(perimeter: dict, jig=None) -> str:
         "This run is unattended: nobody can answer a question or approve a tool. "
         f"You may edit only files matching {', '.join(perimeter['allow'])}. "
         f"You may run only these commands, exactly as written, with no extra arguments: "
-        f"{', '.join(exact)}; and {', '.join(with_args)} with arguments. "
+        f"{', '.join(exact)}; and {', '.join(with_args)} with arguments; and "
+        "ls and mkdir with arguments, and pwd exactly. rm, mv and cp are not granted: "
+        "write a file's new content with the edit tools instead. "
         "Run each command on its own: a line that chains, pipes or redirects to any other "
         "program (`;`, `&&`, `|`, `echo`, `>`) is denied whole. Never `git push`. "
         "When a step is denied, do the rest, commit what you have and stop."
@@ -404,7 +414,8 @@ def copilot_grant(perimeter: dict, jig=None) -> list:
     exact = [*perimeter["commands"], "./oracle.sh", *jig_commands(perimeter, jig)]
     tools = ["write", *(f"shell({c})" for c in exact),
              *(f"shell(git {sub})" for sub in GIT_WITH_ARGS), "shell(git branch --show-current)",
-             *(f"shell({tag})" for tag in jig_tag(jig))]
+             *(f"shell({tag})" for tag in jig_tag(jig)),
+             *(f"shell({b})" for b in BUILTINS)]
     out = []
     for tool in tools:
         out += ["--allow-tool", tool]

@@ -93,7 +93,9 @@ host does not trust it.
     subagents (`Agent`/`Task`, for jig's unattended review); the perimeter's
     `commands` and `./oracle.sh`, exactly; `git add|commit|status|rev-parse|ls-files`
     with arguments; and `git diff`, `git log` and `git branch --show-current` exactly
-    (`--output=` would write a file). `Read`, `Glob` and `Grep` are not limited to the
+    (`--output=` would write a file); and `ls`, `pwd` and `mkdir`. `rm`, `mv` and `cp` are
+    not granted. A probe (2026-12-20) showed the Edit/Write denies bind them, but the
+    `allow` globs do not bound them. `Read`, `Glob` and `Grep` are not limited to the
     folder.
   - **Denied:** `Edit`/`Write` on the `deny` globs, `oracle.sh`, `.servo/**`,
     `.claude/**`, `.github/**`, `.git/**` (nested ones too), the perimeter file, each approved component's

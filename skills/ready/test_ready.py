@@ -669,6 +669,9 @@ def test_claude_grant_is_the_perimeter_and_nothing_wider(target, tmp_path):
              "git branch --show-current", "git add", "git commit", "git status",
              "git rev-parse", "git ls-files"}
     with_args = {"git add", "git commit", "git status", "git rev-parse", "git ls-files"}
+    # Harmless built-ins, with arguments: they cannot change what judges the run.
+    with_args |= {"ls", "mkdir"}
+    exact |= {"ls", "pwd"}
     assert commands == {f"Bash({c})" for c in exact} | {f"Bash({c} *)" for c in with_args}
     edits = {r for r in allow if r.startswith(("Edit(", "Write("))}
     assert edits == {"Edit(src/**)", "Write(src/**)"}
@@ -691,7 +694,8 @@ def test_copilot_grant_is_scoped_and_denies_push(target, tmp_path):
     assert denied == ["shell(git push)"]
     assert not any(a.startswith("--allow-all") for a in argv)
     granted = ["python3 -m pytest", "./oracle.sh", "git add", "git commit", "git status",
-               "git rev-parse", "git ls-files", "git branch --show-current"]
+               "git rev-parse", "git ls-files", "git branch --show-current", "ls", "pwd",
+               "mkdir"]
     assert set(allowed) == {"write", *(f"shell({c})" for c in granted)}
 
 
@@ -863,7 +867,8 @@ def test_claude_worker_is_told_its_limits(target, tmp_path):
     argv = argv_of(launch(target, "claude", "--budget-usd", "1"))
     note = flag_value(argv, "--append-system-prompt")
     for part in ("src/**", "python3 -m pytest", "./oracle.sh", "git commit", "git push",
-                 "on its own", "nobody"):
+                 "on its own", "nobody", "ls and mkdir with arguments, and pwd exactly",
+                 "rm, mv and cp are not granted"):
         assert part in note, part
 
 
