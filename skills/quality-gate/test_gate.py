@@ -1161,5 +1161,31 @@ class FastPathRegressionTests(unittest.TestCase):
         self.assertNotIn("timeout=", result.stdout)
 
 
+class RunStateIgnoredTests(unittest.TestCase):
+    """Bug 010: jig's turn check counts every untracked file that is not ignored as
+    uncommitted work, so the gate's own result directory must ignore itself."""
+
+    def test_gate_result_dir_is_not_left_untracked(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("servo_gate_010", GATE)
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp).resolve()
+            subprocess.run(["git", "init", "-q", str(target)], check=True)
+            saved = {k: os.environ.pop(k, None)
+                     for k in ("SERVO_GATE_RUN_ID", "SERVO_GATE_RESULT_DIR")}
+            try:
+                _, directory = gate.context(target)
+            finally:
+                os.environ.update({k: v for k, v in saved.items() if v is not None})
+            self.assertTrue((directory / "invocation.json").is_file())
+            out = subprocess.run(["git", "-C", str(target), "ls-files", "-o",
+                                  "--exclude-standard", "--", ".servo"],
+                                 capture_output=True, text=True, check=True)
+            self.assertEqual(out.stdout.split(), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

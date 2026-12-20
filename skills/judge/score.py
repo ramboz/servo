@@ -210,6 +210,8 @@ def _shot_out_path(base_dir: Path, screen: dict, run_id: str | None) -> Path:
     stamp = run_id or _run_stamp()
     out = base_dir / "shots" / f"app-{screen['id']}-{stamp}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
+    if not (out.parent / ".gitignore").exists():  # out of git (bug 011)
+        (out.parent / ".gitignore").write_text("*\n")
     return out
 
 

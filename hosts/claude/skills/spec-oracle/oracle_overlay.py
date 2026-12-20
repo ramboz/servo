@@ -92,7 +92,8 @@ def oracle_dir_for_spec(spec_dir: Path, spec_id: str, *,
 def _ignore_run_files(oracle_dir: Path) -> None:
     """Every oracle run appends to ledger.jsonl, and with required checks also writes
     runs/<id>/result.json: keep both out of git, or `ready launch` refuses a dirty tree and
-    a dispatcher that publishes only from a clean worktree never does."""
+    a dispatcher that publishes only from a clean worktree never does, and jig's turn check
+    blocks UNCOMMITTED on them (bug 011)."""
     ignore = oracle_dir / ".gitignore"
     lines = ignore.read_text().splitlines() if ignore.is_file() else []
     missing = [x for x in ("ledger.jsonl", "/runs/", "__pycache__/") if x not in lines]

@@ -283,7 +283,7 @@ the capture provider; per-screen `capture_transport` the browser transport.
 | `static_*.py`, `evidence_*.py` | static CSS contract producer (above) |
 | `capture.mjs`, `capture_lib.mjs` | visual only: Playwright render/screenshot and pure helpers |
 | `setups/<id>.mjs`, `refs/` | visual setups and frozen reference screenshots; `refs/` also holds text references |
-| `shots/`, `ledger.jsonl` | judged screenshots and the run ledger |
+| `shots/`, `ledger.jsonl` | judged screenshots and the run ledger; kept out of git (`shots/.gitignore`, and `ledger.jsonl` in the judge's `.gitignore`, bug 011). An older install: re-run `init` and commit the new `.gitignore` |
 
 ## Static CSS source contract
 

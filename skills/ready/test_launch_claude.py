@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ledger  # noqa: E402
 import ready  # noqa: E402
 from test_ready import (  # noqa: E402,F401
+    PERIMETER,
     approved,
     check,
     commit,
@@ -27,7 +28,7 @@ from test_ready import (  # noqa: E402,F401
 )
 
 BUDGET = ("--budget-usd", "5")
-POLICY = {"allowed_commands": ["python3", "git add", "npm run test:unit"], "timeout_minutes": 1.5}
+POLICY = {"timeout_minutes": 1.5}
 
 
 def policy(target, value=POLICY):
@@ -61,10 +62,13 @@ def test_the_command_carries_the_permissions_and_output_format(target, tmp_path)
     policy(target)
     argv = printed(target, tmp_path)
     assert value(argv, "--output-format") == "json"
-    assert value(argv, "--permission-mode") == "acceptEdits"
-    assert value(argv, "--allowedTools") == (
-        "Bash(python3 *),Bash(git add *),Bash(npm run test:unit *)")
-    assert value(argv, "--disallowedTools") == "Bash(git push *)"
+    # Bug 008 supersedes 052-01's acceptEdits and --allowedTools from allowed_commands: the
+    # grant is the approved perimeter, under dontAsk (test_ready has its full shape).
+    assert value(argv, "--permission-mode") == "dontAsk"
+    assert not {"--allowedTools", "--disallowedTools", "acceptEdits"} & set(argv)
+    permissions = json.loads(value(argv, "--settings"))["permissions"]
+    assert "Bash(python3 -m pytest)" in permissions["allow"]
+    assert "Bash(git push *)" in permissions["deny"]
     assert value(argv, "--max-budget-usd") == "5"
 
 
@@ -83,7 +87,7 @@ def test_the_printed_words_really_interrupt_then_kill(tmp_path, monkeypatch, ans
     """The same words around a stand-in: an interrupt it can answer, then a kill."""
     monkeypatch.setattr(ready, "INTERRUPT_GRACE", 1)
     monkeypatch.setattr(ready, "launch_policy", lambda _: {**POLICY, "timeout_minutes": 0.04})
-    words = ready.claude_command(tmp_path, "goal", 1)
+    words = ready.claude_command(tmp_path, "goal", 1, {**PERIMETER, "deny": []})
     words = words[:words.index("claude")]
     handler = "lambda *_: (print(1), sys.exit(0))" if answers else "signal.SIG_IGN"
     body = f"import signal, sys, time; signal.signal(signal.SIGINT, {handler}); time.sleep(30)"
@@ -118,19 +122,19 @@ def test_a_missing_policy_is_refused_with_one_that_works(target, tmp_path):
 
 
 @pytest.mark.parametrize("bad", [
-    "not json", "[]", {**POLICY, "allow": []}, {"timeout_minutes": 5},
-    {**POLICY, "allowed_commands": []}, {**POLICY, "allowed_commands": "python3"},
-    *({**POLICY, "allowed_commands": ["python3", c]} for c in (
-        "git *", "Bash(git)", "a,b", "a; b", "a && b", "$X", "`x`", "a  b", " a", "", "a\nb",
-        "A=1 x", 3)),
+    "not json", "[]", {}, {**POLICY, "allow": []},
+    # bug 008: the commands come from the approved perimeter; a policy still naming them
+    # is refused rather than silently ignored
+    {**POLICY, "allowed_commands": ["python3"]}, {**POLICY, "allowed_commands": []},
     {"allowed_commands": ["python3"]},
     *({**POLICY, "timeout_minutes": m} for m in (0, -1, "40", True, None, 1e308, 10 ** 400)),
-    '{"allowed_commands": ["python3"], "timeout_minutes": Infinity}',
-    '{"allowed_commands": ["python3"], "timeout_minutes": NaN}'])
+    '{"timeout_minutes": Infinity}', '{"timeout_minutes": NaN}'])
 def test_a_bad_policy_is_refused(target, tmp_path, bad):
     policy(target, bad)
     approved(target, tmp_path)
-    refused(target, "bad_launch_policy")
+    message = refused(target, "bad_launch_policy")
+    if isinstance(bad, dict) and "allowed_commands" in bad:
+        assert "mutation perimeter" in message
 
 
 @pytest.mark.parametrize("before,after", [
@@ -165,7 +169,7 @@ def test_an_oracle_that_rewrites_an_owner_file_during_launch_is_refused(
         "\n", f"\n[ -e '{switch}' ] && cp '{other}' '{path}'\n", 1))
     commit(target)
     approved(target, tmp_path)
-    other.write_text(json.dumps({**POLICY, "allowed_commands": ["bash"]}
+    other.write_text(json.dumps({**POLICY, "timeout_minutes": 999}
                                 if name == "launch.json" else {"usd": 999}))
     switch.touch()
     refused(target, code)
@@ -272,7 +276,7 @@ def test_the_prompt_is_the_approved_objective_then_the_rules(target, tmp_path):
     assert artifact["objective"] == "Make tests pass."
     assert prompt.startswith("Make tests pass.\n\n")
     note = prompt[len("Make tests pass.\n\n"):]
-    for said in ("`python3`", "`git add`", "`npm run test:unit`", "Other commands are refused",
+    for said in ("`python3 -m pytest`", "`./oracle.sh`", "`git add`", "Other commands are refused",
                  "`git push` is not allowed", "edit tools", "without shell variables or heredocs"):
         assert said in note, said
     assert "\n" not in note

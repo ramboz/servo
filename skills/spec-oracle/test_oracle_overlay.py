@@ -171,6 +171,23 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual((oracle_dir / ".gitignore").read_text(),
                          "*.tmp\nledger.jsonl\n/runs/\n__pycache__/\n")
 
+    def test_generate_keeps_required_component_results_out_of_git(self):
+        """Bug 011 (found by bug 010's review): a required component writes
+        `<oracle_dir>/runs/<run_id>/result.json` each gated turn (gate.py). Untracked and
+        not ignored, jig's turn check blocks UNCOMMITTED on it."""
+        subprocess.run(["git", "init", "-q", str(self.target)], check=True)
+        _write_plan(self.spec_dir, "099-demo",
+                    [{"id": "AC-1", "family": "file_presence", "path": "x"}])
+        ov.generate(self.target, self.spec_dir, "099-demo")
+        oracle_dir = self.spec_dir / "oracle" / "099-demo"
+        result = oracle_dir / "runs" / "r1" / "result.json"
+        result.parent.mkdir(parents=True)
+        result.write_text("{}")
+        out = subprocess.run(["git", "-C", str(self.target), "ls-files", "-o",
+                              "--exclude-standard", "--", str(oracle_dir / "runs")],
+                             capture_output=True, text=True, check=True)
+        self.assertEqual(out.stdout.split(), [])
+
     def test_generate_requires_a_plan(self):
         # No checks.json yet → generate refuses (nothing to compile).
         with self.assertRaises(FileNotFoundError):

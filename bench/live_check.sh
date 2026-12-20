@@ -40,15 +40,13 @@ json.dump(d, open(p, "w"), indent=2)
 PY
 python3 "$SO/oracle_overlay.py" install . docs/specs/001-solver 001-solver --weight 0
 python3 "$SO/oracle_overlay.py" approve . docs/specs/001-solver 001-solver
-PERMS='["Bash(python3:*)", "Bash(pytest:*)", "Bash(cat:*)", "Bash(ls:*)"]'
-python3 - "$PERMS" <<'PY'
-import json, sys
-s = json.load(open(".claude/settings.json"))
-s["permissions"] = {"defaultMode": "acceptEdits", "allow": json.loads(sys.argv[1])}
-json.dump(s, open(".claude/settings.json", "w"), indent=2)
+# No permissions in the fixture: the printed command must grant the worker its tools
+# from the perimeter (bug 008), as it must in a folder Claude has never trusted.
+python3 - <<'PY'
+import json
 json.dump({"usd": 1.0, "credits": 100}, open(".servo/spend.json", "w"))
-json.dump({"allow": ["solver.py"], "deny": ["test_*.py", ".servo/**", "oracle.sh"]},
-          open("perimeter.json", "w"))
+json.dump({"allow": ["solver.py"], "deny": ["test_*.py"],
+           "commands": ["python3 -m pytest", "pytest"]}, open("perimeter.json", "w"))
 PY
 git add -A -f
 git -c user.name=servo -c user.email=servo@localhost commit -qm "live check fixture"
@@ -69,9 +67,9 @@ echo "target: $T"
 echo "launch: $CMD"
 [ "$DRY" = --dry-run ] && exit 0
 if [ "$HOST" = copilot ]; then
-  EXTRA="-s --allow-all-tools"  # trust: the printed command carries it
+  EXTRA="-s"  # the printed command carries --trust-folder and the tool grant
 else
-  EXTRA="--model claude-sonnet-5-5 --output-format json"
+  EXTRA="--model claude-sonnet-5-5"  # the printed command already has --output-format json
 fi
 eval "$CMD $EXTRA" > ../agent.out 2> ../agent.err || echo "agent exit $?"
 echo "hook log:"; cat .servo/runs/*.jsonl 2>/dev/null || echo "(no hook log: hook did not fire)"

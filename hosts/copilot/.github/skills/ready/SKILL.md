@@ -55,17 +55,91 @@ binary with `SERVO_READY_CLAUDE_BIN`. `check` prints what the call cost and reco
 run ledger, so it counts towards the ceiling. The call is capped at $1; a cost the host did
 not report counts as that $1 until `spend record` settles it.
 
+The mutation perimeter is a JSON object (bug 008). `allow` is a non-empty list of
+path globs, relative to the target, that the run may edit. `deny` is an optional list of
+globs it may never edit. `commands` is an optional list of the plain commands it may run,
+such as its tests (`"python3 -m pytest"`). It may run each one exactly as written, with
+no extra arguments, since extra flags could run other code (`make test --eval=…`). List
+each variant it needs.
+These are refused as `mutation_perimeter_invalid`:
+- any other key;
+- an absolute, `~` or `..` glob;
+- an entry that is not one line of printable ASCII, single-spaced (a newline would start
+  a second command no check sees);
+- a command that does not start with a known test runner (`TEST_RUNNERS` in `ready.py`:
+  `pytest`, `python3 -m pytest`, `python3 -m unittest`, `npm test`, `npm run test`,
+  `yarn test`, `go test`, `cargo test`, `make test`, `mvn test`, `jest`, `vitest`, …). An
+  allowlist, since a list of refused programs kept missing ones that run code from stdin
+  (`. /dev/stdin`, `python3 -m code`). You approve each command's arguments at `approve`;
+- a command with shell syntax, quotes or wildcards, or an argument naming stdin or a
+  `/dev/` or `/proc/` path.
+
+`check` records the perimeter in the artifact and pins its hash, so editing it after
+approval refuses the launch (`frozen_hash_mismatch`). The hash is part of the goal's
+fingerprint, so a changed perimeter counts as new evidence for the repeat-failure stop.
+
 A human then runs `ready.py approve --target T --goal G`. Nothing auto-approves.
 
 ## `launch` — one capped command
 
 ```
 python3 skills/ready/ready.py launch --target T --goal G --host claude|copilot|codex \
-  [--budget-usd B] [--credits C]
+  [--budget-usd B] [--credits C] [--jig <abs>/bin/jig]
 ```
 
 Prints exactly one host command (exit `0`) or a named refusal on stderr (exit `2`).
-Refusals: no oracle, a missing approved component, an unapproved ready artifact,
+The command grants the worker its tools from the approved perimeter. A headless worker
+with no granted tools can do nothing, and a folder's own settings are ignored where the
+host does not trust it.
+
+- **Claude:** `--permission-mode dontAsk` plus `--settings` with `permissions`, so
+  nothing prompts and any tool call not allowed is denied.
+  - **Allowed:** `Edit`/`Write` on the `allow` globs; `Read`, `Glob`, `Grep`;
+    subagents (`Agent`/`Task`, for jig's unattended review); the perimeter's
+    `commands` and `./oracle.sh`, exactly; `git add|commit|status|rev-parse|ls-files`
+    with arguments; and `git diff`, `git log` and `git branch --show-current` exactly
+    (`--output=` would write a file); and `ls`, `pwd` and `mkdir`. `rm`, `mv` and `cp` are
+    not granted. A probe (2026-12-20) showed the Edit/Write denies bind them, but the
+    `allow` globs do not bound them. `Read`, `Glob` and `Grep` are not limited to the
+    folder.
+  - **Denied:** `Edit`/`Write` on the `deny` globs, `oracle.sh`, `.servo/**`,
+    `.claude/**`, `.github/**`, `.git/**` (nested ones too), the perimeter file, each approved component's
+    directory and each judged config; and `git push`.
+  - The denies bind the Edit and Write tools only. A granted command (the tests,
+    `./oracle.sh`) runs code the worker wrote. So, as on Copilot, the launch pins and the
+    gate's own hash checks remain the defence against a rewritten oracle.
+  - jig's checker, only with `launch --jig <abs>/bin/jig` (the enabled plugin's own):
+    `check --turn` and `status` exactly, `teeth -- <command>` for each perimeter command,
+    and `tag` with arguments, each as `<path> …` and `python3 <path> …`. Not `base` or
+    `adopt`, which change what jig checks against. The resolved path must be plain
+    characters, a file and outside the target (refusal `jig_invalid`). `jig teeth` needs
+    a command naming the test file. If `core.hooksPath` points into an `allow` glob,
+    `git commit` runs hooks the worker wrote. Without
+    `--jig`, the worker hands off under jig's unattended Stop hook. The note
+    tells it to amend trailers with `git commit --amend --no-edit --trailer`, since
+    `git -c` is not granted.
+  - A note after the approved objective in `-p` (spec 052-03) tells the worker these
+    limits, names each granted command, and says that nobody can approve a tool. The
+    artifact's objective and the goal's fingerprint do not change.
+  - The grant applies in a folder Claude has never trusted, and project settings, so
+    servo's Stop hook, still load (probe, 2026-12-19). jig's plugin loaded with
+    `--plugin-dir` fired its Stop hook there too (probes 5-6); a project-enabled one was
+    not probed.
+- **Copilot:** `--allow-tool write`, `shell(<command>)` for the same commands, git
+  subcommands except `git diff` and `git log` (its rules may match by prefix, and
+  `--output=` writes a file), and jig commands (`shell(<jig> tag)`), and `--deny-tool 'shell(git push)'`. Copilot has no per-path write rule,
+  so `deny` and the protected paths rest on the launch pins and the gate's own hash
+  checks there. Copilot's `shell(...)` rules may match by prefix, so a granted command
+  may take extra arguments there. Not probed yet.
+- **Limits on both hosts:** if the host's matcher ignores output redirection, any granted
+  command (a test runner, `./oracle.sh`, a git command) may write its own output to a
+  file. On a case-insensitive filesystem (default macOS), whether a deny such
+  as `Edit(oracle.sh)` also covers `Oracle.sh` depends on the host and was not probed.
+  A program a granted interpreter runs (`python3 src/x.py`) is code the worker can write,
+  like a `conftest.py`. The pins and the gate's hash checks cover all of these.
+
+Refusals: no oracle, an approval with no perimeter (`no_perimeter`, e.g. one from
+before bug 008), an invalid perimeter, a missing approved component, an unapproved ready artifact,
 a dirty tree, a frozen-hash mismatch on `oracle.sh` or a judged component, no
 cap (Copilot needs `--credits` of at least 30 plus the 1.005 soft-cap overrun),
 an oracle slower than the limit the Stop hook gives it, a registered hook timeout too short
@@ -88,17 +162,13 @@ person is attending it runs nothing and allows the stop.
 The owner commits `.servo/launch.json` (`init` writes this one if there is none):
 
 ```json
-{"allowed_commands": ["python3", "git add", "git commit", "git status", "git diff", "git log"],
- "timeout_minutes": 40}
+{"timeout_minutes": 40}
 ```
 
-- *Permissions:* file edits are accepted, and so are shell commands that start with an entry.
-  Claude itself also allows simple commands that read, and `mkdir`, `touch`, `rm`, `rmdir`,
-  `mv`, `cp` and `sed` on files inside the target.
-  Entries are plain words, such as `npm test`. `git push` is always denied. `launch` adds a
-  short note after the approved objective that tells the worker these rules. This keeps a run
-  on track; it is no sandbox, because an allowed `python3` can run anything. Claude also
-  refuses edits under `.claude/`, except in `.claude/worktrees/`.
+- *Permissions:* the approved mutation perimeter's grant, above (bug 008). It supersedes
+  spec 052-01's `acceptEdits` and `allowed_commands`: a policy that still has
+  `allowed_commands` is refused (`bad_launch_policy`), so list those commands in the
+  perimeter's `commands` and approve again.
 - *Time limit:* after `timeout_minutes` (a week at most) the run is interrupted, and killed 60 seconds later if
   it is still there. The exit code is 124 for an interrupted run and 137 for a killed one. It
   needs `timeout` or `gtimeout` (GNU coreutils). stdout is one JSON object

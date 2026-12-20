@@ -4,8 +4,7 @@
 # Register as the agent host's Stop hook (timeout >= ledger.gate_timeout() + 10s).
 # Gate exit: 0 pass -> allow stop; 1 below threshold -> block (keep working);
 # 2 env error -> allow stop (never trap a session on a broken oracle); timeout -> block.
-# Brakes: block at most until K flat turns (plateau) or N turns (cap).
-# One JSON line per turn to .servo/runs/<session>.jsonl and the run ledger.
+# Brakes: block until K flat turns or N turns. Logs .servo/runs/<session>.jsonl, the ledger.
 set -u
 INPUT=$(cat)
 TARGET="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -39,6 +38,7 @@ if event.get("parentAgentId") or event.get("parent_agent_id"):
 sid = event.get("sessionId") or event.get("session_id")  # Copilot native / Claude
 log = target / ".servo/runs" / (re.sub(r"[^A-Za-z0-9_.-]", "_", str(sid or "default")) + ".jsonl")
 log.parent.mkdir(parents=True, exist_ok=True)
+_ = (log.parent / ".gitignore").exists() or (log.parent / ".gitignore").write_text("*\n")  # bug 010
 # Copilot runs every registration (.claude/settings.json, .github/hooks) for one stop and
 # logs that stop once: a second copy repeats the first one's decision, nothing more (W18).
 stop = ledger.stop_id(event) if ledger and hasattr(ledger, "stop_id") else None

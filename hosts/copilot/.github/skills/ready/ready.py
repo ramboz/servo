@@ -5,7 +5,7 @@
                      [--budget-usd B | --credits C] [--mutation-perimeter F]
     ready.py approve --target T --goal G      # human step: proposed -> approved
     ready.py launch  --target T --goal G --host claude|copilot|codex
-                     [--budget-usd B] [--credits C] [--max-continues N]
+                     [--budget-usd B] [--credits C] [--max-continues N] [--jig PATH]
     ready.py override --target T --goal G --reason TEXT   # owner: relaunch after plateau/cap
     ready.py spend status --target T [--goal G]           # ceiling, charged, remaining (JSON)
     ready.py spend record --target T --run R --usd X|--credits X
@@ -200,8 +200,10 @@ OWNER_FILES = {CEILING: ("spend_ceiling_changed", "ceiling"),
                POLICY: ("launch_policy_changed", "launch policy")}
 
 
-def pin_hashes(target: Path, slice_rel=None) -> dict:
+def pin_hashes(target: Path, slice_rel=None, perimeter_rel=None) -> dict:
     pins = {"oracle.sh": sha256_file(oracle_script(target))}
+    if perimeter_rel:  # it decides what the run may edit and run (bug 008)
+        pins[perimeter_rel] = sha256_file(target / perimeter_rel)
     for rel in OWNER_FILES:
         if (target / rel).is_file():
             pins[rel] = sha256_file(target / rel)
@@ -230,6 +232,212 @@ def repeat_failure_check(target: Path, goal: str, objective: str, pins: dict):
     return (f"the last run of {goal!r} ({hit['run_id']}) ended in {hit['decision']} and the "
             "goal text, approved criteria and oracle are unchanged; change one (new "
             "evidence) or run `ready.py override --reason ...`")
+
+
+PERIMETER_KEYS = {"allow", "deny", "commands"}
+# A perimeter command is words of these characters: no shell syntax, quotes or wildcards,
+# which a permission rule would read as a pattern (`*` alone is all of Bash).
+_COMMAND_WORD = re.compile(r"[A-Za-z0-9._/=:,+@%-]+")
+# A perimeter command must start with a known test runner (fourth review): a list of
+# what may run is what bounds it; a denylist of what may not kept missing programs that
+# run code from stdin (`. /dev/stdin`, `python3 -m code`, `make -f /dev/stdin`). The
+# perimeter file, commands and arguments included, is pinned at `check`; the owner reads
+# it before `approve`.
+TEST_RUNNERS = (
+    ("pytest",), ("py.test",), ("python3", "-m", "pytest"), ("python", "-m", "pytest"),
+    ("python3", "-m", "unittest"), ("python", "-m", "unittest"), ("npm", "test"),
+    ("npm", "run", "test"), ("yarn", "test"), ("pnpm", "test"), ("bun", "test"),
+    ("jest",), ("vitest",), ("go", "test"), ("cargo", "test"), ("make", "test"),
+    ("make", "check"), ("mvn", "test"), ("gradle", "test"), ("dotnet", "test"),
+    ("swift", "test"), ("mix", "test"), ("rspec",), ("ctest",))
+# Arguments that hand a runner code from outside the files: stdin and file descriptors.
+_STDIN_ARG = re.compile(r"(^|[=/])(dev|proc)/|^-$")
+# Never editable by the run, whatever its perimeter allows: what judges it, what
+# configures the hosts and their hooks, and git's own config and hooks.
+# `**/.git/**` and `**/.git` (sixth review): a nested repo's config, or a gitfile pointing
+# at one (`core.fsmonitor`), runs a command on a granted `git status` there.
+PROTECTED = ("oracle.sh", ".servo/**", ".claude/**", ".github/**", ".git/**", "**/.git/**",
+             "**/.git")
+# Git subcommands the run may use with arguments, and those it may use only exactly as
+# written (`git diff --output=<file>` writes a file). rev-parse and ls-files only read:
+# jig's review needs the tree sha (`git rev-parse HEAD^{tree}`).
+GIT_WITH_ARGS = ("add", "commit", "status", "rev-parse", "ls-files")
+GIT_BARE = ("diff", "log", "branch --show-current")
+# Shell built-ins a worker reaches for, which cannot change what judges the run: granted
+# with arguments. Probe (2026-12-20): the Edit/Write denies bind Bash file commands too
+# (`rm`, `cp`, `touch` on oracle.sh were denied), but the `allow` globs do not bound them,
+# so the ones that delete or overwrite (`rm`, `mv`, `cp`, `sed -i`) stay ungranted. A
+# fourth probe: `mkdir` on .git/index.lock, .git/hooks/x, .servo/, .claude/ and outside the
+# folder, and `ls > README.md`, were all denied. Copilot's `shell(...)` has no path denies.
+BUILTINS = ("ls", "pwd", "mkdir")
+# jig's checker, when `launch --jig` names it: what its unattended Stop hook asks the
+# worker to run. `base` and `adopt` change what jig checks against, so are not granted.
+JIG_EXACT = ("check --turn", "status")
+
+
+def load_jig(target: Path, value) -> str:
+    """The path of jig's checker as a permission rule names it: absolute, plain words,
+    `.../bin/jig`, a file outside the target, where the worker cannot rewrite it.
+    None without `--jig`. Raises Refusal `jig_invalid` otherwise."""
+    if value is None:
+        return None
+    raw = Path(value)
+    if not raw.is_absolute():
+        raise Refusal("jig_invalid", f"--jig {value} must be an absolute path")
+    path = raw.resolve()
+    if not _COMMAND_WORD.fullmatch(str(path)):
+        raise Refusal("jig_invalid", f"--jig {path} must be plain characters: no spaces "
+                      "or shell syntax, which a permission rule would read as a pattern")
+    if path.name != "jig" or path.parent.name != "bin":
+        raise Refusal("jig_invalid", f"--jig {path} is not jig's checker (.../bin/jig)")
+    if not path.is_file():
+        raise Refusal("jig_invalid", f"--jig {path} is not a file")
+    if path.is_relative_to(target):
+        raise Refusal("jig_invalid", f"--jig {path} is inside the target, where the run "
+                      "could rewrite it")
+    return str(path)
+
+
+def jig_commands(perimeter: dict, jig) -> list:
+    """jig's commands granted exactly, in both forms: jig's own session text names its
+    checker `python3 <plugin>/bin/jig` (fifth review), and the bare path runs it too.
+    `tag` takes arguments (it only logs them); see jig_tag."""
+    if not jig:
+        return []
+    return [f"{form} {c}" for form in (jig, f"python3 {jig}")
+            for c in (*JIG_EXACT, *(f"teeth -- {c}" for c in perimeter["commands"]))]
+
+
+def jig_tag(jig) -> list:
+    return [f"{jig} tag", f"python3 {jig} tag"] if jig else []
+
+
+def load_perimeter(path: Path) -> dict:
+    """The mutation perimeter (ADR-0029: allowlisted paths and a protected denylist), as
+    `launch` grants it (bug 008): `allow`, a non-empty list of path globs the run may edit;
+    optional `deny` globs; optional `commands` the run may execute (its tests). Globs are
+    relative to the target. Raises ValueError for anything else."""
+    data = json.loads(Path(path).read_text())
+    if not isinstance(data, dict):
+        raise ValueError("the perimeter must be a JSON object")
+    unknown = set(data) - PERIMETER_KEYS
+    if unknown:
+        raise ValueError(f"unknown perimeter key(s): {', '.join(sorted(unknown))}")
+    for key in PERIMETER_KEYS:
+        value = data.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(v, str) and v.strip()
+                                                  for v in value):
+            raise ValueError(f"perimeter `{key}` must be a list of non-empty strings")
+    if not data.get("allow"):
+        raise ValueError("perimeter `allow` must name at least one path glob")
+    for value in data.get("allow", []) + data.get("deny", []) + data.get("commands", []):
+        # One line of printable ASCII, single-spaced: a newline or other separator would
+        # start a second command, or a second rule, that no check below sees.
+        if not all(" " <= ch <= "~" for ch in value) or value != " ".join(value.split()):
+            raise ValueError(f"perimeter entry {value!r} must be one line of printable "
+                             "ASCII, single-spaced")
+    for glob in data.get("allow", []) + data.get("deny", []):
+        if glob.startswith(("/", "~")) or ".." in Path(glob).parts:
+            raise ValueError(f"perimeter glob {glob!r} must stay inside the target")
+    for command in data.get("commands", []):
+        words = command.split()
+        runner = next((r for r in TEST_RUNNERS if tuple(words[:len(r)]) == r), None)
+        if runner is None:
+            raise ValueError(f"perimeter command {command!r} is not a known test runner "
+                             f"({', '.join(' '.join(r) for r in TEST_RUNNERS)})")
+        if not all(_COMMAND_WORD.fullmatch(w) for w in words) or any(
+                _STDIN_ARG.search(w) for w in words):
+            raise ValueError(f"perimeter command {command!r} must be plain words: no shell "
+                             "syntax, quotes, wildcards, stdin or /dev, /proc paths")
+    return {key: [v.strip() for v in data.get(key, [])] for key in PERIMETER_KEYS}
+
+
+def protected_paths(target: Path, perimeter_rel=None) -> list:
+    """Globs the run may never edit: PROTECTED, the perimeter file, each approved
+    component's directory and each judged config."""
+    paths = list(PROTECTED)
+    if perimeter_rel and not Path(perimeter_rel).is_absolute():
+        paths.append(perimeter_rel)
+    paths += [f"{Path(rel).parent.as_posix()}/**" for rel in approved_components(target)]
+    paths += [str(c.relative_to(target)) for c in judged_configs(target)]
+    return list(dict.fromkeys(paths))
+
+
+def claude_grant(target: Path, perimeter: dict, perimeter_rel=None, jig=None) -> list:
+    """`dontAsk`: nothing prompts, and any tool call not allowed here is denied. Passed as
+    `--settings`, which applies in a folder Claude does not trust, where the project's own
+    `permissions` are ignored (probe, 2026-12-19); project settings, and so the Stop hooks,
+    still load. The denies bind the Edit and Write tools only: a granted command (the tests,
+    `./oracle.sh`) runs code the worker wrote, so the launch pins and the gate's own hash
+    checks stay the defence against a rewritten oracle. jig's checker is granted by the
+    path `launch --jig` gives, never by a pattern: one for it would grant any `python3`
+    call."""
+    allow = ["Read", "Glob", "Grep", "Agent", "Task"]  # subagents: jig's unattended review
+    for glob in perimeter["allow"]:
+        allow += [f"Edit({glob})", f"Write({glob})"]
+    # Exactly as written: extra arguments could add flags (`make test --eval=...`).
+    for command in [*perimeter["commands"], "./oracle.sh", *(f"git {s}" for s in GIT_BARE),
+                    *jig_commands(perimeter, jig)]:
+        allow.append(f"Bash({command})")
+    for sub in GIT_WITH_ARGS:
+        allow += [f"Bash(git {sub})", f"Bash(git {sub} *)"]
+    allow += [f"Bash({tag} *)" for tag in jig_tag(jig)]
+    allow += ["Bash(ls)", "Bash(ls *)", "Bash(pwd)", "Bash(mkdir *)"]
+    deny = []
+    for glob in [*perimeter["deny"], *protected_paths(target, perimeter_rel)]:
+        deny += [f"Edit({glob})", f"Write({glob})"]
+    deny += ["Bash(git push)", "Bash(git push *)"]
+    settings = {"permissions": {"allow": allow, "deny": deny}}
+    return ["--permission-mode", "dontAsk",
+            "--settings", json.dumps(settings, separators=(",", ":"))]
+
+
+def grant_note(perimeter: dict, jig=None) -> str:
+    """What the worker may do, said once. In the probe the worker chained an allowed
+    command with `echo`, so the whole line was denied, and then asked for approval."""
+    exact = [*perimeter["commands"], "./oracle.sh", *(f"git {s}" for s in GIT_BARE),
+             *jig_commands(perimeter, jig)]
+    with_args = [*(f"git {s}" for s in GIT_WITH_ARGS), *jig_tag(jig)]
+    quoted = lambda words: ", ".join(f"`{w}`" for w in words)  # noqa: E731
+    return (
+        "This run is unattended: nobody can answer a question or approve a tool. "
+        f"You may edit only files matching {quoted(perimeter['allow'])}. "
+        f"You may run only these commands, exactly as written, with no extra arguments: "
+        f"{quoted(exact)}; and {quoted(with_args)} with arguments; and "
+        "ls and mkdir with arguments, and pwd exactly. rm, mv and cp are not granted: "
+        "write a file's new content with the edit tools instead. "
+        "Other commands are refused. Run each command plainly and on its own, without "
+        "shell variables or heredocs: a line that chains, pipes or redirects to any other "
+        "program (`;`, `&&`, `|`, `echo`, `>`) is denied whole. `git push` is not allowed. "
+        "When a step is denied, do the rest, commit what you have and stop."
+        + (" For jig's trailers, read the tree with `git rev-parse HEAD^{tree}` and amend "
+           "with `git commit --amend --no-edit --trailer 'Key: value'`; `git -c` is not "
+           "granted." if jig else ""))
+
+
+def copilot_grant(perimeter: dict, jig=None) -> list:
+    """Copilot has no per-path write rule: `write` is folder-wide (the trusted folder), so
+    the perimeter's `deny` and the protected paths rest on the launch pins and the gate's
+    own hash checks there. Its `shell(...)` rules may match by prefix: the coarser grant
+    the owner chose."""
+    exact = [*perimeter["commands"], "./oracle.sh", *jig_commands(perimeter, jig)]
+    tools = ["write", *(f"shell({c})" for c in exact),
+             *(f"shell(git {sub})" for sub in GIT_WITH_ARGS), "shell(git branch --show-current)",
+             *(f"shell({tag})" for tag in jig_tag(jig)),
+             *(f"shell({b})" for b in BUILTINS)]
+    out = []
+    for tool in tools:
+        out += ["--allow-tool", tool]
+    return out + ["--deny-tool", "shell(git push)"]
+
+
+def perimeter_rel(target: Path, perimeter) -> str:
+    """How the artifact names the perimeter: relative to the target when inside it."""
+    path = Path(perimeter).resolve()
+    try:
+        return path.relative_to(target).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def deterministic_checks(target, *, budget_usd, credits, perimeter) -> list:
@@ -268,7 +476,7 @@ def deterministic_checks(target, *, budget_usd, credits, perimeter) -> list:
                              "no --mutation-perimeter: nothing bounds what the run may change"))
     else:
         try:
-            json.loads(Path(perimeter).read_text())
+            load_perimeter(Path(perimeter))
             checks.append(_check("mutation_perimeter", "pass", f"perimeter {perimeter}"))
         except (OSError, ValueError) as exc:
             checks.append(_check("mutation_perimeter_invalid", "concern", str(exc)))
@@ -417,8 +625,18 @@ def compose(checks: list):
 
 # ---------------------------------------------------------------- commands
 
+def ignore_dir(directory: Path) -> None:
+    """Keep servo's run state out of git (bug 010): jig's turn check counts every
+    untracked file that is not ignored as uncommitted work, and the worker rightly won't
+    commit files it didn't write. A `*` .gitignore ignores the folder and itself."""
+    ignore = directory / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n")
+
+
 def write_artifact(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    ignore_dir(path.parent)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
     os.replace(tmp, path)
@@ -503,7 +721,9 @@ def cmd_check(args) -> int:
         raise Refusal("no_objective", "the objective is empty")
     checks = deterministic_checks(target, budget_usd=args.budget_usd, credits=args.credits,
                                   perimeter=args.mutation_perimeter)
-    pins = pin_hashes(target, slice_info and slice_info["path"])
+    perimeter = (perimeter_rel(target, args.mutation_perimeter)
+                 if args.mutation_perimeter and Path(args.mutation_perimeter).is_file() else None)
+    pins = pin_hashes(target, slice_info and slice_info["path"], perimeter)
     if args.host == "claude" or POLICY in pins:
         try:  # launch refuses; fixing the file then needs this check, and its judge, again
             launch_policy(target)
@@ -526,6 +746,7 @@ def cmd_check(args) -> int:
     artifact = {
         "schema_version": SCHEMA_VERSION, "goal_id": args.goal, "objective": objective,
         "verdict": verdict, "reasons": reasons, "checks": checks, "slice": slice_info,
+        "perimeter": perimeter,
         "approval_status": "proposed",
         "pins": pins, "oracle_seconds": seconds,
         "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -628,7 +849,7 @@ def verify_pins(target: Path, args, data: dict) -> None:
             if sha256_file(target / rel) != want:
                 raise Refusal("frozen_hash_mismatch", f"{rel} changed since ready check; "
                                                       "re-run check and approve again")
-        current = pin_hashes(target, (data.get("slice") or {}).get("path"))
+        current = pin_hashes(target, (data.get("slice") or {}).get("path"), data.get("perimeter"))
     except OSError as exc:
         raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}") from exc
     if set(current) != set(pins):
@@ -648,6 +869,9 @@ def verify_launch(target: Path, args, data: dict) -> None:
         raise Refusal("no_approved_component", "no approved oracle component")
     if data.get("approval_status") != "approved" or data.get("verdict") != READY:
         raise Refusal("unapproved_ready", "the ready artifact is not an approved `ready` verdict")
+    if not data.get("perimeter"):
+        raise Refusal("no_perimeter", "the approval names no mutation perimeter, so there is "
+                      "nothing to grant the run; re-run check with --mutation-perimeter")
     if tree_state(target) != "clean":
         raise Refusal("dirty_tree", "the work tree must be clean (tracked files) and in git")
     verify_pins(target, args, data)
@@ -671,19 +895,18 @@ def verify_launch(target: Path, args, data: dict) -> None:
 # ---------------------------------------------------------------- the Claude command
 
 # `init` writes this same file (init.py LAUNCH_POLICY; a test compares the two).
-POLICY_EXAMPLE = ('{"allowed_commands": ["python3", "git add", "git commit", "git status", '
-                  '"git diff", "git log"], "timeout_minutes": 40}')
-_PLAIN_COMMAND = re.compile(r"[A-Za-z0-9_./+@-]+( [A-Za-z0-9_./+@:=-]+)*")
+POLICY_EXAMPLE = '{"timeout_minutes": 40}'
 MAX_MINUTES = 7 * 24 * 60
 INTERRUPT_GRACE = 60  # seconds Claude gets to end after the interrupt
 
 
 def launch_policy(target: Path) -> dict:
-    """What a Claude worker may run and for how long, from the file the owner commits."""
+    """How long a Claude worker may run, from the file the owner commits. What it may edit
+    and run comes from the approved mutation perimeter (bug 008), not from here."""
     path = target / POLICY
     if not path.exists():
-        raise Refusal("no_launch_policy", f"{POLICY} is missing: it says which commands a Claude "
-                      f"worker may run and for how long. Commit one like this: {POLICY_EXAMPLE}")
+        raise Refusal("no_launch_policy", f"{POLICY} is missing: it says how long a Claude "
+                      f"worker may run. Commit one like this: {POLICY_EXAMPLE}")
     try:
         policy = json.loads(path.read_text())
     except (OSError, ValueError) as exc:
@@ -693,16 +916,14 @@ def launch_policy(target: Path) -> dict:
         return Refusal("bad_launch_policy", f"{POLICY}: {why}. One that works: {POLICY_EXAMPLE}")
     if not isinstance(policy, dict):
         raise bad("not a JSON object")
-    unknown = sorted(set(policy) - {"allowed_commands", "timeout_minutes"})
+    if "allowed_commands" in policy:
+        raise bad("allowed_commands is no longer read here: list the run's commands in the "
+                  "mutation perimeter's `commands`, approved with `ready check`, and remove "
+                  "the key")
+    unknown = sorted(set(policy) - {"timeout_minutes"})
     if unknown:
         raise bad(f"unknown key {unknown[0]!r}")
-    commands, minutes = policy.get("allowed_commands"), policy.get("timeout_minutes")
-    if not isinstance(commands, list) or not commands:
-        raise bad("allowed_commands must be a list with at least one command")
-    for command in commands:
-        if not isinstance(command, str) or not _PLAIN_COMMAND.fullmatch(command):
-            raise bad(f"{command!r} is not plain words (no wildcard, bracket, comma or "
-                      "shell syntax)")
+    minutes = policy.get("timeout_minutes")
     if (isinstance(minutes, bool) or not isinstance(minutes, (int, float))
             or not 0 < minutes <= MAX_MINUTES):
         raise bad(f"timeout_minutes must be a number above 0, {MAX_MINUTES} (a week) at most")
@@ -734,27 +955,24 @@ def personal_instructions(target: Path) -> list:
     return list(dict.fromkeys(globs))
 
 
-def claude_command(target: Path, objective: str, cap: float) -> list:
-    """Complete on its own: a dispatcher runs it as printed. Claude has no time limit of its
-    own, and without the rest it would be refused edits, or start with the user's setup."""
+def claude_command(target: Path, objective: str, cap: float, perimeter: dict,
+                   perimeter_rel=None, jig=None) -> list:
+    """Complete on its own: a dispatcher runs it as printed (spec 052). Claude has no time
+    limit of its own, and without the rest it would start with the user's setup. What it may
+    edit and run is the approved perimeter's grant (bug 008), and the note that says so
+    follows the objective."""
     policy = launch_policy(target)
-    commands = policy["allowed_commands"]
-    allowed = ", ".join(f"`{c}`" for c in commands)
-    note = ("You run unattended, so nobody can approve anything. The shell commands you may run "
-            f"start with: {allowed}. Other commands are refused, except simple ones that read or "
-            "change files in this folder, such as `ls` and `mkdir`. `git push` is not allowed. "
-            "Change files with the edit tools. Run each command plainly, without shell "
-            "variables or heredocs.")
-    settings = {"autoMemoryEnabled": False, "disableClaudeAiConnectors": True,
-                "claudeMdExcludes": personal_instructions(target)}
+    grant = claude_grant(target, perimeter, perimeter_rel, jig)
+    at = grant.index("--settings") + 1
+    grant[at] = json.dumps({**json.loads(grant[at]), "autoMemoryEnabled": False,
+                            "disableClaudeAiConnectors": True,
+                            "claudeMdExcludes": personal_instructions(target)},
+                           separators=(",", ":"))
     return [timeout_command(), "-s", "INT", "-k", str(INTERRUPT_GRACE),
             str(math.ceil(policy["timeout_minutes"] * 60)),
-            "claude", "-p", f"{objective}\n\n{note}", "--max-budget-usd", f"{cap:g}",
-            "--output-format", "json", "--permission-mode", "acceptEdits",
-            "--setting-sources", "project", "--strict-mcp-config",
-            "--settings", json.dumps(settings),
-            "--allowedTools", ",".join(f"Bash({c} *)" for c in commands),
-            "--disallowedTools", "Bash(git push *)"]
+            "claude", "-p", f"{objective}\n\n{grant_note(perimeter, jig)}",
+            "--max-budget-usd", f"{cap:g}", "--output-format", "json",
+            "--setting-sources", "project", "--strict-mcp-config", *grant]
 
 
 def load_ceiling(target: Path) -> dict:
@@ -803,6 +1021,11 @@ def cmd_launch(args) -> int:
     repeat = repeat_failure_check(target, args.goal, objective, data.get("pins") or {})
     if repeat:
         raise Refusal("repeat_failure", repeat)
+    try:
+        perimeter = load_perimeter(target / data["perimeter"])
+    except (OSError, ValueError) as exc:
+        raise Refusal("mutation_perimeter_invalid", str(exc)) from exc
+    jig = load_jig(target, args.jig)
     verify_oracle_now(target, args)  # last of the checks, before any budget is read
     verify_pins(target, args, data)  # the oracle ran the project's tests: they can write files
     book = ledger.ledger_path(target)
@@ -811,14 +1034,15 @@ def cmd_launch(args) -> int:
     env = ["env", f"{ledger.UNATTENDED_ENV}=1", f"{ledger.RUN_ID_ENV}={run_id}"]
     usage_file = None
     if args.host == "claude":
-        command = claude_command(target, objective, cap)
+        command = claude_command(target, objective, cap, perimeter, data["perimeter"], jig)
     elif args.host == "copilot":
         usage_file = str(book.parent / "usage" / f"{run_id}.json")
         # A -p run in an untrusted folder skips the repository's hooks, so the gate
         # would never run; --trust-folder trusts it for this run only (W18).
         command = ["copilot", "-p", objective, "--trust-folder", "--autopilot",
                    "--max-autopilot-continues", str(args.max_continues),
-                   "--max-ai-credits", f"{cap:g}", "--usage-output-file", usage_file]
+                   "--max-ai-credits", f"{cap:g}", "--usage-output-file", usage_file,
+                   *copilot_grant(perimeter, jig)]
     else:
         command = ["codex", "exec", objective]
     ledger.append(book, {"kind": "launch", "run_id": run_id, "goal": args.goal,
@@ -835,7 +1059,8 @@ def cmd_override(args) -> int:
     if not args.reason.strip():
         raise Refusal("no_reason", "an override needs a --reason")
     fp = fingerprint(data["objective"],
-                     pin_hashes(target, (data.get("slice") or {}).get("path")))
+                     pin_hashes(target, (data.get("slice") or {}).get("path"),
+                                data.get("perimeter")))
     ledger.append(ledger.ledger_path(target), {"kind": "override", "goal": args.goal,
                                                "fingerprint": fp, "reason": args.reason})
     print(f"ready: override recorded for {args.goal}; re-run check and approve")
@@ -905,6 +1130,8 @@ def parser() -> argparse.ArgumentParser:
                            "(default: the limit the Stop hook gives the gate)")
             p.add_argument("--bg", action="store_true")
             p.add_argument("--allow-codex", action="store_true")
+            p.add_argument("--jig", help="jig's checker (.../bin/jig, absolute): grants the "
+                           "commands its unattended Stop hook asks for")
     spend = sub.add_parser("spend").add_subparsers(dest="spend", required=True)
     status = spend.add_parser("status")
     status.add_argument("--target", type=Path, required=True)

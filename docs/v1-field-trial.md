@@ -78,10 +78,13 @@ over the copies in `.servo/`, and set the hook's timeout from 30 to 600 in
 both. `launch` refuses a target without these changes. If your oracle can take more than 25
 seconds, also raise the limit: see "Gate time limit" in the `ready` skill.
 
-Launching Claude now needs `.servo/launch.json`, which says what the worker may run and for how
-long. Copy the one under "What a Claude worker may do" in the `ready` skill, edit it, commit it,
-then run `check` and `approve` again. If a dispatcher of yours adds flags to the printed
-command, drop them: the command is complete.
+Launching Claude now needs `.servo/launch.json`, which says only how long the worker may run
+(`{"timeout_minutes": 40}`; see "What a Claude worker may do" in the `ready` skill). What the
+worker may edit and run comes from the mutation perimeter (bug 008): list its commands in the
+perimeter's `commands`, not in `launch.json`, which refuses `allowed_commands`. The perimeter
+must be valid (`allow` is required), and an approval from before bug 008 names none, so
+`launch` refuses it (`no_perimeter`). Commit both files, then run `check` and `approve` again.
+If a dispatcher of yours adds flags to the printed command, drop them: the command is complete.
 
 `init` now writes `.servo/.gitignore`. To get the same in an existing target, put `/ready/`,
 `/runs/`, `/gate-runs/`, `/judge/ledger.jsonl`, `/judge/shots/` and `__pycache__/` in that
@@ -141,9 +144,13 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    scaffold. Earlier versions of this step did not register the hook, so a run
    that followed them had no Stop-hook continuation unless you registered it by hand.
    Claude needs no trusted folder for this: the Stop hook runs in one it has never trusted
-   too, and `ready launch` prints the permissions as flags. Claude ignores the project's own
-   `permissions.allow` there, and the plugin marketplaces it declares. So install the plugins
+   too. Claude ignores the project's own `permissions` there, and the plugin marketplaces it
+   declares, so `ready launch` puts the worker's grant on the command line (`--settings`,
+   built from the approved perimeter; bug 008). A probe (2026-12-19) confirmed that the grant
+   applies, and servo's Stop hook fires, in a folder Claude never trusted. Install the plugins
    that the worker needs beforehand, and enable them in the project's `.claude/settings.json`.
+   A jig plugin loaded with `--plugin-dir` worked in an untrusted folder; a project-enabled
+   one was not probed.
    Copilot skips a repository's hooks in a folder it does not trust, so `ready
    launch` prints `copilot -p` with `--trust-folder`, which trusts the folder for
    that run only.
@@ -158,10 +165,17 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    or add a failing check. Raise it before installing required checks: they pin that line
    of `oracle.sh`.
 3. **ready check**:
-   Write a perimeter file first (any valid JSON; `check` only parses it, so keep
-   it as a note of what the run may touch), e.g. `T/.servo/perimeter.json`:
+   Write a perimeter file first, e.g. `T/.servo/perimeter.json`. It is what the
+   launched worker is granted: it may edit only the `allow` globs, never the `deny`
+   ones, and may run only the `commands`, exactly as written (plus `./oracle.sh` and git
+   add/commit/status/rev-parse/ls-files and `git branch --show-current`, plus `git diff`
+   and `git log` exactly on Claude only; never `git push`). `check` pins it. For a jig slice, pass
+   `ready launch --jig <plugin>/bin/jig` (the enabled plugin's, outside the target) so the worker
+   may run `jig check --turn`, `jig status`, `jig tag` and `jig teeth -- <command>`;
+   without it the worker hands off under jig's unattended hook.
    ```json
-   {"allow": ["src/**", "tests/**"], "deny": [".servo/**", "oracle.sh"]}
+   {"allow": ["src/**", "tests/**"], "deny": ["tests/fixtures/**"],
+    "commands": ["python3 -m pytest"]}
    ```
    ```bash
    python3 <plugin>/skills/ready/ready.py check --target T --goal G \

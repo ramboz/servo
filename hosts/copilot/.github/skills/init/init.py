@@ -728,10 +728,10 @@ def _ignore_run_files(servo: Path) -> None:
               f"yourself: {' '.join(RUN_PATHS)}", file=sys.stderr)
 
 
-# What a Claude worker may run unattended, and for how long (`ready launch` reads it). The
-# owner edits it; ready.py shows the same text when it is missing.
-LAUNCH_POLICY = {"allowed_commands": ["python3", "git add", "git commit", "git status",
-                                      "git diff", "git log"], "timeout_minutes": 40}
+# How long a Claude worker may run unattended (`ready launch` reads it). What it may edit and
+# run is the approved mutation perimeter (bug 008). The owner edits it; ready.py shows the
+# same text when it is missing.
+LAUNCH_POLICY = {"timeout_minutes": 40}
 
 
 def _install_runtime_files(target: Path) -> None:

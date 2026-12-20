@@ -310,3 +310,19 @@ def test_an_ended_stop_never_replays(env):
     answers = [stop(env, {"sessionId": "c1"}, **home) for _ in range(2)]
     assert [r["turn"] for r in log_of(env, "c1")] == [1, 2, 3]
     assert answers[-1] == ""  # plateau
+
+
+def untracked(root, *paths):
+    """What jig's turn check sees as uncommitted: untracked, not ignored."""
+    out = subprocess.run(["git", "-C", str(root), "ls-files", "-o", "--exclude-standard",
+                          "--", *paths], capture_output=True, text=True, check=True)
+    return out.stdout.split()
+
+
+def test_the_run_log_is_not_left_untracked(env):
+    """Bug 010 (probe 6 of bug 008): jig's unattended Stop hook blocks UNCOMMITTED on
+    `.servo/runs/<session>.jsonl`, which the worker did not write and will not commit."""
+    subprocess.run(["git", "init", "-q", str(env["tmp"])], check=True)
+    fire(env, 1, 0.4)
+    assert (env["tmp"] / ".servo/runs/s1.jsonl").exists()
+    assert untracked(env["tmp"], ".servo") == []
