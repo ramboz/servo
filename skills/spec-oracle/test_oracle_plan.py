@@ -826,6 +826,146 @@ class DogfoodBehavioralPatternTests(unittest.TestCase):
         self.assertEqual(len(plan["residual_judgment"]), 0)
 
 
+class ExistingTestsTests(unittest.TestCase):
+    """GH-98: a criterion that already has `test_acN_*` tests gets the command that runs them."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.tmp = Path(self.dir.name)
+        self.slice = self.tmp / "docs/specs/007-limit/slice-02-limit-flag.md"
+        self.slice.parent.mkdir(parents=True)
+        self.slice.write_text(JIG_V3_SLICE)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def write(self, rel, text):
+        path = self.tmp / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def plan(self):
+        """({criterion number: node ids of its planned command}, what was said on stderr)."""
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            plan = op.plan_target(self.tmp, self.slice, None)
+        runs = {}
+        for check in plan["checks"]:
+            if "command" in check:
+                self.assertEqual(check["family"], "command")
+                self.assertEqual(check["command"][:4], ["python3", "-m", "pytest", "-q"])
+                runs[int(check["id"].rpartition("-")[2])] = check["command"][4:]
+        left = {int(r["id"].rpartition("-")[2]) for r in plan["residual_judgment"]}
+        self.assertFalse(left & set(runs))
+        self.assertEqual(len(plan["checks"]) + len(left), 3)
+        return runs, said.getvalue()
+
+    def test_every_criterion_with_its_own_tests_gets_their_command(self):
+        self.write("tests/test_limit.py", '''"""Acceptance tests for slice 007-02."""
+import unittest
+
+def test_ac1_zero(): pass
+def test_ac2_bad_input(): assert False
+async def test_ac2_message(): pass
+def test_ac12_is_not_criterion_1(): pass
+def helper_test_ac3(): pass
+
+class TestKeeps:
+    def test_ac3_unchanged(self): pass
+
+class Keeps(unittest.TestCase):
+    def test_ac_03(self): pass
+
+class Helper:
+    def test_ac3_not_collected(self): pass
+''')
+        runs, said = self.plan()
+        f = "tests/test_limit.py::"
+        self.assertEqual(runs, {
+            1: [f + "test_ac1_zero"],
+            2: [f + "test_ac2_bad_input", f + "test_ac2_message"],
+            3: [f + "TestKeeps::test_ac3_unchanged", f + "Keeps::test_ac_03"]})
+        self.assertEqual(said, "")
+        plan_md = (self.slice.parent / "oracle/007-02/plan.md").read_text()
+        self.assertIn(f"`python3 -m pytest -q {f}test_ac1_zero`", plan_md)
+        self.assertNotIn("_to fill in_", plan_md)
+
+    def test_the_planned_command_runs_those_tests(self):
+        self.write("tests/test_007_02.py",
+                   "def test_ac1_a(): pass\ndef test_ac2_b(): assert False\n")
+        runs, _ = self.plan()
+        for n, code in ((1, 0), (2, 1)):
+            done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                                   *runs[n]], cwd=self.tmp, capture_output=True, text=True)
+            self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+
+    def test_a_file_counts_only_for_the_one_slice_it_names(self):
+        body = "def test_ac1_x(): pass\n"
+        for name, text, used in (
+                ("test_slice_007_02.py", "# see 007-01\n", True),
+                ("limit_007_02_test.py", "", True),
+                ("test_limit.py", "# docs/specs/007-limit/slice-02-limit-flag.md\n", True),
+                ("test_limit.py", "", False),
+                ("test_limit.py", "# 007-01\n", False),
+                ("test_limit.py", "# 007-02, after 007-01\n", False),
+                ("test_007_01.py", "# 007-02\n", False),
+                ("test_007_021.py", "", False)):
+            with self.subTest(name=name, text=text):
+                self.write(f"tests/{name}", text + body)
+                runs, said = self.plan()
+                self.assertEqual(runs, {1: [f"tests/{name}::test_ac1_x"]} if used else {})
+                (self.tmp / "tests" / name).unlink()
+
+    def test_other_numbers_never_pair_a_criterion_with_the_wrong_test(self):
+        self.write("tests/test_007_02.py",
+                   "".join(f"def test_ac{n}_x(): pass\n" for n in range(1, 6)))
+        for name, items in (
+                ("nested", "1. One.\n2. Two:\n   1. part\n3. Three.\n"),
+                ("wrapped", "1. One, as in step\n   2) of the plan.\n2. Two.\n3. Three.\n"),
+                ("gap", "1. One.\n2. Two.\n4. Four.\n"),
+                ("all ones", "1. One.\n1. Two.\n1. Three.\n")):
+            with self.subTest(name):
+                self.slice.write_text("## Acceptance criteria\n\n" + items)
+                said = io.StringIO()
+                with contextlib.redirect_stderr(said):
+                    plan = op.plan_target(self.tmp, self.slice, None)
+                self.assertFalse([c for c in plan["checks"] if "command" in c])
+                self.assertIn("numbered 1, ", said.getvalue())
+
+    def test_a_file_that_names_no_slice_is_mentioned(self):
+        self.write("tests/test_limit.py", "def test_ac1_x(): pass\n")
+        self.assertIn("tests/test_limit.py", self.plan()[1])
+        self.write("tests/test_limit.py", "# 007-02, 007-01\ndef test_ac1_x(): pass\n")
+        self.assertIn("tests/test_limit.py", self.plan()[1])
+        for others in ("007-01", "007-01, 006-01"):  # another slice's file is no news
+            self.write("tests/test_limit.py", f"# {others}\ndef test_ac1_x(): pass\n")
+            self.assertEqual(self.plan()[1], "")
+
+    def test_unreadable_and_installed_files_are_skipped(self):
+        text = "# 007-02\ndef test_ac1_x(): pass\n"
+        self.write("node_modules/p/test_a.py", text)
+        self.write(".venv/lib/test_a.py", text)
+        self.write("py/pyvenv.cfg", "")
+        self.write("py/lib/test_a.py", text)
+        self.write("tests/test_broken.py", text + "def (\n")
+        self.write("tests/test_other.py", 'X = "\\d"\n')  # a SyntaxWarning of the target's own
+        (self.tmp / "tests/test_latin.py").write_bytes(b"# 007-02 \xe9\n" + text.encode())
+        self.assertEqual(self.plan(), ({}, ""))
+
+    def test_a_spec_with_slice_headings_uses_each_slices_own_tests(self):
+        self.slice = self.slice.parent / "spec.md"
+        self.slice.write_text("## Slice 007-01\n\n### Acceptance criteria\n\n1. One.\n2. Two.\n\n"
+                              "## Slice 007-02\n\n### Acceptance criteria\n\n1. Three.\n")
+        self.write("test_007_01.py", "def test_ac1_x(): pass\n")
+        self.write("test_007_02.py", "def test_ac1_x(): pass\n")
+        with contextlib.redirect_stderr(io.StringIO()):
+            plan = op.plan_target(self.tmp, self.slice, None)
+        self.assertEqual({c["id"]: c["command"][4:] for c in plan["checks"]}, {
+            "AC-007-01-1": ["test_007_01.py::test_ac1_x"],
+            "AC-007-02-1": ["test_007_02.py::test_ac1_x"]})
+        self.assertEqual([r["id"] for r in plan["residual_judgment"]], ["AC-007-01-2"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

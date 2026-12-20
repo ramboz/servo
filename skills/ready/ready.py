@@ -33,6 +33,7 @@ import math
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -50,10 +51,11 @@ _RANK = {READY: 0, TIGHTEN: 1, UNSAFE: 2}
 DIMENSIONS = ("precision", "scope", "stop_conditions", "safety_surface", "contradiction")
 JUDGE_BIN_ENV = "SERVO_READY_CLAUDE_BIN"
 JUDGE_TIMEOUT = 300
+JUDGE_CAP_USD = 1  # passed to the host; a call whose cost is unknown counts as this much
 # No tools, no hooks or settings from the caller, nothing to ask: the judge only reads text.
 JUDGE_ISOLATION = ("--tools", "", "--permission-mode", "plan", "--setting-sources", "")
 ORACLE_TIMEOUT = 120
-HOOK_TIMEOUT_DEFAULT = 30
+HOOK_MARGIN = 10  # gate.py waits 5s before it kills a timed-out oracle; the rest is startup
 COPILOT_MIN_CREDITS = 30
 COPILOT_OVERRUN = 1.005  # measured soft-cap overshoot, spec 041-01
 
@@ -161,7 +163,8 @@ def measure_oracle(target: Path):
     start = time.monotonic()
     try:
         done = subprocess.run([str(oracle_script(target))], cwd=str(target),
-                              capture_output=True, timeout=ORACLE_TIMEOUT)
+                              capture_output=True,
+                              timeout=max(ORACLE_TIMEOUT, ledger.gate_timeout(target)))
     except (OSError, subprocess.TimeoutExpired):
         return None, None, False
     return (round(time.monotonic() - start, 3), done.returncode,
@@ -191,14 +194,19 @@ def oracle_concern(code, scored: bool):
 
 
 CEILING = ".servo/spend.json"
+POLICY = ".servo/launch.json"
+# Owner settings that need a fresh approval when they change, but are no new evidence.
+OWNER_FILES = {CEILING: ("spend_ceiling_changed", "ceiling"),
+               POLICY: ("launch_policy_changed", "launch policy")}
 
 
 def pin_hashes(target: Path, slice_rel=None, perimeter_rel=None) -> dict:
     pins = {"oracle.sh": sha256_file(oracle_script(target))}
     if perimeter_rel:  # it decides what the run may edit and run (bug 008)
         pins[perimeter_rel] = sha256_file(target / perimeter_rel)
-    if (target / CEILING).is_file():  # a changed spend ceiling needs fresh approval
-        pins[CEILING] = sha256_file(target / CEILING)
+    for rel in OWNER_FILES:
+        if (target / rel).is_file():
+            pins[rel] = sha256_file(target / rel)
     if slice_rel:
         pins[slice_rel] = sha256_file(target / slice_rel)
     for rel in approved_components(target):
@@ -210,8 +218,8 @@ def pin_hashes(target: Path, slice_rel=None, perimeter_rel=None) -> dict:
 
 def fingerprint(objective: str, pins: dict) -> str:
     """The goal's evidence: its text, the approved criteria and the oracle (the pins).
-    The spend ceiling is pinned too, but a new budget is not new evidence."""
-    pins = {k: v for k, v in pins.items() if k != CEILING}
+    The owner's budget and launch policy are pinned too, but are no new evidence."""
+    pins = {k: v for k, v in pins.items() if k not in OWNER_FILES}
     blob = json.dumps({"objective": objective, "pins": pins}, sort_keys=True)
     return "sha256:" + hashlib.sha256(blob.encode()).hexdigest()
 
@@ -381,8 +389,7 @@ def claude_grant(target: Path, perimeter: dict, perimeter_rel=None, jig=None) ->
     deny += ["Bash(git push)", "Bash(git push *)"]
     settings = {"permissions": {"allow": allow, "deny": deny}}
     return ["--permission-mode", "dontAsk",
-            "--settings", json.dumps(settings, separators=(",", ":")),
-            "--append-system-prompt", grant_note(perimeter, jig)]
+            "--settings", json.dumps(settings, separators=(",", ":"))]
 
 
 def grant_note(perimeter: dict, jig=None) -> str:
@@ -391,15 +398,17 @@ def grant_note(perimeter: dict, jig=None) -> str:
     exact = [*perimeter["commands"], "./oracle.sh", *(f"git {s}" for s in GIT_BARE),
              *jig_commands(perimeter, jig)]
     with_args = [*(f"git {s}" for s in GIT_WITH_ARGS), *jig_tag(jig)]
+    quoted = lambda words: ", ".join(f"`{w}`" for w in words)  # noqa: E731
     return (
         "This run is unattended: nobody can answer a question or approve a tool. "
-        f"You may edit only files matching {', '.join(perimeter['allow'])}. "
+        f"You may edit only files matching {quoted(perimeter['allow'])}. "
         f"You may run only these commands, exactly as written, with no extra arguments: "
-        f"{', '.join(exact)}; and {', '.join(with_args)} with arguments; and "
+        f"{quoted(exact)}; and {quoted(with_args)} with arguments; and "
         "ls and mkdir with arguments, and pwd exactly. rm, mv and cp are not granted: "
         "write a file's new content with the edit tools instead. "
-        "Run each command on its own: a line that chains, pipes or redirects to any other "
-        "program (`;`, `&&`, `|`, `echo`, `>`) is denied whole. Never `git push`. "
+        "Other commands are refused. Run each command plainly and on its own, without "
+        "shell variables or heredocs: a line that chains, pipes or redirects to any other "
+        "program (`;`, `&&`, `|`, `echo`, `>`) is denied whole. `git push` is not allowed. "
         "When a step is denied, do the rest, commit what you have and stop."
         + (" For jig's trailers, read the tree with `git rev-parse HEAD^{tree}` and amend "
            "with `git commit --amend --no-edit --trailer 'Key: value'`; `git -c` is not "
@@ -532,14 +541,16 @@ def judge_context(target: Path, *, budget_usd, credits, perimeter, host) -> str:
     return "\n".join(lines)
 
 
-def run_judge(objective: str, context: str = "") -> list:
-    """One fresh claude call with no tools, run outside the target. Any failure or
-    malformed reply is a concern, never `ready`."""
+def run_judge(objective: str, context: str = "") -> tuple:
+    """One fresh claude call with no tools, run outside the target: (checks, USD spent or
+    None if unknown). Any failure or malformed reply is a concern, never `ready`."""
     binary = os.environ.get(JUDGE_BIN_ENV) or "claude"
+    spent = None
     try:
         with tempfile.TemporaryDirectory(prefix="servo-judge-") as scratch:
             proc = subprocess.run(
-                [binary, "-p", "--output-format", "json", *JUDGE_ISOLATION,
+                [binary, "-p", "--output-format", "json", "--max-budget-usd",
+                 str(JUDGE_CAP_USD), *JUDGE_ISOLATION,
                  _JUDGE_PROMPT.format(objective=objective, context=context)],
                 capture_output=True, text=True, timeout=JUDGE_TIMEOUT, cwd=scratch)
         try:
@@ -547,8 +558,12 @@ def run_judge(objective: str, context: str = "") -> list:
         except ValueError:
             raise ValueError(f"exit {proc.returncode}: "
                              + (proc.stderr or proc.stdout).strip()) from None
+        cost = envelope.get("total_cost_usd")
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool) and 0 <= cost < math.inf:
+            spent = float(cost)
         if proc.returncode or envelope.get("is_error"):
-            raise ValueError(f"exit {proc.returncode}: {envelope.get('result', '')}")
+            said = envelope.get("result") or envelope.get("subtype") or ""
+            raise ValueError(f"exit {proc.returncode}: {said}")
         text = str(envelope.get("result", ""))
         verdict = json.loads(text[text.index("{"):text.rindex("}") + 1])
         rows = verdict["dimensions"]
@@ -556,11 +571,13 @@ def run_judge(objective: str, context: str = "") -> list:
             raise ValueError("incomplete judge reply")
     except (OSError, ValueError, KeyError, TypeError, AttributeError,
             subprocess.TimeoutExpired) as exc:
+        if isinstance(exc, (FileNotFoundError, PermissionError)):
+            spent = 0.0  # the host never started
         detail = (f"no reply in {JUDGE_TIMEOUT}s" if isinstance(exc, subprocess.TimeoutExpired)
                   else " ".join(str(exc).split())[:240])  # the host's own words, one line
         return [_check("judge_unavailable", "concern",
                        f"could not obtain the one-shot readiness verdict ({type(exc).__name__}"
-                       + (f": {detail}" if detail else "") + "); fail closed")]
+                       + (f": {detail}" if detail else "") + "); fail closed")], spent
     checks = [_check(f"judge_{r['dimension']}", "concern", str(r.get("note") or "deficient"))
               for r in rows if r.get("status") == "concern"]
     if verdict["verdict"] == UNSAFE:
@@ -569,7 +586,28 @@ def run_judge(objective: str, context: str = "") -> list:
         )
     elif verdict["verdict"] == TIGHTEN and not checks:
         checks.append(_check("judge_needs_tightening", "concern", "the judge asked for tightening"))
-    return checks or [_check("judge_clear", "pass", "the judge scored every dimension ok")]
+    return checks or [_check("judge_clear", "pass", "the judge scored every dimension ok")], spent
+
+
+def metered_judge(target: Path, goal: str, objective: str, context: str) -> list:
+    """The judge is paid too: its call goes into the run ledger, so it counts towards the
+    ceiling. Reserved before the call and settled after it, like a run."""
+    book, run_id = ledger.ledger_path(target), "judge-" + uuid.uuid4().hex[:12]
+    try:
+        ledger.append(book, {"kind": "judge", "run_id": run_id, "goal": goal, "host": "claude",
+                             "unit": "usd", "reserved": JUDGE_CAP_USD})
+    except OSError as exc:  # before the call: nothing is paid that cannot be counted
+        raise Refusal("ledger_unwritable", f"cannot record the judge's cost: {exc}") from exc
+    checks, spent = run_judge(objective, context)
+    if spent is None:
+        print(f"ready: the judge's cost is unknown; it counts as ${JUDGE_CAP_USD} until "
+              f"`ready.py spend record --target {shlex.quote(str(target))} --run {run_id} "
+              "--usd X`", file=sys.stderr)
+    else:
+        ledger.append(book, {"kind": "settle", "run_id": run_id, "spent": spent,
+                             "source": "judge_reply"})
+        print(f"ready: the judge cost ${spent:.4f}")
+    return checks
 
 
 def compose(checks: list):
@@ -649,8 +687,10 @@ def read_slice(target: Path, path: Path):
         raise Refusal("slice_not_ready", f"{rel} has status {meta.get('status')!r}; "
                                          "only a `ready` slice may run unattended")
     sid = f"{match.group(1)}-{match.group(2)}"
-    objective = (f"Build jig slice {sid} ({rel}). Its acceptance criteria are the contract; "
-                 f"commit with the trailer `Jig-Spec: {sid}`.\n\n{body}")
+    # Text only: the worker's own jig plugin has the skill; servo imports and checks nothing.
+    objective = (f"Build jig slice {sid} ({rel}). Follow jig's `build` skill, from its first step "
+                 "to its last. The slice's acceptance criteria are the contract; commit with the "
+                 f"trailer `Jig-Spec: {sid}`.\n\n{body}")
     return objective, {"id": sid, "path": rel}
 
 
@@ -684,6 +724,12 @@ def cmd_check(args) -> int:
     perimeter = (perimeter_rel(target, args.mutation_perimeter)
                  if args.mutation_perimeter and Path(args.mutation_perimeter).is_file() else None)
     pins = pin_hashes(target, slice_info and slice_info["path"], perimeter)
+    if args.host == "claude" or POLICY in pins:
+        try:  # launch refuses; fixing the file then needs this check, and its judge, again
+            launch_policy(target)
+        except Refusal as refusal:
+            print(f"ready: note: `launch` for Claude will refuse ({refusal.code}): {refusal}",
+                  file=sys.stderr)
     repeat = repeat_failure_check(target, args.goal, objective, pins)
     if repeat:
         checks.append(_check("repeat_failure", "concern", repeat))
@@ -693,7 +739,7 @@ def cmd_check(args) -> int:
         checks += [broken, _check("judge_skipped", "skipped",
                                   "not judged: fix oracle.sh and check again")]
     else:
-        checks += run_judge(objective, judge_context(
+        checks += metered_judge(target, args.goal, objective, judge_context(
             target, budget_usd=args.budget_usd, credits=args.credits,
             perimeter=args.mutation_perimeter, host=args.host))
     verdict, reasons = compose(checks)
@@ -724,22 +770,90 @@ def cmd_approve(args) -> int:
     return 0
 
 
-def verify_oracle_time(seconds, hook_timeout) -> None:
+def verify_oracle_time(seconds, limit) -> None:
     if not isinstance(seconds, (int, float)):
         raise Refusal("oracle_runtime_unmeasured", "the oracle runtime was not measured")
-    if seconds > hook_timeout:
+    if limit and seconds > limit:
         raise Refusal("oracle_exceeds_hook_timeout",
-                      f"oracle took {seconds}s, above the {hook_timeout}s hook timeout")
+                      f"oracle took {seconds}s, above the {limit:g}s the Stop hook gives it; "
+                      "make it faster, or raise `gate_timeout_seconds` in .servo/install.json")
+
+
+# Per host: the files whose Stop hooks it runs, the event, the timeout key, and the host's own
+# timeout for a hook that names none. Copilot runs the Claude registration too (W18).
+_CLAUDE_HOOKS = (".claude/settings.json", "Stop", "timeout")
+HOOK_FILES = {"claude": (600, (_CLAUDE_HOOKS,)),
+              "copilot": (30, ((".github/hooks/servo-stop.json", "agentStop", "timeoutSec"),
+                               _CLAUDE_HOOKS))}
+
+
+def registered_timeouts(target: Path, host: str):
+    """(file, key, seconds) of each registration of servo's Stop hook that `host` runs."""
+    default, files = HOOK_FILES.get(host, (0, ()))
+    for rel, event, key in files:
+        try:
+            groups = json.loads((target / rel).read_text())["hooks"][event]
+            hooks = [h for g in groups for h in g.get("hooks", [g])]
+            found = [h.get(key, default) for h in hooks
+                     if ".servo/stop-hook.sh" in str(h.get("command") or h.get("bash"))]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue  # not registered here (--no-register-hooks): nothing to compare
+        yield from ((rel, key, s) for s in found if isinstance(s, (int, float)))
+
+
+def verify_stop_hook(target: Path, host: str, limit: float) -> None:
+    """The run is gated by the target's own copies of the hook and ledger, under the host's
+    timeout. Copies that lack the gate's time limit, and a host that cuts the hook off first,
+    both let a slow oracle's run stop unchecked (GH-90)."""
+    plugin = Path(__file__).resolve().parents[2]
+    for name, source in (("stop-hook.sh", plugin / "templates/stop-hook.sh"),
+                         ("ledger.py", plugin / "skills/ready/ledger.py")):
+        copy = target / ".servo" / name
+        if host in HOOK_FILES and copy.is_file() and "gate_timeout" not in copy.read_text():
+            raise Refusal("stale_stop_hook",
+                          f".servo/{name} is from an older servo: a slow oracle would let the run "
+                          f"stop unchecked. Copy {source} over it and commit")
+    for rel, key, seconds in registered_timeouts(target, host):
+        if not limit or seconds < limit + HOOK_MARGIN:
+            raise Refusal("hook_timeout_too_short",
+                          f"{rel} cuts the Stop hook off after {seconds:g}s, before the gate's "
+                          f"own limit ({f'{limit:g}s' if limit else 'none'}) plus {HOOK_MARGIN}s; "
+                          f"set its `{key}` to 600, or the run could stop unchecked")
+
+
+def oracle_limit(target: Path, args) -> float:
+    return ledger.gate_timeout(target) if args.hook_timeout is None else args.hook_timeout
 
 
 def verify_oracle_now(target: Path, args) -> None:
     """The approval pins files in the target, not what oracle.sh calls outside it (the
     plugin's checks.py): run the oracle again, or a broken one lets the run stop unchecked."""
     seconds, code, scored = measure_oracle(target)
-    verify_oracle_time(seconds, args.hook_timeout)
+    verify_oracle_time(seconds, oracle_limit(target, args))
     broken = oracle_concern(code, scored)
     if broken:
         raise Refusal(broken["code"], broken["message"])
+
+
+def verify_pins(target: Path, args, data: dict) -> None:
+    pins = data.get("pins") or {}
+    if args.host == "claude" and POLICY not in pins:
+        launch_policy(target)  # none, or a bad one: say that before "added since approval"
+    for rel, (code, what) in OWNER_FILES.items():
+        now = sha256_file(target / rel) if (target / rel).is_file() else None
+        if now != pins.get(rel):
+            raise Refusal(code, f"{rel} was added, changed or removed since approval; "
+                                f"re-run check and approve to accept the new {what}")
+    try:
+        for rel, want in pins.items():
+            if sha256_file(target / rel) != want:
+                raise Refusal("frozen_hash_mismatch", f"{rel} changed since ready check; "
+                                                      "re-run check and approve again")
+        current = pin_hashes(target, (data.get("slice") or {}).get("path"), data.get("perimeter"))
+    except OSError as exc:
+        raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}") from exc
+    if set(current) != set(pins):
+        raise Refusal("frozen_hash_mismatch", "the set of judged components changed since check")
 
 
 def verify_launch(target: Path, args, data: dict) -> None:
@@ -760,24 +874,9 @@ def verify_launch(target: Path, args, data: dict) -> None:
                       "nothing to grant the run; re-run check with --mutation-perimeter")
     if tree_state(target) != "clean":
         raise Refusal("dirty_tree", "the work tree must be clean (tracked files) and in git")
-    pins = data.get("pins") or {}
-    ceiling = target / CEILING
-    now = sha256_file(ceiling) if ceiling.is_file() else None
-    if now != pins.get(CEILING):
-        raise Refusal("spend_ceiling_changed", f"{CEILING} was added, changed or removed since "
-                      "approval; re-run check and approve to accept the new ceiling")
-    try:
-        for rel, want in pins.items():
-            if sha256_file(target / rel) != want:
-                raise Refusal("frozen_hash_mismatch", f"{rel} changed since ready check; "
-                                                      "re-run check and approve again")
-        current = pin_hashes(target, (data.get("slice") or {}).get("path"),
-                             data.get("perimeter"))
-    except OSError as exc:
-        raise Refusal("frozen_hash_mismatch", f"pinned file unreadable: {exc}") from exc
-    if set(current) != set(pins):
-        raise Refusal("frozen_hash_mismatch", "the set of judged components changed since check")
-    verify_oracle_time(data.get("oracle_seconds"), args.hook_timeout)
+    verify_pins(target, args, data)
+    verify_stop_hook(target, args.host, ledger.gate_timeout(target))
+    verify_oracle_time(data.get("oracle_seconds"), oracle_limit(target, args))
     if args.host == "copilot":
         floor = COPILOT_MIN_CREDITS + COPILOT_OVERRUN
         if args.credits is None or args.credits < floor:
@@ -786,8 +885,94 @@ def verify_launch(target: Path, args, data: dict) -> None:
                 f"Copilot needs --credits >= {floor} "
                 f"({COPILOT_MIN_CREDITS} minimum + {COPILOT_OVERRUN} soft-cap overrun)",
             )
-    elif args.host == "claude" and (args.budget_usd is None or args.budget_usd <= 0):
-        raise Refusal("no_cap", "Claude needs a positive --budget-usd")
+    elif args.host == "claude":
+        if args.budget_usd is None or args.budget_usd <= 0:
+            raise Refusal("no_cap", "Claude needs a positive --budget-usd")
+        launch_policy(target)
+        timeout_command()
+
+
+# ---------------------------------------------------------------- the Claude command
+
+# `init` writes this same file (init.py LAUNCH_POLICY; a test compares the two).
+POLICY_EXAMPLE = '{"timeout_minutes": 40}'
+MAX_MINUTES = 7 * 24 * 60
+INTERRUPT_GRACE = 60  # seconds Claude gets to end after the interrupt
+
+
+def launch_policy(target: Path) -> dict:
+    """How long a Claude worker may run, from the file the owner commits. What it may edit
+    and run comes from the approved mutation perimeter (bug 008), not from here."""
+    path = target / POLICY
+    if not path.exists():
+        raise Refusal("no_launch_policy", f"{POLICY} is missing: it says how long a Claude "
+                      f"worker may run. Commit one like this: {POLICY_EXAMPLE}")
+    try:
+        policy = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        raise Refusal("bad_launch_policy", f"{POLICY} is unreadable: {exc}") from exc
+
+    def bad(why):
+        return Refusal("bad_launch_policy", f"{POLICY}: {why}. One that works: {POLICY_EXAMPLE}")
+    if not isinstance(policy, dict):
+        raise bad("not a JSON object")
+    if "allowed_commands" in policy:
+        raise bad("allowed_commands is no longer read here: list the run's commands in the "
+                  "mutation perimeter's `commands`, approved with `ready check`, and remove "
+                  "the key")
+    unknown = sorted(set(policy) - {"timeout_minutes"})
+    if unknown:
+        raise bad(f"unknown key {unknown[0]!r}")
+    minutes = policy.get("timeout_minutes")
+    if (isinstance(minutes, bool) or not isinstance(minutes, (int, float))
+            or not 0 < minutes <= MAX_MINUTES):
+        raise bad(f"timeout_minutes must be a number above 0, {MAX_MINUTES} (a week) at most")
+    return policy
+
+
+def timeout_command() -> str:
+    for name in ("timeout", "gtimeout"):
+        if shutil.which(name):
+            return name
+    raise Refusal("no_timeout_command", "neither `timeout` nor `gtimeout` is installed, so nothing "
+                  "would end a Claude run that hangs (GNU coreutils has it)")
+
+
+def personal_instructions(target: Path) -> list:
+    """Globs for the user's own CLAUDE.md and rules. Claude looks in every parent folder, so
+    it finds them in `~/.claude` although the user's settings are off. None may match a file
+    of the target: a glob that could is left out."""
+    target, folders = target.resolve(), [Path.home() / ".claude"]
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        folders.append(Path(os.environ["CLAUDE_CONFIG_DIR"]))
+    globs = []
+    for folder in folders:
+        for base in (Path(os.path.abspath(folder)), folder.resolve()):
+            for path, suffix in ((base / "CLAUDE.md", ""), (base / "rules", "/**")):
+                real = (path.parent.resolve() / path.name, path.resolve())
+                if not any(r.is_relative_to(target) or target.is_relative_to(r) for r in real):
+                    globs.append(f"{path}{suffix}")
+    return list(dict.fromkeys(globs))
+
+
+def claude_command(target: Path, objective: str, cap: float, perimeter: dict,
+                   perimeter_rel=None, jig=None) -> list:
+    """Complete on its own: a dispatcher runs it as printed (spec 052). Claude has no time
+    limit of its own, and without the rest it would start with the user's setup. What it may
+    edit and run is the approved perimeter's grant (bug 008), and the note that says so
+    follows the objective."""
+    policy = launch_policy(target)
+    grant = claude_grant(target, perimeter, perimeter_rel, jig)
+    at = grant.index("--settings") + 1
+    grant[at] = json.dumps({**json.loads(grant[at]), "autoMemoryEnabled": False,
+                            "disableClaudeAiConnectors": True,
+                            "claudeMdExcludes": personal_instructions(target)},
+                           separators=(",", ":"))
+    return [timeout_command(), "-s", "INT", "-k", str(INTERRUPT_GRACE),
+            str(math.ceil(policy["timeout_minutes"] * 60)),
+            "claude", "-p", f"{objective}\n\n{grant_note(perimeter, jig)}",
+            "--max-budget-usd", f"{cap:g}", "--output-format", "json",
+            "--setting-sources", "project", "--strict-mcp-config", *grant]
 
 
 def load_ceiling(target: Path) -> dict:
@@ -819,8 +1004,8 @@ def budget_within_ceiling(target: Path, args, book: Path) -> tuple:
                      if r.get("unit") == unit and r["settled"] is None]
         raise Refusal("spend_ceiling_exhausted",
                       f"{max(left, 0):g} {unit} left under the ceiling in .servo/spend.json "
-                      f"(needs at least {max(floor, 0.01):g}); {len(unsettled)} run(s) with "
-                      "unknown spend count at their full cap until settled "
+                      f"(needs at least {max(floor, 0.01):g}); {len(unsettled)} run(s) or judge "
+                      "call(s) with unknown spend count at their full cap until settled "
                       "(`ready.py spend status`)")
     if cap < asked:
         print(f"ready: per-run cap lowered from {asked:g} to {cap:g} {unit} "
@@ -842,14 +1027,14 @@ def cmd_launch(args) -> int:
         raise Refusal("mutation_perimeter_invalid", str(exc)) from exc
     jig = load_jig(target, args.jig)
     verify_oracle_now(target, args)  # last of the checks, before any budget is read
+    verify_pins(target, args, data)  # the oracle ran the project's tests: they can write files
     book = ledger.ledger_path(target)
     unit, cap, reserved = budget_within_ceiling(target, args, book)
     run_id = uuid.uuid4().hex[:12]
     env = ["env", f"{ledger.UNATTENDED_ENV}=1", f"{ledger.RUN_ID_ENV}={run_id}"]
     usage_file = None
     if args.host == "claude":
-        command = ["claude", "-p", objective, "--max-budget-usd", f"{cap:g}",
-                   *claude_grant(target, perimeter, data["perimeter"], jig)]
+        command = claude_command(target, objective, cap, perimeter, data["perimeter"], jig)
     elif args.host == "copilot":
         usage_file = str(book.parent / "usage" / f"{run_id}.json")
         # A -p run in an untrusted folder skips the repository's hooks, so the gate
@@ -890,7 +1075,7 @@ def cmd_spend(args) -> int:
             raise Refusal("bad_record", "pass exactly one of --usd or --credits")
         known = ledger.runs(ledger.read(book)).get(args.run)
         if known is None:
-            raise Refusal("unknown_run", f"no launched run {args.run!r} in {book}")
+            raise Refusal("unknown_run", f"no run or judge call {args.run!r} in {book}")
         ledger.append(book, {"kind": "settle", "run_id": args.run, "source": args.source,
                              "spent": args.usd if args.usd is not None else args.credits})
         print(f"ready: recorded spend for run {args.run}")
@@ -899,6 +1084,8 @@ def cmd_spend(args) -> int:
     ceiling = load_ceiling(target)
     all_runs = [r for r in ledger.runs(entries).values()
                 if args.goal is None or r.get("goal") == args.goal]
+    launched = [r for r in all_runs if r["kind"] == "launch"]
+    judged = [r for r in all_runs if r["kind"] == "judge"]
     keys = ("run_id", "goal", "host", "unit", "reserved", "observed", "settled", "end", "at")
     report = {
         "ledger": str(book), "ceiling": ceiling,
@@ -906,8 +1093,11 @@ def cmd_spend(args) -> int:
                   for u in ("usd", "credits")},
         "remaining": {u: ledger.remaining(entries, ceiling, u, args.goal or "")
                       for u in ("usd", "credits")},
-        "unknown_runs": sum(1 for r in all_runs if r.get("unit") and r["settled"] is None),
-        "runs": [{k: r.get(k) for k in keys} for r in all_runs],
+        "unknown_runs": sum(1 for r in launched if r.get("unit") and r["settled"] is None),
+        "unknown_judge_calls": sum(1 for r in judged if r["settled"] is None),
+        "runs": [{k: r.get(k) for k in keys} for r in launched],
+        "judge_calls": [{k: r.get(k) for k in ("run_id", "goal", "reserved", "settled", "at")}
+                        for r in judged],
     }
     print(json.dumps(report, indent=2))
     return 0
@@ -936,7 +1126,8 @@ def parser() -> argparse.ArgumentParser:
         if name == "launch":
             p.add_argument("--host", required=True, choices=("claude", "copilot", "codex"))
             p.add_argument("--max-continues", type=int, default=20)
-            p.add_argument("--hook-timeout", type=float, default=HOOK_TIMEOUT_DEFAULT)
+            p.add_argument("--hook-timeout", type=float, help="seconds the oracle may take "
+                           "(default: the limit the Stop hook gives the gate)")
             p.add_argument("--bg", action="store_true")
             p.add_argument("--allow-codex", action="store_true")
             p.add_argument("--jig", help="jig's checker (.../bin/jig, absolute): grants the "

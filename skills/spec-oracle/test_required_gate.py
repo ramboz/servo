@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -135,7 +136,7 @@ weighted_sum="0" """.rstrip())
         committed .gitignore, so the gate keeps `runs/` out of git itself."""
         self.assertEqual(self.overlay("generate").returncode, 0)
         self.install_required()
-        self.assertIn("runs/", (self.out / ".gitignore").read_text().splitlines())
+        self.assertIn("/runs/", (self.out / ".gitignore").read_text().splitlines())
         ignore = self.out / ".gitignore"
         ignore.write_text("ledger.jsonl\n")  # as generated before bug 011
         (self.target / "subject").touch()
@@ -143,6 +144,20 @@ weighted_sum="0" """.rstrip())
         self.assertEqual(result.returncode, 0, payload)
         self.assertEqual((self.out / "runs" / ".gitignore").read_text(), "*\n")
         self.assertEqual(ignore.read_text(), "ledger.jsonl\n")  # the tracked file is left alone
+
+    def test_a_gate_run_leaves_the_committed_spec_folder_clean(self):
+        """GH-99: a dispatcher publishes a run only from a clean worktree."""
+        def git(*args):
+            return subprocess.run(["git", "-C", str(self.target), "-c", "user.name=t", "-c",
+                                   "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null",
+                                   *args], capture_output=True, text=True, check=True).stdout
+        self.install_required()
+        git("init", "-q")
+        git("add", "-A")
+        git("commit", "-q", "-m", "install")
+        _, payload = self.gate()
+        self.assertTrue((self.out / "runs" / payload["run_id"] / "result.json").is_file())
+        self.assertEqual(git("status", "--porcelain", "-uall", "--", "spec"), "")
 
     def test_ac3_fail_plus_unknown_retains_failure_and_observed_absence(self):
         self.plan["checks"].append({
@@ -156,6 +171,23 @@ weighted_sum="0" """.rstrip())
         self.assertEqual(payload["required"]["failed"], ["assertion"])
         self.assertEqual(payload["required"]["unknown"], ["capture"])
         self.assertIn("timeout", str(payload["required"]["items"]))
+
+    def test_a_required_gate_timeout_blocks_the_stop(self):
+        """GH-90: the v2 payload does not name a timeout; the hook must still see one."""
+        self.plan["checks"][0]["command"] = [sys.executable, "-c", "import time; time.sleep(30)"]
+        self.write_plan()
+        self.install_required()
+        hook = self.target / ".servo/stop-hook.sh"
+        root = Path(__file__).resolve().parents[2]
+        hook.write_text((root / "templates/stop-hook.sh").read_text())
+        (hook.parent / "ledger.py").write_text((root / "skills/ready/ledger.py").read_text())
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(self.target),
+               re.search(r'^UNATTENDED_ENV = "(\w+)"', (hook.parent / "ledger.py").read_text(),
+                         re.M)[1]: "1", "SERVO_GATE_TIMEOUT": "1"}
+        result = subprocess.run(["sh", str(hook)], input='{"session_id": "s1"}', text=True,
+                                capture_output=True, env=env, timeout=30)
+        self.assertIn('"decision": "block"', result.stdout, result.stderr)
+        self.assertIn("did not finish in 1s", result.stdout)
 
     def test_ac3_required_residual_and_unknown_family_are_unknown(self):
         for family in ("residual_judgment", "not-a-family", "file_presence"):

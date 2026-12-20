@@ -574,7 +574,10 @@ def v0_scaffold_markers(target: Path) -> list[str]:
     return found
 
 
-HOOK_TIMEOUT = 30  # seconds; the hook's gate run is capped at 25 (stop-hook.sh)
+# Seconds. Only a backstop: the gate stops a slow oracle first, at ledger.gate_timeout()
+# (25, or the repo's own gate_timeout_seconds), and the hook then blocks the stop. A hook
+# the host itself cuts off blocks nothing.
+HOOK_TIMEOUT = 600
 CLAUDE_HOOK_COMMAND = 'sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh"'
 CLAUDE_HOOK = {"hooks": [{"type": "command", "command": CLAUDE_HOOK_COMMAND,
                           "timeout": HOOK_TIMEOUT}]}
@@ -658,6 +661,11 @@ def install(target: Path, *, force: bool, register: bool = True) -> list:
 
     audit = detect_signals(target)
     oracle_text = _render_oracle(audit["components"])
+    try:  # the repo's own setting outlives a --force re-scaffold
+        kept = {"gate_timeout_seconds":
+                json.loads(manifest_dst.read_text())["gate_timeout_seconds"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        kept = {}
 
     oracle_dst.write_text(oracle_text)
     mode = oracle_dst.stat().st_mode
@@ -670,6 +678,7 @@ def install(target: Path, *, force: bool, register: bool = True) -> list:
         "installed_tier": "tier-0",
         "signals": audit["signals"],
         "components": audit["components"],
+        **kept,
     }
     manifest_dst.parent.mkdir(parents=True, exist_ok=True)
     manifest_dst.write_text(json.dumps(manifest, indent=2) + "\n")
@@ -699,9 +708,39 @@ def _gate_source() -> Path:
     return _sibling_source("quality-gate", "gate.py")
 
 
+# What servo writes under `.servo/` while it runs: records of one machine, not setup. A
+# tracked one changes with every run, and `ready launch` then refuses `dirty_tree`.
+RUN_PATHS = ("/ready/", "/runs/", "/gate-runs/", "/judge/ledger.jsonl", "/judge/shots/",
+             "__pycache__/")
+
+
+def _ignore_run_files(servo: Path) -> None:
+    """Keep run records out of git (GH-99). Adds to the file; never drops a line of it."""
+    ignore = servo / ".gitignore"
+    try:
+        if ignore.is_symlink():  # git does not read one
+            raise OSError("it is a symbolic link")
+        lines = ignore.read_text().splitlines() if ignore.exists() else []
+        ignore.write_text("".join(
+            f"{line}\n" for line in lines + [p for p in RUN_PATHS if p not in lines]))
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"servo: could not add to {ignore} ({exc}). Ignore these paths under .servo/ "
+              f"yourself: {' '.join(RUN_PATHS)}", file=sys.stderr)
+
+
+# How long a Claude worker may run unattended (`ready launch` reads it). What it may edit and
+# run is the approved mutation perimeter (bug 008). The owner edits it; ready.py shows the
+# same text when it is missing.
+LAUNCH_POLICY = {"timeout_minutes": 40}
+
+
 def _install_runtime_files(target: Path) -> None:
     """Vendor the gate, the Stop hook and the CI required check (ADR-0044/0045)."""
     servo = target / ".servo"
+    _ignore_run_files(servo)
+    policy = servo / "launch.json"
+    if not policy.exists() and not policy.is_symlink():
+        policy.write_text(json.dumps(LAUNCH_POLICY, indent=2) + "\n")
     gate = servo / "gate.py"
     shutil.copyfile(_gate_source(), gate)
     # The Stop hook imports the run ledger from beside the gate (spend and repeat-failure).

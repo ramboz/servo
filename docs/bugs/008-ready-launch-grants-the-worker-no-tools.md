@@ -210,10 +210,11 @@ In `skills/ready/ready.py`:
     reopen the flag risk above. For a bug slice that needs teeth, approve a command that
     names the test (`python3 -m pytest tests/test_x.py`).
 - **More read-only git:** `git rev-parse` and `git ls-files` with arguments (jig's review
-  needs `git rev-parse HEAD^{tree}`), and `git branch --show-current` exactly. The system
-  prompt says to amend with `git commit --amend --no-edit --trailer`, as `git -c` is not
+  needs `git rev-parse HEAD^{tree}`), and `git branch --show-current` exactly. The note
+  (first a system prompt; the note in `-p` since the merge with spec 052, below) says to amend with `git commit --amend --no-edit --trailer`, as `git -c` is not
   granted.
-- **A Claude `--append-system-prompt`** tells the worker its limits: run each command on its
+- **A note to the Claude worker** (first `--append-system-prompt`; the note in `-p` since the
+  merge with spec 052, below) tells the worker its limits: run each command on its
   own, and nobody can approve a tool.
 
 The benches' `{}` perimeters became valid ones. `bench/live_check.sh` no longer writes an
@@ -353,6 +354,27 @@ beyond its folder-wide `write`.
 
 **Still not verified live:**
 - Copilot's `--allow-tool` / `--deny-tool` form (the owner's Mac).
+
+### Merged with spec 052 (2026-12-20)
+
+While this fix was open, spec 052 (PR #107, done) gave the Claude worker its permissions from
+`.servo/launch.json`: `acceptEdits`, and `--allowedTools` with `Bash(<command> *)` per
+`allowed_commands` entry (052-01 AC1). It also added a time limit, JSON output, isolation from
+the user's own setup (052-02) and a note to the worker (052-03). The owner chose to merge the two
+("Merge that way"): keep 052's frame, and take the permissions from the approved perimeter.
+
+- **Supersedes 052-01 AC1:** the permission mode is `dontAsk`, and the grant is the perimeter's
+  `--settings` permissions, merged into the same `--settings` object as 052-02's isolation keys.
+  `--allowedTools` and `--disallowedTools` are not printed.
+- **`launch.json`** keeps only `timeout_minutes`. A policy that still has `allowed_commands` is
+  refused as `bad_launch_policy`, with a message that says to list them in the perimeter's
+  `commands`, so an older grant is never silently dropped or widened. `init` writes
+  `{"timeout_minutes": 40}`.
+- **Adapts 052-03's note:** it follows the objective in `-p` as 052-03 says, and names each
+  granted command (the perimeter's `commands`, `./oracle.sh`, the git and jig commands) instead
+  of the `allowed_commands` entries. The separate `--append-system-prompt` is gone.
+- The spec 052 files are closed and are not edited; this record and the ready skill's
+  `SKILL.md` say what changed.
 
 ## What the owner decided on
 

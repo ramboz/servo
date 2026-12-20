@@ -1,7 +1,7 @@
 # servo v1 field trial: run it next to main
 
 v1 is in **beta**. It installs as **`servo-v1`** (version `1.0.0-beta.3`, tag
-`v1.0.0-beta.3`), pinned to the `v1-poc`
+`v1.0.0-beta.3`), from the `v1-poc`
 branch. The main plugin stays `servo`. Different plugin, marketplace, skill and
 state-directory names mean neither shadows the other: skills are `/servo-v1:init`
 vs `/servo:init`, and the availability marker lives in `~/.local/state/servo-v1/`.
@@ -20,7 +20,8 @@ mean to take it over.
 /plugin install servo-v1@servo-v1
 ```
 
-The marketplace source is pinned to `ref: v1-poc`, so this never pulls `main`.
+The marketplace list is read from the `v1-poc` branch, and it installs the plugin from the
+latest release tag, so this never pulls `main` or unreleased work.
 Remove: `/plugin uninstall servo-v1@servo-v1` then
 `/plugin marketplace remove servo-v1`.
 
@@ -68,6 +69,34 @@ you update is not protected: the Stop hook lets it stop unchecked on exit 2.
 `ready check` is stricter in beta.3: it refuses an oracle that already passes, crashes,
 or fails without printing a score.
 
+### Moving a target from beta.3 to the next beta
+
+The Stop hook now blocks a stop when the gate runs out of time; beta.3's hook let the run
+stop unchecked. Copy `templates/stop-hook.sh` and `skills/ready/ledger.py` from the plugin
+over the copies in `.servo/`, and set the hook's timeout from 30 to 600 in
+`.claude/settings.json` (`timeout`) and `.github/hooks/servo-stop.json` (`timeoutSec`). Commit
+both. `launch` refuses a target without these changes. If your oracle can take more than 25
+seconds, also raise the limit: see "Gate time limit" in the `ready` skill.
+
+Launching Claude now needs `.servo/launch.json`, which says only how long the worker may run
+(`{"timeout_minutes": 40}`; see "What a Claude worker may do" in the `ready` skill). What the
+worker may edit and run comes from the mutation perimeter (bug 008): list its commands in the
+perimeter's `commands`, not in `launch.json`, which refuses `allowed_commands`. The perimeter
+must be valid (`allow` is required), and an approval from before bug 008 names none, so
+`launch` refuses it (`no_perimeter`). Commit both files, then run `check` and `approve` again.
+If a dispatcher of yours adds flags to the printed command, drop them: the command is complete.
+
+`init` now writes `.servo/.gitignore`. To get the same in an existing target, put `/ready/`,
+`/runs/`, `/gate-runs/`, `/judge/ledger.jsonl`, `/judge/shots/` and `__pycache__/` in that
+file, one per line. A file that git already tracks stays tracked until you run
+`git rm --cached` on it and commit.
+
+In a repo with the servo-gate workflow, a spec-oracle now keeps a copy of the check engine
+beside its checks. One made with beta.3 points at the plugin on your machine, so it can only
+fail in CI. For each spec-oracle, run `generate`, `approve` and `install` of the new plugin's
+`oracle_overlay.py` again, with the options you first used, and commit. Then `ready check` and
+`approve` every goal again.
+
 ### Moving a target from beta.1
 
 Updating the plugin does not update a target: its gate, run ledger and Stop hook are
@@ -78,7 +107,8 @@ if you did that by hand. To move it straight to the current beta:
    signals and rewrites `.github/workflows/servo-gate.yml`, so hand edits to either and
    installed spec-oracle and judge components are lost. It refuses on a target with a
    required policy installed; use a fresh target there.
-2. Run init with `--force`, then reinstall and re-approve the overlays and judges.
+2. Run init with `--force`. Then, for each overlay, run `generate`, `approve` and
+   `install` again, and reinstall and re-approve the judges.
 3. If an overlay's `ledger.jsonl` is tracked, run `git rm --cached` on it. beta.1 did
    not ignore it, every oracle run appends to it, and `launch` then refuses `dirty_tree`.
 4. Commit, then repeat `ready check` and `approve`. Commit again if
@@ -90,9 +120,9 @@ if you did that by hand. To move it straight to the current beta:
 |---|---|---|
 | Claude Code 2.1.339 | **probed** | `claude plugin validate hosts/claude` passes; `claude --plugin-dir hosts/claude plugin list` shows `servo-v1@inline` loaded beside the installed `servo@ai-pegboard`; `plugin details servo-v1` lists the 5 skills. |
 | Copilot CLI 1.0.125 | **probed** | `copilot --plugin-dir hosts/copilot plugin list` showed `servo-v1 (v1.0.0-poc.1)` under External Plugins beside installed `servo@ai-pegboard`. |
-| Marketplace install, Claude | **doc-only** | Not run. |
+| Marketplace install, Claude | **probed** | With the marketplace file that names the tag, Claude Code 2.1.339 installed `1.0.0-beta.3` at the tag's commit (GH-100). |
 | Marketplace install, Copilot | **probed** | 1.0.0-beta.1 installed from a local clone at the tag (owner-approved); `copilot plugin list` shows it beside `servo@ai-pegboard`. |
-| Copilot ref pinning | **doc-only** | Handled by cloning the branch. |
+| Copilot ref pinning | **doc-only** | Handled by cloning the tag. |
 | Codex | **not covered** | Manifests are renamed (`servo-v1`) but not probed. |
 
 Repeat the probes any time without touching settings:
@@ -113,19 +143,21 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    `agentStop`; opt out with `--no-register-hooks`). Commit them. Refuses on a v0.x
    scaffold. Earlier versions of this step did not register the hook, so a run
    that followed them had no Stop-hook continuation unless you registered it by hand.
-   Claude ignores the project's `permissions` in a folder it has never trusted
-   (`claude -p` warns), while the Stop hook still runs. `ready launch` therefore puts
-   the worker's grant on the command line (`--settings`, from the perimeter; bug 008)
-   instead of relying on the project's settings. A probe (2026-12-19) confirmed that the
-   grant applies, and servo's Stop hook fires, in a folder Claude never trusted. A
-   jig plugin loaded with `--plugin-dir` worked there too; a project-enabled one was not probed. If you need jig's hook, open Claude
-   interactively in the target once and accept the trust dialog first.
+   Claude needs no trusted folder for this: the Stop hook runs in one it has never trusted
+   too. Claude ignores the project's own `permissions` there, and the plugin marketplaces it
+   declares, so `ready launch` puts the worker's grant on the command line (`--settings`,
+   built from the approved perimeter; bug 008). A probe (2026-12-19) confirmed that the grant
+   applies, and servo's Stop hook fires, in a folder Claude never trusted. Install the plugins
+   that the worker needs beforehand, and enable them in the project's `.claude/settings.json`.
+   A jig plugin loaded with `--plugin-dir` worked in an untrusted folder; a project-enabled
+   one was not probed.
    Copilot skips a repository's hooks in a folder it does not trust, so `ready
    launch` prints `copilot -p` with `--trust-folder`, which trusts the folder for
    that run only.
 2. **spec-oracle**: `/servo-v1:spec-oracle` against a short spec. It plans the
-   evidence, then installs an overlay component. Review the checks and fill in each
-   one's `path` or `command` in `checks.json` (approve refuses one it can't run), then approve
+   evidence, then installs an overlay component. A criterion that already has
+   `test_acN_*` tests in a file that names the slice gets the command that runs them.
+   Review the checks and fill in each other one's `path` or `command` in `checks.json` (approve refuses one it can't run), then approve
    the overlay (`oracle_overlay.py approve <target> <spec-dir> <spec-id>`).
    Confirm with `/servo-v1:quality-gate`: it should fail, since the work is not done.
    If it passes, `ready check` refuses (`oracle_already_passes`): raise `THRESHOLD` in

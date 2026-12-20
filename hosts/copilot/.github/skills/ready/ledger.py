@@ -5,7 +5,8 @@ worktrees and sessions. It backs two rules no host enforces on its own:
 - the repeat-failure stop: a goal whose last run ended in plateau or cap is not
   relaunched until a pin changes or the owner overrides.
 
-Servo supervises nothing. Entries come from three moments it already owns:
+Servo supervises nothing. Entries come from four moments it already owns:
+`ready check` appends `judge` before its one paid call and `settle` after it,
 `ready launch` appends `launch` (the run id and the reservation, i.e. the printed
 cap), the Stop hook appends `observe` every turn of a launched run (its decision
 and the spend the host has logged so far), and `reconcile` appends `settle` once
@@ -33,12 +34,32 @@ LEDGER_ENV = "SERVO_LEDGER"
 # A Claude transcript is read as final only this long after the last allowed stop, so
 # the cost of the final turn, logged after the hook, is in it.
 SETTLE_QUIET_SECONDS = 60
+GATE_TIMEOUT_ENV = "SERVO_GATE_TIMEOUT"
+GATE_TIMEOUT_DEFAULT = 25  # fits the 30s hook timeout that older inits registered
 FAILED_ENDS = ("plateau", "cap")
 NANO = 1e9
 
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def gate_timeout(target: Path) -> float:
+    """Seconds the Stop hook gives one gate run: the environment, then the repo's own
+    `gate_timeout_seconds` in `.servo/install.json`, then 25. 0 means no limit."""
+    try:
+        repo = json.loads((Path(target) / ".servo/install.json").read_text())
+    except (OSError, ValueError):
+        repo = None
+    for value in (os.environ.get(GATE_TIMEOUT_ENV),
+                  repo.get("gate_timeout_seconds") if isinstance(repo, dict) else None):
+        try:
+            seconds = float(value)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= seconds < float("inf"):
+            return int(seconds) if seconds == int(seconds) else seconds
+    return GATE_TIMEOUT_DEFAULT
 
 
 def ledger_path(target: Path) -> Path:
@@ -89,11 +110,12 @@ def _num(value):
 
 
 def runs(entries: list) -> dict:
-    """run_id -> the launch fields plus what the hook and settlement added."""
+    """run_id -> the launch fields plus what the hook and settlement added. A `judge` entry
+    is the readiness judge's one paid call: it is charged like a run, but never launched."""
     out = {}
     for e in entries:
         rid, kind = e.get("run_id"), e.get("kind")
-        if kind == "launch" and rid:
+        if kind in ("launch", "judge") and rid:
             out[rid] = {**e, "observed": None, "settled": None, "end": None, "logs": [],
                         "last_stop": None}
             continue

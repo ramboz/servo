@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import unittest
 from pathlib import Path
 
@@ -22,6 +24,18 @@ class PublicInstallDocsTests(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 self.assertIn(command, self.readme)
+
+    def test_clone_commands_name_the_released_tag(self) -> None:
+        """GH-100: a clone of a moving branch reports a version it does not match."""
+        version = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())["version"]
+        for doc in (README, ROOT / "docs" / "v1-field-trial.md"):
+            with self.subTest(doc=doc.name):
+                refs = re.findall(r"git clone -b (\S+) https://github.com/ramboz/servo",
+                                  doc.read_text(encoding="utf-8"))
+                self.assertEqual(refs, [f"v{version}"])
+        trial = (ROOT / "docs" / "v1-field-trial.md").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"version `(\S+)`, tag\s+`(\S+)`", trial),
+                         [(version, f"v{version}")])
 
     def test_public_install_continues_with_project_setup(self) -> None:
         self.assertIn("Set up Servo for this project", self.readme)

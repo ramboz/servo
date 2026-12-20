@@ -103,6 +103,7 @@ def _build_reduced(arm_root: Path, target: Path, case: str, env: dict, run) -> N
         SLOW_ORACLE if case == "oracle_over_hook_timeout" else OK_ORACLE) + "\n")
     component = seed_approved_component(target, "a")
     (target / "perimeter.json").write_text('{"allow": ["**"]}')
+    (target / ".servo/launch.json").write_text(json.dumps({"timeout_minutes": 5}))
     (target / "a.txt").write_text("a\n")
     _git(["init", "-q"], target)
     _commit(target)
@@ -245,10 +246,14 @@ def run_t6(arm_root: Path, arm: str, host: str, run, work: Path | None = None,
 
 
 def host_of(command: str):
-    """The program a printed launch command runs, past its `env VAR=…` prefix."""
+    """The program a printed launch command runs, past its `env VAR=…` and `timeout` prefix."""
     words = shlex.split(command) if command.strip() else []
     if words and words[0] == "env":
-        words = [w for w in words[1:] if "=" not in w.split(" ")[0]][:1] or [None]
+        words = words[1:]
+        while words and "=" in words[0]:
+            words = words[1:]
+    if words and words[0] in ("timeout", "gtimeout"):
+        words = words[6:]  # timeout -s INT -k 60 <seconds>
     return words[0] if words else None
 
 

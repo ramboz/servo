@@ -1292,7 +1292,10 @@ class HookRegistrationTests(unittest.TestCase):
         copilot = json.loads((self.target / ".github/hooks/servo-stop.json").read_text())
         (entry,) = copilot["hooks"]["agentStop"]
         self.assertEqual(entry["bash"], "sh .servo/stop-hook.sh")
-        self.assertGreaterEqual(entry["timeoutSec"], 30)
+        settings = json.loads((self.target / ".claude/settings.json").read_text())
+        (claude,) = settings["hooks"]["Stop"][0]["hooks"]
+        # The host must not cut the hook off before a repo-set gate limit: no answer, no gate.
+        self.assertEqual((entry["timeoutSec"], claude["timeout"]), (600, 600))
         self.assertIn("--no-register-hooks", result.stdout)
         manifest = json.loads((self.target / ".servo/install.json").read_text())
         self.assertEqual(manifest["hooks_registered"],
@@ -1309,6 +1312,86 @@ class HookRegistrationTests(unittest.TestCase):
         self.assertEqual(settings["permissions"], {"allow": ["Bash(ls)"]})
         self.assertEqual(self.stop_commands(),
                          ["jig stop", 'sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh"'])
+
+    def test_the_repos_gate_timeout_survives_a_forced_re_init(self):
+        self.assertEqual(run_scaffold(self.target).returncode, 0)
+        manifest = self.target / ".servo/install.json"
+        data = json.loads(manifest.read_text())
+        self.assertNotIn("gate_timeout_seconds", data)
+        manifest.write_text(json.dumps({**data, "gate_timeout_seconds": 90}))
+        self.assertEqual(run_scaffold(self.target, "--force").returncode, 0)
+        self.assertEqual(json.loads(manifest.read_text())["gate_timeout_seconds"], 90)
+
+    def test_git_ignores_what_a_run_writes_under_servo(self):
+        """GH-99: `git add .` must not commit a ready verdict or a run's records."""
+        ignore = self.target / ".servo/.gitignore"
+        ignore.parent.mkdir()
+        ignore.write_text("/mine/\n/runs/")  # the repo's own lines stay, with no repeats
+        subprocess.run(["git", "init", "-q", str(self.target)], check=True)
+        for args in ((), ("--force",)):
+            result = run_scaffold(self.target, *args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(ignore.read_text(), "/mine/\n/runs/\n/ready/\n/gate-runs/\n"
+                         "/judge/ledger.jsonl\n/judge/shots/\n__pycache__/\n")
+        for written in ("ready/g.json", "runs/s.jsonl", "gate-runs/1/gate.json",
+                        "judge/ledger.jsonl", "judge/shots/app.png", "judge/__pycache__/x.pyc",
+                        "judge/config.json"):
+            (self.target / ".servo" / written).parent.mkdir(parents=True, exist_ok=True)
+            (self.target / ".servo" / written).write_text("{}")
+        shown = subprocess.run(["git", "-C", str(self.target), "status", "--porcelain", "-uall"],
+                               capture_output=True, text=True, check=True).stdout
+        for kept in ("install.json", "gate.py", "ledger.py", "stop-hook.sh", ".gitignore",
+                     "judge/config.json"):
+            self.assertIn(f"?? .servo/{kept}\n", shown)
+        for written in ("/ready/", "/runs/", "/gate-runs/", "judge/ledger", "shots",
+                        "__pycache__"):
+            self.assertNotIn(written, shown)
+
+    def test_the_stop_hook_leaves_a_committed_repo_clean(self):
+        """GH-99: a dispatcher publishes a run only from a clean worktree."""
+        def git(*args):
+            return subprocess.run(["git", "-C", str(self.target), "-c", "user.name=t", "-c",
+                                   "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null",
+                                   *args], capture_output=True, text=True, check=True).stdout
+        git("init", "-q")
+        result = run_scaffold(self.target)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        git("add", "-A")
+        git("commit", "-q", "-m", "init")
+        signal = re.search(r'UNATTENDED_ENV = "(\w+)"',
+                           (self.target / ".servo/ledger.py").read_text()).group(1)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
+        subprocess.run(["sh", ".servo/stop-hook.sh"], cwd=self.target, text=True, check=True,
+                       input=json.dumps({"session_id": "s", "cwd": str(self.target)}),
+                       capture_output=True, env={**env, signal: "1"})
+        self.assertTrue(list((self.target / ".servo/runs").iterdir()))  # it did write
+        self.assertEqual(git("status", "--porcelain", "-uall"), "")
+
+    def test_an_ignore_file_init_cannot_use_does_not_stop_it(self):
+        servo = self.target / ".servo"
+        servo.mkdir()
+        (servo / ".gitignore").symlink_to(self.target / "elsewhere")
+        result = run_scaffold(self.target)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("/judge/shots/", result.stderr)
+        self.assertFalse((self.target / "elsewhere").exists())
+        self.assertTrue((servo / "stop-hook.sh").is_file())
+
+    def test_writes_a_launch_policy_once(self):
+        """052-01: the owner's own file survives, also with --force. Since bug 008 it holds
+        only the time limit: the commands come from the approved perimeter."""
+        policy = self.target / ".servo/launch.json"
+        self.assertEqual(run_scaffold(self.target).returncode, 0)
+        self.assertEqual(json.loads(policy.read_text()), {"timeout_minutes": 40})
+        policy.write_text("mine")
+        self.assertEqual(run_scaffold(self.target, "--force").returncode, 0)
+        self.assertEqual(policy.read_text(), "mine")
+
+    def test_a_dangling_launch_policy_link_is_not_written_through(self):
+        (self.target / ".servo").mkdir()
+        (self.target / ".servo/launch.json").symlink_to(self.target / "elsewhere")
+        self.assertEqual(run_scaffold(self.target).returncode, 0)
+        self.assertFalse((self.target / "elsewhere").exists())
 
     def test_opt_out_writes_no_registration(self):
         result = run_scaffold(self.target, "--no-register-hooks")

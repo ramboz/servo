@@ -33,6 +33,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -168,7 +169,7 @@ class GenerateTests(unittest.TestCase):
         for _ in range(2):  # idempotent, and keeps what was there
             ov.generate(self.target, self.spec_dir, "099-demo")
         self.assertEqual((oracle_dir / ".gitignore").read_text(),
-                         "*.tmp\nledger.jsonl\nruns/\n")
+                         "*.tmp\nledger.jsonl\n/runs/\n__pycache__/\n")
 
     def test_generate_keeps_required_component_results_out_of_git(self):
         """Bug 011 (found by bug 010's review): a required component writes
@@ -329,8 +330,111 @@ class SpecIdNoLongerDuplicatesPathTests(unittest.TestCase):
 
 
 # ===========================================================================
-# AC3 — checks.py referenced, not copied, by default; vendor is opt-in
+# AC3 — checks.py referenced, not copied, where no servo-gate workflow needs it
 # ===========================================================================
+
+
+class CiEngineTests(unittest.TestCase):
+    """GH-93: the servo-gate check that `init` scaffolds runs where there is no plugin."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.target = Path(self.tmp.name) / "proj"
+        self.target.mkdir()
+        scaffold.install(self.target, force=False)
+        (self.target / "oracle.sh").write_text(scaffold._render_oracle([]))
+        self.spec_dir = self.target / "docs" / "specs" / "099-demo"
+        self.oracle_dir = self.spec_dir / "oracle" / "099-demo"
+        self.spec_dir.mkdir(parents=True)
+        _write_plan(self.spec_dir, "099-demo",
+                    [{"id": "AC-1", "family": "file_presence", "path": "x"}])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def plugin_copy(self):
+        plugin = Path(self.tmp.name) / "plugin"
+        for folder in ("skills", "templates"):
+            shutil.copytree(REPO_ROOT / folder, plugin / folder,
+                            ignore=shutil.ignore_patterns("test_*", "__pycache__"))
+        return plugin
+
+    def gate(self, target):
+        done = subprocess.run([sys.executable, ".servo/gate.py", ".", "--json"], cwd=target,
+                              capture_output=True, text=True)
+        return done.returncode, json.loads(done.stdout)["composite"]
+
+    def cli(self, command, *extra, plugin=REPO_ROOT):
+        result = subprocess.run(
+            [sys.executable, str(plugin / "skills/spec-oracle/oracle_overlay.py"), command,
+             str(self.target), str(self.spec_dir), "099-demo", *extra],
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result
+
+    def test_default_install_scores_on_a_machine_without_the_plugin(self):
+        plugin = self.plugin_copy()
+        result = self.cli("install", plugin=plugin)
+        self.cli("approve", plugin=plugin)
+        self.assertNotIn("warning", result.stderr)
+        plugin.rename(plugin.with_name("gone"))
+        clone = Path(self.tmp.name) / "ci"
+        shutil.copytree(self.target, clone)
+        self.assertEqual(self.gate(clone), (1, 0.0))
+        self.assertNotIn(str(plugin), (clone / "oracle.sh").read_text())
+
+    def test_install_keeps_the_approved_copy_of_the_engine(self):
+        """A newer plugin must not replace reviewed code: only `generate` takes its engine."""
+        self.cli("install")
+        self.cli("approve")
+        newer = self.plugin_copy()
+        for rel in ("skills/spec-oracle/checks.py", "skills/quality-gate/gate.py"):
+            with (newer / rel).open("a") as fh:
+                fh.write("\n# newer\n")
+        copies = [self.oracle_dir / "checks.py", self.oracle_dir / "gate.py"]
+        before = [c.read_bytes() for c in copies]
+        self.cli("install", plugin=newer)
+        self.assertEqual([c.read_bytes() for c in copies], before)
+        self.assertEqual(self.gate(self.target), (1, 0.0))
+        self.cli("generate", plugin=newer)
+        self.assertTrue(all(c.read_text().endswith("# newer\n") for c in copies))
+
+    def test_an_approved_copy_is_kept_without_the_workflow(self):
+        self.cli("install", "--vendor-engine")
+        self.cli("approve")
+        (self.target / ".github/workflows/servo-gate.yml").unlink()
+        self.cli("install")
+        self.assertNotIn(str(REPO_ROOT), (self.target / "oracle.sh").read_text())
+
+    def test_the_opt_out_leaves_no_copy_behind(self):
+        """`approve` reads the mode from the files: a leftover copy would be approved."""
+        self.cli("generate")
+        self.assertTrue((self.oracle_dir / "gate.py").is_file())
+        self.cli("generate", "--no-vendor-engine")
+        self.cli("approve")
+        self.assertFalse((self.oracle_dir / "checks.py").exists())
+        self.assertFalse((self.oracle_dir / "gate.py").exists())
+        self.assertIn("warning", self.cli("install").stderr)
+
+    def test_a_spec_named_like_the_plugins_folder_keeps_its_mode(self):
+        _write_plan(self.spec_dir, "spec-oracle",
+                    [{"id": "AC-1", "family": "file_presence", "path": "x"}])
+        ov.generate(self.target, self.spec_dir, "spec-oracle", vendor_engine=False)
+        ov.approve(self.target, self.spec_dir, "spec-oracle")
+        self.assertFalse(ov.install(self.target, self.spec_dir, "spec-oracle"))
+
+    def test_install_keeps_the_approved_mode_and_warns(self):
+        """An approval from before this change pinned the fragment that names the plugin:
+        installing again must not swap reviewed bytes, but must say CI cannot pass."""
+        self.cli("generate", "--no-vendor-engine")
+        self.cli("approve")
+        before = (self.oracle_dir / "oracle.sh.fragment").read_bytes()
+        self.assertIn("servo-gate check can only fail", self.cli("install").stderr)
+        self.assertEqual((self.oracle_dir / "oracle.sh.fragment").read_bytes(), before)
+        self.cli("generate")  # the way out the warning names
+        self.cli("approve")
+        self.assertNotIn("warning", self.cli("install").stderr)
+        self.assertNotIn(str(REPO_ROOT), (self.target / "oracle.sh").read_text())
 
 
 class NoPerOverlayEngineCopyTests(unittest.TestCase):
@@ -582,12 +686,46 @@ class ApproveTests(unittest.TestCase):
         plan = self._plan()
         self.assertEqual(plan["approval_status"], "approved")
         self.assertIn("oracle.sh.fragment", plan["approved_artifacts"])
-        # No local checks.py by default (AC3) — only the fragment is hashed.
-        self.assertNotIn("checks.py", plan["approved_artifacts"])
+        # `init` added the servo-gate workflow, so the engine is copied and pinned too.
+        self.assertEqual(plan["approved_artifacts"]["checks.py"],
+                         "sha256:" + hashlib.sha256(CHECKS_PY.read_bytes()).hexdigest())
         self.assertTrue(
             plan["approved_artifacts"]["oracle.sh.fragment"].startswith("sha256:"))
         # The approved checks are tripwire-pinned too (review hardening).
         self.assertIn("approved_content_hash", plan)
+
+    def test_approve_writes_plan_md_from_the_approved_checks(self):
+        """GH-98: checks filled in by hand, and the file made for review still said 1 of 2."""
+        plan_md = self.spec_dir / "oracle/099-demo/plan.md"
+        _write_plan(self.spec_dir, "099-demo", [  # written by hand: fields are missing
+            {"id": "AC-1", "family": "command", "command": ["sh", "-c", "exit 0 | cat"],
+             "statement": "a | b\nc"},
+            {"id": "AC-2", "family": "file_presence", "path": "present.txt"},
+        ], residual=[{"id": "AC-3"}])
+        plan_md.write_text("stale\n")
+        ov.approve(self.target, self.spec_dir, "099-demo")
+        text = plan_md.read_text()
+        self.assertNotIn("stale", text)
+        self.assertIn("**Status:** approved", text)
+        self.assertIn("| AC-1 | `command` | `sh -c 'exit 0 \\| cat'` |  | a \\| b c |", text)
+        self.assertIn("| AC-2 | `file_presence` | `present.txt` |", text)
+        self.assertIn("| AC-3 |", text.partition("## Residual judgment")[2])
+
+    def test_a_plan_md_that_cannot_be_written_stops_the_approval(self):
+        plan_md = self.spec_dir / "oracle/099-demo/plan.md"
+        plan_md.unlink(missing_ok=True)
+        plan_md.mkdir()
+        with self.assertRaises(OSError):
+            ov.approve(self.target, self.spec_dir, "099-demo")
+        self.assertNotIn("approval_status", self._plan())
+
+    def test_a_refused_approval_leaves_plan_md_alone(self):
+        plan_md = self.spec_dir / "oracle/099-demo/plan.md"
+        _write_plan(self.spec_dir, "099-demo", [{"id": "AC-1", "family": "command"}])
+        plan_md.write_text("as it was\n")
+        with self.assertRaises(ValueError):
+            ov.approve(self.target, self.spec_dir, "099-demo")
+        self.assertEqual(plan_md.read_text(), "as it was\n")
 
     def test_approve_refuses_non_falsifiable_negative_control(self):
         # Negative control that does NOT flip the check to failing → the check

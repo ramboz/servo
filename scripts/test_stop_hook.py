@@ -53,6 +53,98 @@ def test_env_error_fails_open(env):
     assert log(env)[0]["decision"] == "env_error"
 
 
+def slow_target(tmp_path, oracle, **manifest):
+    """A real gate and oracle beside the real hook, as `init` leaves them."""
+    servo = tmp_path / ".servo"
+    servo.mkdir()
+    for name, src in (("gate.py", HOOK.parents[1] / "skills/quality-gate/gate.py"),
+                      ("ledger.py", READY / "ledger.py"), ("stop-hook.sh", HOOK)):
+        shutil.copyfile(src, servo / name)
+    (servo / "install.json").write_text(json.dumps(
+        {"installed_tier": "tier-0", "components": [], **manifest}))
+    (tmp_path / "oracle.sh").write_text("#!/bin/sh\n" + oracle)
+    (tmp_path / "oracle.sh").chmod(0o755)
+
+
+def real_stop(tmp_path, **extra):
+    base = {k: v for k, v in os.environ.items() if not k.startswith("SERVO_")}
+    proc = subprocess.run(["sh", str(tmp_path / ".servo/stop-hook.sh")], text=True,
+                          input='{"session_id": "s1"}', capture_output=True, env={
+                              **base, "CLAUDE_PROJECT_DIR": str(tmp_path),
+                              ledger.UNATTENDED_ENV: "1", **extra})
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+def test_a_gate_timeout_blocks_until_the_plateau(tmp_path):
+    """GH-90: a slow oracle is not a broken one. Its timeout must not let the run stop
+    unchecked; the usual brakes still end a run that never gets an answer."""
+    slow_target(tmp_path, "exec sleep 30\n")
+    answers = [real_stop(tmp_path, SERVO_GATE_TIMEOUT="0.3") for _ in range(3)]
+    assert [bool(a) for a in answers] == [True, True, False]
+    first = json.loads(answers[0])
+    assert first["decision"] == "block" and "did not finish in 0.3s" in first["reason"]
+    rows = log({"tmp": tmp_path})
+    assert [r["decision"] for r in rows] == ["block", "block", "plateau"]
+    assert [r["exit"] for r in rows] == [2, 2, 2]  # the gate's own contract is unchanged
+
+
+def test_the_turn_cap_also_ends_timeouts(tmp_path):
+    slow_target(tmp_path, "exec sleep 30\n")
+    brakes = {"SERVO_GATE_TIMEOUT": "0.3", "SERVO_STOP_N": "2", "SERVO_STOP_K": "99"}
+    assert real_stop(tmp_path, **brakes) and not real_stop(tmp_path, **brakes)
+    assert log({"tmp": tmp_path})[-1]["decision"] == "cap"
+
+
+def test_a_second_copy_of_a_timed_out_stop_repeats_its_answer(tmp_path):
+    """Copilot runs both registrations for one stop (W18)."""
+    slow_target(tmp_path, "exec sleep 30\n")
+    home = copilot_stop({"tmp": tmp_path}, "s1", 1)
+    first, second = (real_stop(tmp_path, SERVO_GATE_TIMEOUT="0.3", **home) for _ in range(2))
+    assert "did not finish in 0.3s" in first and second == first
+    assert len(log({"tmp": tmp_path})) == 1
+
+
+def test_the_environment_limit_works_beside_an_older_ledger(tmp_path):
+    slow_target(tmp_path, "exec sleep 30\n")
+    old = tmp_path / ".servo/ledger.py"
+    old.write_text(old.read_text().replace("def gate_timeout(", "def _unused("))
+    assert "did not finish in 0.3s" in real_stop(tmp_path, SERVO_GATE_TIMEOUT="0.3")
+
+
+def test_a_broken_oracle_still_fails_open(tmp_path):
+    slow_target(tmp_path, "exit 2\n")
+    assert real_stop(tmp_path) == ""
+    assert log({"tmp": tmp_path}) == [
+        {"turn": 1, "exit": 2, "composite": None, "decision": "env_error"}]
+
+
+def test_the_repo_sets_the_gate_timeout(tmp_path):
+    slow_target(tmp_path, "exec sleep 30\n", gate_timeout_seconds=0.3)
+    assert "0.3s" in real_stop(tmp_path)
+
+
+def test_one_check_never_gives_up_before_the_gate(tmp_path):
+    """A single spec-oracle check has its own limit (120s by default) and reports an env
+    error, which fails open: the hook lifts it to the gate's limit."""
+    slow_target(tmp_path, 'echo "oracle: composite=$SERVO_CHECK_TIMEOUT threshold=999"; exit 1\n',
+                gate_timeout_seconds=300)
+    real_stop(tmp_path)
+    assert log({"tmp": tmp_path})[0]["composite"] == 300
+
+
+@pytest.mark.parametrize("value,env_value,want", [
+    (None, None, 25), (90, None, 90), (90, "7.5", 7.5), (90, "soon", 90), ("x", None, 25),
+    (-1, None, 25), (0, None, 0), (float("inf"), None, 25)])
+def test_gate_timeout_sources(tmp_path, monkeypatch, value, env_value, want):
+    (tmp_path / ".servo").mkdir()
+    (tmp_path / ".servo/install.json").write_text(json.dumps({"gate_timeout_seconds": value}))
+    monkeypatch.delenv(ledger.GATE_TIMEOUT_ENV, raising=False)
+    if env_value:
+        monkeypatch.setenv(ledger.GATE_TIMEOUT_ENV, env_value)
+    assert ledger.gate_timeout(tmp_path) == want
+
+
 def test_below_threshold_blocks_with_reason(env):
     out = json.loads(fire(env, 1, 0.4))
     assert out["decision"] == "block" and "0.4" in out["reason"]
