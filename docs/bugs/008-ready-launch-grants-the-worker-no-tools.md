@@ -22,7 +22,7 @@ so the gate stays at 0.0", and servo's Stop hook ended the run as `plateau` afte
 
 ## Root cause
 
-`cmd_launch` (`skills/ready/ready.py:621-629`) builds the worker's command with a cap and the
+`cmd_launch` (`skills/ready/ready.py:621-629` at 4568d82) builds the worker's command with a cap and the
 unattended signal, but grants no tools:
 
 - **Claude:** `claude -p <objective> --max-budget-usd <cap>`. There is no `--permission-mode`,
@@ -34,7 +34,7 @@ unattended signal, but grants no tools:
   `--allow-all-tools`. Spec 032-01 recorded that non-interactive tool use requires
   `--allow-all-tools`.
 
-servo's own live check hid this on both hosts (`bench/live_check.sh:44-49, 71-74`):
+servo's own live check hid this on both hosts (`bench/live_check.sh:44-49, 71-74` at 4568d82):
 
 - Its Claude fixture writes `permissions: {defaultMode: acceptEdits, allow: [...]}` into the
   target's `.claude/settings.json`.
@@ -135,8 +135,8 @@ The fix will add tests for what the chosen option grants and denies.
 
 ## Perimeter
 
-Today `--mutation-perimeter` accepts any JSON (`{}` passes, `ready.py:262-266`). It isn't
-pinned, the artifact doesn't record its path, and nothing reads it after `check`. The judge is
+Today `--mutation-perimeter` accepts any JSON (`{}` passes, `ready.py:262-266` at 4568d82).
+It isn't pinned, the artifact doesn't record its path, and nothing reads it after `check`. The judge is
 told only that a perimeter is "declared". So it bounds nothing.
 
 The shape ADR-0029 names, "allowlisted paths + protected denylist", is the one the live check
