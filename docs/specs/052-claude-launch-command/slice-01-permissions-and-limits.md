@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # 052-01: Permissions, output format and time limit, from a file the owner commits

@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # 052-02: Isolation from the user's personal setup

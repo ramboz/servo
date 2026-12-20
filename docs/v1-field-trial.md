@@ -91,7 +91,8 @@ file, one per line. A file that git already tracks stays tracked until you run
 In a repo with the servo-gate workflow, a spec-oracle now keeps a copy of the check engine
 beside its checks. One made with beta.3 points at the plugin on your machine, so it can only
 fail in CI. For each spec-oracle, run `generate`, `approve` and `install` of the new plugin's
-`oracle_overlay.py` again, with the options you first used, and commit.
+`oracle_overlay.py` again, with the options you first used, and commit. Then `ready check` and
+`approve` every goal again.
 
 ### Moving a target from beta.1
 

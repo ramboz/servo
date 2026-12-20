@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # Spec 052: the Claude command `ready launch` prints works on its own

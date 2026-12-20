@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # 052-03: The worker is told which commands it may run
