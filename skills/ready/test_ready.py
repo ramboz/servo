@@ -866,3 +866,14 @@ def test_claude_worker_is_told_its_limits(target, tmp_path):
     for part in ("src/**", "python3 -m pytest", "./oracle.sh", "git commit", "git push",
                  "on its own", "nobody"):
         assert part in note, part
+
+
+@pytest.mark.xfail(strict=True, reason="bug 010: the ready artifact is untracked, so jig blocks")
+def test_the_ready_artifact_is_not_left_untracked(target, tmp_path):
+    """Bug 010 (probe 6 of bug 008): jig's unattended Stop hook blocks UNCOMMITTED on
+    `.servo/ready/<goal>.json`, written at check and approve, after the tree was committed."""
+    approved(target, tmp_path)
+    assert (target / ".servo/ready/g.json").exists()
+    out = subprocess.run(["git", "-C", str(target), "ls-files", "-o", "--exclude-standard",
+                          "--", ".servo"], capture_output=True, text=True, check=True)
+    assert out.stdout.split() == []
