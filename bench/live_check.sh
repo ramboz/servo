@@ -69,7 +69,7 @@ echo "launch: $CMD"
 if [ "$HOST" = copilot ]; then
   EXTRA="-s"  # the printed command carries --trust-folder and the tool grant
 else
-  EXTRA="--model claude-sonnet-5-5 --output-format json"
+  EXTRA="--model claude-sonnet-5-5"  # the printed command already has --output-format json
 fi
 eval "$CMD $EXTRA" > ../agent.out 2> ../agent.err || echo "agent exit $?"
 echo "hook log:"; cat .servo/runs/*.jsonl 2>/dev/null || echo "(no hook log: hook did not fire)"
