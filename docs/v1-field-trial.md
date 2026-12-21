@@ -101,7 +101,11 @@ checks and on one without.
    may run" in the `ready` skill). Claude needs it and Copilot reads it too. Each command is
    granted as written (on Copilot its rule may match by prefix) and must start with a known
    test runner. servo grants git and `./oracle.sh` itself. If the file names no command, the
-   worker can run the tests only through `./oracle.sh`.
+   worker can run the tests only through `./oracle.sh`. If the target enables jig, add
+   `"jig": "<absolute path to jig's plugin>/bin/jig"` so the worker can run jig's turn check,
+   board, tags and teeth (bug 016); without it, a worker under jig's unattended Stop hook hands
+   off. Read the limits under "What a worker may run" first: jig runs a trailer's command
+   outside the grant, and on Claude teeth needs the exact test-file command listed.
 6. Make sure there is a perimeter file with only `allow` (required) and `deny`, both lists of
    path globs. What the worker may edit now comes from it (bug 008). Any other key is refused
    (`mutation_perimeter_invalid`), also a `note`, which beta.3 accepted.
@@ -126,8 +130,8 @@ complete: if a dispatcher of yours adds flags to it, drop them.
   it also takes a file hidden by its permissions for a missing one, so a worker could still pass.
   `launch` cannot tell the two copies apart;
 - remove `python3` and the `git` entries that `init` wrote to `.servo/launch.json`, and move
-  `commands` from the perimeter to `allowed_commands` there. `launch --jig` is gone: a worker
-  under jig's unattended Stop hook hands off.
+  `commands` from the perimeter to `allowed_commands` there. `launch --jig` is gone: name jig's
+  checker as `jig` in `.servo/launch.json` instead (bug 016).
 
 ### Moving a target from beta.1
 
@@ -201,7 +205,9 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    may edit only its `allow` globs, never the `deny` ones. It may run only the
    `allowed_commands` of `.servo/launch.json`, exactly as written, plus `./oracle.sh` and git
    add/commit/status/rev-parse/ls-files and `git branch --show-current`, plus `git diff`
-   and `git log` exactly on Claude only; never `git push`. `check` pins both files.
+   and `git log` exactly on Claude only; never `git push`. With a `jig` key there, also jig's
+   `check --turn`, `status`, `tag` and `teeth -- <command>` (see the `ready` skill's limits).
+   `check` pins both files.
    ```json
    {"allow": ["src/**", "tests/**"], "deny": ["tests/fixtures/**"]}
    ```

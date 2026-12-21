@@ -92,7 +92,8 @@ host does not trust it.
     adds to the printed rules. `launch` refuses one that allows edits or every command
     (`project_allows_edits`), as it would widen the perimeter. Rules for single commands stay
     in force.
-  - jig's checker is not granted: under jig's unattended Stop hook the worker hands off.
+  - jig's checker only when the launch policy names it (`jig`, below; bug 016), else under
+    jig's unattended Stop hook the worker hands off.
     If `core.hooksPath` points into an `allow` glob, `git commit` runs hooks the worker
     wrote.
   - A note after the approved objective in `-p` (spec 052-03) tells the worker these
@@ -159,6 +160,28 @@ is none) and adds the project's test commands:
   `python3`, as `init` wrote before 2026-12-20, is refused (`bad_launch_policy`). Claude
   needs the file; Copilot reads it when there is one and needs no `timeout_minutes`; Codex
   is granted no command. `check` pins it.
+- *jig:* optional, for a target that enables jig. `"jig": "/abs/path/to/jig/plugin/bin/jig"`
+  grants jig's checker (bug 016), as the path and as `python3 <path>`: `check --turn` and
+  `status` exactly, `tag` with arguments, and `teeth -- <command>` for each `allowed_commands`
+  entry, exactly. Never `base` or `adopt`, which move what jig compares against. On Copilot
+  these are `shell(...)` rules, which may match by prefix. The worker reads its tree with the
+  granted `git rev-parse` and amends trailers with `git commit --amend --no-edit --trailer`;
+  the note says so. The path must be absolute, plain characters (no spaces or shell syntax),
+  name `jig` in a `bin/` folder (after links are followed), exist, and lie outside the target,
+  where the worker could rewrite it; otherwise `bad_launch_policy`. Without it, nothing of
+  jig's is granted. Limits:
+  - The rules are exact, not what jig then runs: `check --turn` runs the command a commit's
+    `Jig-Teeth` trailer names, outside the host's permissions, as jig's Stop hook does on
+    every stop. Naming `jig` trusts jig's trailer-driven commands, like a granted test runner
+    trusts the tests the worker writes.
+  - `teeth` passes only when its command names the changed test file (else
+    `TEETH_VACUOUS`). On Claude the rule is exact, so a worker fixing a bug (jig's `fix`)
+    can prove teeth only if `allowed_commands` lists that exact variant; Copilot's prefix rule allows it. A
+    spec slice needs a review, not teeth.
+  - To let the worker mark its slice `done`, add the slice's file to the perimeter's `allow`.
+  - `check` pins the text of `launch.json`, not the file it names: retargeting a link, or
+    replacing jig, after approval is not caught. Name the plugin's own `bin/jig`, the one the
+    host loads: jig's session text names that path, and a different one is not granted.
 - *Permissions:* edits are the approved mutation perimeter's grant, above (bug 008). It
   supersedes spec 052-01's `acceptEdits`. A perimeter that names `commands` is refused.
 - *Time limit:* after `timeout_minutes` (a week at most) the run is interrupted, and killed 60 seconds later if
