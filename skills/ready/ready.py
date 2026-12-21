@@ -374,7 +374,27 @@ def verify_project_rules(target: Path) -> None:
                       "would let the worker edit outside its perimeter; remove that rule")
 
 
-def claude_grant(target: Path, perimeter: dict, commands: list, perimeter_rel=None) -> list:
+# What a jig slice's worker runs under jig's unattended Stop hook (bug 016): the turn check,
+# the board, its tags, and teeth for each test command. Never `base` or `adopt`, which move
+# what jig compares against. Both forms: jig's session text names `python3 <plugin>/bin/jig`.
+JIG_EXACT = ("check --turn", "status")
+
+
+def jig_commands(jig, commands: list) -> list:
+    """The jig commands granted exactly as written, or none without jig."""
+    if not jig:
+        return []
+    return [f"{form} {c}" for form in (jig, f"python3 {jig}")
+            for c in (*JIG_EXACT, *(f"teeth -- {command}" for command in commands))]
+
+
+def jig_tag(jig) -> list:
+    """`jig tag`, granted with arguments: it writes jig's own records, never a base."""
+    return [f"{jig} tag", f"python3 {jig} tag"] if jig else []
+
+
+def claude_grant(target: Path, perimeter: dict, commands: list, perimeter_rel=None,
+                 jig=None) -> list:
     """`dontAsk`: nothing prompts, and any tool call not allowed here is denied. Passed as
     `--settings`, which applies in a folder Claude does not trust, where the project's own
     `permissions` are ignored (probe, 2026-12-19); project settings, and so the Stop hooks,
@@ -385,8 +405,10 @@ def claude_grant(target: Path, perimeter: dict, commands: list, perimeter_rel=No
     for glob in perimeter["allow"]:
         allow += [f"Edit({glob})", f"Write({glob})"]
     # Exactly as written: extra arguments could add flags (`make test --eval=...`).
-    for command in [*commands, "./oracle.sh", *(f"git {s}" for s in GIT_BARE)]:
+    for command in [*commands, "./oracle.sh", *(f"git {s}" for s in GIT_BARE),
+                    *jig_commands(jig, commands)]:
         allow.append(f"Bash({command})")
+    allow += [f"Bash({tag} *)" for tag in jig_tag(jig)]
     for sub in GIT_WITH_ARGS:
         allow += [f"Bash(git {sub})", f"Bash(git {sub} *)"]
     allow += ["Bash(ls)", "Bash(ls *)", "Bash(pwd)", "Bash(mkdir *)"]
@@ -399,11 +421,12 @@ def claude_grant(target: Path, perimeter: dict, commands: list, perimeter_rel=No
             "--settings", json.dumps(settings, separators=(",", ":"))]
 
 
-def grant_note(perimeter: dict, commands: list) -> str:
+def grant_note(perimeter: dict, commands: list, jig=None) -> str:
     """What the worker may do, said once. In the probe the worker chained an allowed
     command with `echo`, so the whole line was denied, and then asked for approval."""
-    exact = [*commands, "./oracle.sh", *(f"git {s}" for s in GIT_BARE)]
-    with_args = [f"git {s}" for s in GIT_WITH_ARGS]
+    exact = [*commands, "./oracle.sh", *(f"git {s}" for s in GIT_BARE),
+             *jig_commands(jig, commands)]
+    with_args = [*(f"git {s}" for s in GIT_WITH_ARGS), *jig_tag(jig)]
     quoted = lambda words: ", ".join(f"`{w}`" for w in words)  # noqa: E731
     return (
         "This run is unattended: nobody can answer a question or approve a tool. "
@@ -415,17 +438,21 @@ def grant_note(perimeter: dict, commands: list) -> str:
         "Other commands are refused. Run each command plainly and on its own, without "
         "shell variables or heredocs: a line that chains, pipes or redirects to any other "
         "program (`;`, `&&`, `|`, `echo`, `>`) is denied whole. `git push` is not allowed. "
-        "When a step is denied, do the rest, commit what you have and stop.")
+        "When a step is denied, do the rest, commit what you have and stop."
+        + (" For jig's trailers, read the tree with `git rev-parse HEAD^{tree}` and amend with "
+           "`git commit --amend --no-edit --trailer 'Key: value'`; `git -c` is not granted."
+           if jig else ""))
 
 
-def copilot_grant(commands: list) -> list:
+def copilot_grant(commands: list, jig=None) -> list:
     """Copilot has no per-path write rule: `write` is folder-wide (the trusted folder), so
     nothing holds the edits to the perimeter there. The Stop hook compares the approved files
     that decide the score (bug 012). Its `shell(...)` rules may match by prefix: the coarser grant
     the owner chose."""
     tools = ["write", *(f"shell({c})" for c in [*commands, "./oracle.sh"]),
              *(f"shell(git {sub})" for sub in GIT_WITH_ARGS), "shell(git branch --show-current)",
-             *(f"shell({b})" for b in BUILTINS)]
+             *(f"shell({b})" for b in BUILTINS),
+             *(f"shell({c})" for c in [*jig_commands(jig, commands), *jig_tag(jig)])]
     out = []
     for tool in tools:
         out += ["--allow-tool", tool]
@@ -924,7 +951,7 @@ def verify_launch(target: Path, args, data: dict) -> None:
 
 # `init` writes this same file (init.py LAUNCH_POLICY; a test compares the two).
 POLICY_EXAMPLE = '{"timeout_minutes": 40}'
-POLICY_KEYS = {"allowed_commands", "timeout_minutes"}
+POLICY_KEYS = {"allowed_commands", "timeout_minutes", "jig"}
 MAX_MINUTES = 7 * 24 * 60
 INTERRUPT_GRACE = 60  # seconds Claude gets to end after the interrupt
 
@@ -958,6 +985,8 @@ def launch_policy(target: Path, host: str = "claude") -> dict:
         problem = command_problem(command)
         if problem:
             raise bad(f"allowed_commands: {problem}")
+    if "jig" in policy:
+        policy["jig"] = jig_checker(target, policy["jig"])
     minutes = policy.get("timeout_minutes")
     if host != "claude" and minutes is None:  # only a Claude run has servo's time limit
         return policy
@@ -965,6 +994,38 @@ def launch_policy(target: Path, host: str = "claude") -> dict:
             or not 0 < minutes <= MAX_MINUTES):
         raise bad(f"timeout_minutes must be a number above 0, {MAX_MINUTES} (a week) at most")
     return policy
+
+
+def jig_checker(target: Path, value) -> str:
+    """The `jig` of the launch policy: jig's checker, granted by its path (bug 016). The path
+    is the rule, so it must be one the worker cannot rewrite and one a permission rule reads
+    literally."""
+    def bad(why):
+        return Refusal("bad_launch_policy", f"{POLICY}: jig {value!r} {why}. Name jig's checker "
+                       'by its absolute path, like "/home/you/.claude/plugins/jig/bin/jig"')
+    if not isinstance(value, str) or not Path(value).is_absolute():
+        raise bad("must be an absolute path")
+    if not _COMMAND_WORD.fullmatch(value):  # before resolving: a NUL would crash it
+        raise bad("must be plain characters: no spaces or shell syntax, which a permission "
+                  "rule would read as a pattern")
+    path = Path(value).resolve()
+    if not _COMMAND_WORD.fullmatch(str(path)):
+        raise bad("must be plain characters: no spaces or shell syntax, which a permission "
+                  "rule would read as a pattern")
+    if path.name != "jig" or path.parent.name != "bin":
+        raise bad("is not jig's checker (.../bin/jig)")
+    if not path.is_file():
+        raise bad("is not a file")
+    if path.is_relative_to(target.resolve()):
+        raise bad("is inside the target, where the run could rewrite it")
+    return str(path)
+
+
+def launch_jig(target: Path, host: str):
+    """jig's checker, when the launch policy names it and the host is granted commands."""
+    if host == "codex" or host != "claude" and not (target / POLICY).exists():
+        return None
+    return launch_policy(target, host).get("jig")
 
 
 def launch_commands(target: Path, host: str) -> list:
@@ -1010,7 +1071,8 @@ def claude_command(target: Path, objective: str, cap: float, perimeter: dict,
     (bug 012)."""
     policy = launch_policy(target)
     commands = policy["allowed_commands"]
-    grant = claude_grant(target, perimeter, commands, perimeter_rel)
+    jig = policy.get("jig")
+    grant = claude_grant(target, perimeter, commands, perimeter_rel, jig)
     at = grant.index("--settings") + 1
     grant[at] = json.dumps({**json.loads(grant[at]), "env": env or {},
                             "autoMemoryEnabled": False,
@@ -1019,7 +1081,7 @@ def claude_command(target: Path, objective: str, cap: float, perimeter: dict,
                            separators=(",", ":"))
     return [timeout_command(), "-s", "INT", "-k", str(INTERRUPT_GRACE),
             str(math.ceil(policy["timeout_minutes"] * 60)),
-            "claude", "-p", f"{objective}\n\n{grant_note(perimeter, commands)}",
+            "claude", "-p", f"{objective}\n\n{grant_note(perimeter, commands, jig)}",
             "--max-budget-usd", f"{cap:g}", "--output-format", "json",
             "--setting-sources", "project", "--strict-mcp-config", *grant]
 
@@ -1095,7 +1157,8 @@ def cmd_launch(args) -> int:
         command = ["copilot", "-p", objective, "--trust-folder", "--autopilot",
                    "--max-autopilot-continues", str(args.max_continues),
                    "--max-ai-credits", f"{cap:g}", "--usage-output-file", usage_file,
-                   *copilot_grant(launch_commands(target, args.host))]
+                   *copilot_grant(launch_commands(target, args.host),
+                                  launch_jig(target, args.host))]
     else:
         command = ["codex", "exec", objective]
     ledger.append(book, {"kind": "launch", "run_id": run_id, "goal": args.goal,
