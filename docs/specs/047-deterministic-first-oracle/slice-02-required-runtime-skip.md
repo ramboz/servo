@@ -56,7 +56,7 @@ either way.
    oracle prefix (the 047-01 declarations). Every component bound in
    `.servo/required-policy.json` is deterministic whatever it declares. A `test`
    component scoring below 1.0 gives `exit_code: 1` whatever the composite,
-   weight or `THRESHOLD`, and the reason names the floor (`tests_failed`, or the
+   weight or `THRESHOLD`, and the reason names the floor (`tests_not_passed`, or the
    name 047-01's arch-review chose), never `quality_below_threshold`. When a
    required item also failed, the reason follows the existing combined-failure
    rule with the floor counted as a certain quality failure

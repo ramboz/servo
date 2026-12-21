@@ -40,8 +40,9 @@ ADR-0052 Option G:
    ceiling (judged components at 1.0) below `THRESHOLD` — judged components are
    skipped, the oracle exits as full scoring under the same rules would for any
    score the judges could return, reports a lower-bound composite, and records
-   what it skipped and why. (The one named difference: a judge that would have
-   been unreachable no longer turns a decided fail into an env error.) With the
+   what it skipped and why. (The one named difference: a judge that would not
+   have returned a valid score — unreachable, any non-zero rc, an invalid score,
+   a timeout — no longer turns a decided fail into an env error.) With the
    floor, this fires on every red-test iteration.
 5. The gate JSON from a 047 oracle carries a new `schema_version` (ADR-0052 Open
    questions, resolved 2026-12-21), and the quality gate and the agent loop

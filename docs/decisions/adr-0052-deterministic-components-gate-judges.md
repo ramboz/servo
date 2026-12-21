@@ -1,5 +1,5 @@
 ---
-status: Proposed
+status: Accepted
 dependencies: []
 last_verified: 2026-12-21
 frame_review: true
@@ -9,7 +9,7 @@ frame_review: true
 
 ## Status
 
-Proposed (2026-11-21). **Recorded, not yet built** —
+Accepted (2026-12-21; proposed 2026-11-21). **Recorded, not yet built** —
 implemented by [spec 047](../specs/047-deterministic-first-oracle/spec.md); this
 ADR must be Accepted before 047-01 moves past DRAFT. Investigation record: jig
 [R-002](https://github.com/ramboz/jig/blob/main/docs/research/R-002-claude-code-verification-assessment.md),
@@ -199,7 +199,10 @@ declared, field names, reason strings) is spec 047's work, under test.
    The composite stays the honest weighted average (no veto multiplier, ADR-0044
    Option C), and the result names the floor in a reason of its own, never as
    `quality_below_threshold`. An unavailable test component (rc 2) is still
-   exit 2.
+   exit 2 — but the shipped fragments return rc 2 only when the runner binary
+   is missing, so a suite that could not run often scores 0.0 instead (see
+   Assumptions). The floor's reason therefore says the tests did not pass, not
+   that they failed: wording that stays true when the suite never ran.
 3. **Deterministic components run first** (`test` and `deterministic` alike).
    Required-policy components (ADR-0044) are always deterministic and are never
    skipped.
@@ -212,11 +215,14 @@ declared, field names, reason strings) is spec 047's work, under test.
      1.0, rounded as the composite is — is below `THRESHOLD` → exit 1.
 5. **What a skipped run reports.** The exit code equals what full scoring under
    the same rules (the floor included) would have produced whenever every
-   skipped component would have returned a score. The one named difference: if
-   a skipped judged component would have been unavailable (rc 2), full scoring
-   exits 2 (`env_error`) and the skipped run exits 1 — the judge's
-   unavailability surfaces on the first iteration that actually needs it, and is
-   never read as a 0.0 score. The composite is the **lower bound**: skipped
+   skipped component would have returned a valid score. The one named
+   difference: if a skipped judged component would **not** have returned a
+   valid score — rc 2, any other non-zero rc (`oracle.sh.template:66-72`), an
+   out-of-range or unparseable score on the required path
+   (`required_runtime.py:804-809, 820-821`), or a gate timeout
+   (`gate.py:542-561`) — full scoring exits 2 (`env_error`) and the skipped run
+   exits 1. The judge's failure surfaces on the first iteration that actually
+   needs it, and is never read as a 0.0 score. The composite is the **lower bound**: skipped
    components contribute 0 to the numerator and keep their weight in the
    denominator, so it stays numeric (no accidental exit 2) and comparable across
    iterations. The result names each skipped component and the reason. In the
@@ -253,9 +259,16 @@ it detects beside the one test runner (`scaffold.py:376-383`).
 
 So Option D alone skips on red tests only when lint is red too, the threshold is
 raised, the tests are reweighted, or something is unavailable or required-failed
-(rows d, i–l). With the floor it skips on every red-test row. **The saving on red
-tests now comes from the floor, an owner policy, not from the skip's
-arithmetic.** In row a the outcome change is rare in practice — a rescue needs a
+(rows d, i–l). With the floor it skips on every red-test row. **The extra
+saving over Option D comes from the floor, an owner policy, not from the
+skip's arithmetic — and it lands mostly where the judge does not gate.** With
+one judge at the shipped weights, a judge that can fail a green build exists
+only when Option D's ceiling already skips on red tests (row i against row
+a); in rows a and c the judge cannot fail a green-tests, green-lint build at
+all. With two judges (row h) the judges can fail a green build (lower bound
+1.5/3.5 < 0.5) and only the floor skips them on red tests. So the floor is
+there for the verdict; its savings are a side effect, largest where a single
+default judge buys no gate. In row a the outcome change is rare in practice — a rescue needs a
 judged lower bound of 1.0, a perfect mean with no spread across samples
 (`skills/_common/fidelity_eval.py:306-317`) — but rows c, f and h are ordinary.
 Lower-bound judge scores make rescues rarer; they do not move where the skip
@@ -393,18 +406,32 @@ trigger asks for (judge spend as a share of a run).
   (its "Context (probed)" paragraph,
   `docs/specs/045-base-anchored-freeze/slice-02-oracle-sh-base-anchor.md`),
   so a runner that can delete the label can already edit the score.
-- **A red test runner means the build is not done.** The floor reads the
-  component's score, not why it is 0.0. The shipped fragments map any non-zero
-  runner exit to 0.0 (`pytest.sh.fragment:7-11`), and pytest, vitest and jest
-  exit non-zero when they find no tests (runner behaviour, not probed here). So a
-  target with a configured runner and no tests yet cannot pass. Intended for a
-  test-driven loop, but a change for such targets.
+- **A red test runner means the build is not done — or could not be
+  verified.** The floor reads the component's score, not why it is 0.0. The
+  shipped fragments return rc 2 only when the runner binary is missing from
+  `PATH`; every other non-zero runner exit scores 0.0 (`pytest.sh.fragment:7-11`).
+  That covers tests that failed, but also: vitest and jest falling back to
+  `npx --no-install …` when the package is not installed locally
+  (`vitest.sh.fragment:5-6,11-15`, `jest.sh.fragment:5-6,11-15`); pytest's
+  usage, internal and collection errors; and no tests collected (runner
+  behaviour, not probed here). Heartbeat dispatches loops into fresh
+  `git worktree add` checkouts and provisions only `.servo/`
+  (`skills/heartbeat/heartbeat.py:242-246`), so an unprovisioned checkout is a
+  plausible case. The error fails safe — a suite that could not be verified
+  still cannot pass, which is the owner's ruling — but it costs a misleading
+  diagnosis and keeps the loop paying for runner sessions where an honest
+  "unknown" (exit 2) would halt it (`loop.py:4957-4963`). This ADR applies only
+  half of ADR-0044 here: ADR-0044 also makes unavailable evidence an
+  `env_error` that takes precedence over any score (ADR-0044:35-37, 79-80).
+  Mapping runner non-failure exits to rc 2 is a follow-up (Open questions); the
+  floor's neutral reason (constraint 2) is the floor-level mitigation.
 
 ## Kill criteria
 
 - A skipped run ever produces a different exit code than full scoring under the
   same rules (the floor included) on the same inputs, other than the named
-  judged-unavailable case (the property fails in a real case). Fall back to
+  case — a skipped judged component that would not have returned a valid score
+  (constraint 5) — (the property fails in a real case). Fall back to
   ordering plus the floor (Option B with constraint 2).
 - Judged-heavy targets measurably need more iterations to converge, or
   plateau-halt early, with skipping than without. Revisit — likely keep the
@@ -452,10 +479,22 @@ trigger asks for (judge spend as a share of a run).
 - Should heartbeat's whole-pass ceiling ([ADR-0012](adr-0012-heartbeat-whole-pass-cost-ceiling.md))
   report calls avoided across dispatched loops?
 - At the shipped defaults a green-tests build passes whatever its single judge
-  scores (rows b and j), so the judged component informs the runner but does not
-  gate. Should the judged installers' default weight or scaffold's default
-  `THRESHOLD` change? Outside this ADR.
+  scores (row b; row c's configuration with lint green). The loop stops on exit 0
+  (`loop.py:4952-4955`), and on the plain path the runner's prompt carries only
+  gate.py's JSON, which has no per-component scores (`loop.py:698-705`,
+  `gate.py:353-360`). So with the floor, a single judge at the default weight
+  reaches no runner prompt and no loop decision: red-test iterations skip it and
+  the green-test iteration ends the run. (The skip still never fires into a
+  pass, because a judge that is down would then read as a pass instead of
+  `env_error` — ADR-0044's "unavailable evidence never reads as pass";
+  constraint 6.) Should the judged installers' default weight or scaffold's
+  default `THRESHOLD` change, so a default judge gates? Outside this ADR.
 - ADR-0002 clause 1 glosses exit 1 as "composite < threshold". Exit 1 already
   covers required failures beside a passing composite, and now covers the floor.
   Does clause 1 need an amendment? Amending an Accepted record needs the owner's
   approval; this ADR does not edit it.
+- Should the shipped test-runner fragments map a runner's non-failure exits
+  (missing local package behind the `npx` fallback; pytest usage, internal or
+  collection errors; no tests collected) to rc 2, so an unverifiable suite is
+  an `env_error` rather than a floor failure? That changes six fragments and
+  their tests; it is a follow-up to spec 047, not part of it.

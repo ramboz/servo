@@ -41,7 +41,7 @@ new `schema_version` (ADR-0052 Option G).
   required path's `gate_result`), how `gate.py` recognizes one (leading option:
   any `test` or `judged` declaration in `oracle.sh`; oracle stdout must not
   change, AC5–AC6), and the exit-1 reason strings (leading names:
-  `tests_failed`, `quality_below_threshold`).
+  `tests_not_passed`, `quality_below_threshold`).
 - ⬜ The pre-047 `templates/oracle.sh.template` and the pre-047 component and
   installer fragments are captured as test fixtures — the baseline for AC5–AC9.
 
@@ -84,7 +84,7 @@ new `schema_version` (ADR-0052 Option G).
      `oracle: missing components:` line names only the deterministic
      component(s); `reason=deterministic_unavailable`;
    - a `test` component scored below 1.0 → exit 1; AC2's lines;
-     `reason=tests_failed`;
+     `reason=tests_not_passed`;
    - the weighted average with every judged component at 1.0, rounded to four
      decimals as the composite is, is below `THRESHOLD` → exit 1;
      `reason=quality_ceiling_below_threshold`.
@@ -101,17 +101,17 @@ new `schema_version` (ADR-0052 Option G).
    reference: the pre-047 template's exit code, except that an exit 0 becomes 1
    when a `test` component scored below 1.0. The new oracle never exits 0 after
    skipping anything, and every run it does not skip prints the same stdout as
-   the pre-047 template. The one named difference is pinned by its own test:
-   when a judged component would have returned rc 2 on a decided run, the
-   reference exits 2 and the new oracle exits 1 without calling it (ADR-0052
-   constraint 5).
+   the pre-047 template. The one named difference is pinned by its own tests:
+   when a judged component would not have returned a valid score on a decided
+   run — rc 2, rc 1, or a timeout — the reference exits 2 and the new oracle
+   exits 1 without calling it (ADR-0052 constraint 5).
 6. **Unaffected oracles stay byte-identical.** With no `test` declaration, a
    single-component oracle, an all-deterministic oracle, an all-judged oracle,
    and an oracle whose judged components carry no declaration produce the same
    stdout, stderr and exit code as the pre-047 template.
 7. **The gate reports the floor.** For a 047 oracle — one that declares any
    `test` or `judged` component — `gate.py --json` carries the new
-   `schema_version` (DoR), and every exit 1 carries a `reason`: `tests_failed`
+   `schema_version` (DoR), and every exit 1 carries a `reason`: `tests_not_passed`
    when the oracle printed `oracle: failed tests:`, else
    `quality_below_threshold`; text mode appends `reason=<reason>`. For any other
    oracle (pre-047, or new-template with no declarations, AC6) the payload is
@@ -188,7 +188,7 @@ from the count.
 
 **Anti-horizontal-phasing check:** After this slice, a scaffolded (or
 upgraded) target with a test suite and a frozen design-fidelity eval whose tests
-are failing gets exit 1 with `reason: tests_failed` — even when its judge would
+are failing gets exit 1 with `reason: tests_not_passed` — even when its judge would
 have scored 1.0 — without waiting for a screenshot-and-judge cycle, and its
 oracle stderr names the failed tests and what was skipped.
 
