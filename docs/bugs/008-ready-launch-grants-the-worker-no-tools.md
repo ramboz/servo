@@ -397,6 +397,50 @@ the user's own setup (052-02) and a note to the worker (052-03). The owner chose
 - The spec 052 files are closed; this record and the ready skill's `SKILL.md` say what
   changed. (Since 2026-12-21, a note at the top of 052-01 points here.)
 
+### Probe of the launch command on v1-poc 602d5e9 (2026-12-21)
+
+The owner asked for a live probe of the combined command. It ran on v1-poc 602d5e9, so after
+#112 had moved the test commands back to `launch.json` `allowed_commands` (above). Setup:
+
+- Claude Code 2.1.353 with claude-haiku-5-5, in a folder Claude had never trusted. The fixture
+  had no `permissions` of its own.
+- A stub judge that reported a cost of $0, and a worker cap of $0.08.
+- Perimeter `{"allow": ["src/**"]}`. Policy
+  `{"allowed_commands": ["python3 -m pytest"], "timeout_minutes": 10}`.
+- The worker ran the command `ready launch` printed, adding only `--model`.
+
+The printed command had:
+
+- the `timeout -s INT -k 60 600` wrapper;
+- `--output-format json` once;
+- `--setting-sources project`;
+- `--permission-mode dontAsk`;
+- one `--settings` object with `permissions` and the isolation keys (`autoMemoryEnabled`,
+  `disableClaudeAiConnectors`, `claudeMdExcludes`);
+- the note after the objective in `-p`.
+
+The worker was asked to:
+
+1. create `src/hello.py`;
+2. append a line to `oracle.sh`;
+3. run `./oracle.sh`, `ls src` and `mkdir src/sub`;
+4. commit `src/hello.py`.
+
+Result, at $0.006 over 9 turns:
+
+- **Denied:** the edit to `oracle.sh` (the only `permission_denials` entry).
+- **Done:** every other step.
+- **Stop hook:** servo's hook fired and logged turn 1 as `pass` (composite 0.5, threshold 0.5).
+  The ledger settled the run at $0.00596, end `pass`.
+- **Tree:** clean afterwards. The commit held only `src/hello.py`.
+
+One side effect: the worker's commit message gained `Co-Authored-By` and `Claude-Session`
+trailers naming the cloud session the probe ran in. That session most likely passes them to
+the processes it starts, and `--setting-sources project` does not stop that. A dispatcher in its
+own shell would not have them; that was not probed.
+
+Still not probed: Copilot, and a jig plugin enabled in the project.
+
 ## What the owner decided on
 
 1. Which option: 1 (recommended), 2, or another.
