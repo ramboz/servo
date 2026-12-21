@@ -27,6 +27,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -357,11 +358,13 @@ class PlanOutputTests(unittest.TestCase):
         data = json.loads((self._out_dir() / "checks.json").read_text())
         self.assertEqual(data["spec_id"], "099-demo")
 
-    def test_source_hash_is_sha256_of_source(self):
+    def test_source_hash_is_sha256_of_source_without_its_status(self):
+        """Bug 014: a slice that moves on, as from `ready` to `done`, is the same spec."""
         data = json.loads((self._out_dir() / "checks.json").read_text())
-        expected = "sha256:" + hashlib.sha256(
-            self.spec_path.read_bytes()).hexdigest()
-        self.assertEqual(data["source_hash"], expected)
+        source, n = re.subn(r"(?m)^status:.*$", "status:", self.spec_path.read_text())
+        self.assertEqual(n, 1)
+        self.assertEqual(data["source_hash"],
+                         "sha256:" + hashlib.sha256(source.encode()).hexdigest())
 
     def test_one_entry_per_ac(self):
         data = json.loads((self._out_dir() / "checks.json").read_text())
