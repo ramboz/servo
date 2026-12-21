@@ -114,7 +114,7 @@ When the helper exits 0, these have landed in the target:
 - `<target>/.servo/install.json` — the manifest (`hooks_registered` lists what was registered).
 - `<target>/.servo/refinement-todo.md` — explicit list of deferred decisions: at minimum a `Threshold` entry, plus `Weights` and `Ambiguous test runner` when applicable.
 - `<target>/.servo/gate.py`, `ledger.py` and `stop-hook.sh` — the vendored gate, run ledger and Stop hook.
-- `<target>/.servo/launch.json` — which commands an unattended Claude worker may run, and for how long. An existing one is left alone. Ask the user to add their test command.
+- `<target>/.servo/launch.json` — which test commands an unattended worker may run, and how long a Claude worker may run. An existing one is left alone. Ask the user to add their test command.
 - `<target>/.servo/.gitignore` — keeps what a run writes (`ready/`, `runs/`, `gate-runs/`, the judge's ledger and screenshots) out of git. Commit the rest of `.servo/`.
 - `<target>/.github/workflows/servo-gate.yml` — the required CI check.
 - Unless `--no-register-hooks`: `.claude/settings.json` (`Stop`) and `.github/hooks/servo-stop.json` (`agentStop`). Copilot runs both for each stop; the second copy repeats the first one's decision, so the gate runs once per stop.

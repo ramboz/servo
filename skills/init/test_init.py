@@ -1378,8 +1378,8 @@ class HookRegistrationTests(unittest.TestCase):
         self.assertTrue((servo / "stop-hook.sh").is_file())
 
     def test_writes_a_launch_policy_once(self):
-        """052-01: the owner's own file survives, also with --force. Since bug 008 it holds
-        only the time limit: the commands come from the approved perimeter."""
+        """052-01: the owner's own file survives, also with --force. It names no command:
+        the owner adds the project's test commands to `allowed_commands`."""
         policy = self.target / ".servo/launch.json"
         self.assertEqual(run_scaffold(self.target).returncode, 0)
         self.assertEqual(json.loads(policy.read_text()), {"timeout_minutes": 40})

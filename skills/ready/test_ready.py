@@ -16,8 +16,10 @@ GOOD = {"verdict": "ready", "dimensions": [
     for d in ("precision", "scope", "stop_conditions", "safety_surface", "contradiction")]}
 
 
-# A perimeter in the shape `check` accepts (bug 008): what the run may edit and run.
-PERIMETER = {"allow": ["src/**"], "deny": ["src/vendor/**"], "commands": ["python3 -m pytest"]}
+# A perimeter in the shape `check` accepts (bug 008): what the run may edit. What it may run
+# is in the launch policy (the owner, 2026-12-20).
+PERIMETER = {"allow": ["src/**"], "deny": ["src/vendor/**"]}
+LAUNCH = {"allowed_commands": ["python3 -m pytest"], "timeout_minutes": 1}
 
 
 # Never the real, paid judge: a test that forgets its stub fails closed instead.
@@ -71,7 +73,7 @@ def target(tmp_path):
     (t / "perimeter.json").write_text(json.dumps(PERIMETER))
     (t / ".servo").mkdir()
     (t / ".servo/.gitignore").write_text("/ready/\n")  # as `init` leaves it
-    (t / ".servo/launch.json").write_text('{"timeout_minutes": 1}')
+    (t / ".servo/launch.json").write_text(json.dumps(LAUNCH))
     for cmd in (["init", "-q"], ["add", "-A"],
                 ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
         subprocess.run(["git", "-C", str(t), *cmd], check=True)
@@ -205,6 +207,8 @@ def test_launch_compares_the_oracle_with_the_gates_own_limit(target, tmp_path):
     proc = launch(target, "claude", "--budget-usd", "5")
     assert proc.returncode == 2 and "oracle_exceeds_hook_timeout" in proc.stderr
     (target / ".servo/install.json").write_text('{"gate_timeout_seconds": 60}')
+    assert "frozen_hash_mismatch" in launch(target, "claude", "--budget-usd", "5").stderr
+    slow_approval(target, tmp_path, 27.0)  # it also says which checks are required (bug 012)
     assert launch(target, "claude", "--budget-usd", "5").returncode == 0
 
 
@@ -247,6 +251,8 @@ def test_launch_refuses_a_hook_the_host_cuts_off_first(target, tmp_path, host, a
     assert proc.returncode == 2 and "hook_timeout_too_short" in proc.stderr
     assert path in proc.stderr and proc.stdout == ""
     registered(target, path, good)
+    assert "frozen_hash_mismatch" in launch(target, host, *args).stderr  # bug 012
+    approved(target, tmp_path)
     assert launch(target, host, *args).returncode == 0
     (target / ".servo/install.json").write_text('{"gate_timeout_seconds": 900}')
     assert "hook_timeout_too_short" in launch(target, host, *args).stderr
@@ -424,7 +430,7 @@ def test_launch_marks_the_run_unattended_and_reserves_its_cap(target, tmp_path):
     import ledger
     assert argv[:3] == ["env", f"{ledger.UNATTENDED_ENV}=1",
                         f"{ledger.RUN_ID_ENV}={entry['run_id']}"]
-    assert argv[8:11] == ["60", "claude", "-p"]  # after the `timeout` words
+    assert argv[9:12] == ["60", "claude", "-p"]  # after the pins and the `timeout` words
     assert entry["kind"] == "launch" and entry["goal"] == "g" and entry["reserved"] == 5.0
     assert entry["unit"] == "usd" and entry["fingerprint"].startswith("sha256:")
 
@@ -876,124 +882,28 @@ def test_copilot_grant_is_scoped_and_denies_push(target, tmp_path):
     assert set(allowed) == {"write", *(f"shell({c})" for c in granted)}
 
 
-@pytest.fixture
-def jig_bin(tmp_path):
-    """A stand-in for jig's checker, outside the target, where jig's plugin keeps it."""
-    path = tmp_path / "plugin" / "bin" / "jig"
-    path.parent.mkdir(parents=True)
-    path.write_text("#!/bin/sh\n")
-    path.chmod(0o755)
-    return path.resolve()
-
-
-def test_launch_grants_jigs_checker_when_given(target, tmp_path, jig_bin):
-    """Bug 008: under jig's unattended Stop hook the worker must read its tree sha, run
-    `jig check --turn` and prove its test's teeth, or every jig slice ends in hand-off.
-    jig's own session text names the checker `python3 <plugin>/bin/jig` (fifth review)."""
+def test_launch_has_no_jig_flag(target, tmp_path):
+    """The owner removed `--jig` (2026-12-20): under jig's unattended Stop hook the worker
+    hands off, and the grant names nothing of jig's."""
     approved(target, tmp_path)
-    bare = json.loads(flag_value(argv_of(launch(target, "claude", "--budget-usd", "1")),
-                                 "--settings"))["permissions"]
-    argv = argv_of(launch(target, "claude", "--budget-usd", "1", "--jig", str(jig_bin)))
-    perms = json.loads(flag_value(argv, "--settings"))["permissions"]
-    forms = (str(jig_bin), f"python3 {jig_bin}")
-    jig_rules = {f"Bash({f} {c})" for f in forms
-                 for c in ("check --turn", "status", "tag *", "teeth -- python3 -m pytest")}
-    assert set(perms["allow"]) == set(bare["allow"]) | jig_rules
-    assert perms["deny"] == bare["deny"]
-    note = note_of(argv)
-    for part in (f"python3 {jig_bin} check --turn", f"{jig_bin} teeth -- python3 -m pytest",
-                 "git rev-parse", "git commit --amend --no-edit --trailer", "git -c"):
-        assert part in note, part
-    plain = argv_of(launch(target, "copilot", "--credits", "40"))
-    argv = argv_of(launch(target, "copilot", "--credits", "40", "--jig", str(jig_bin)))
-    tools = lambda a, flag: {a[i + 1] for i, x in enumerate(a) if x == flag}  # noqa: E731
-    assert tools(argv, "--allow-tool") - tools(plain, "--allow-tool") == {
-        f"shell({f} {c})" for f in forms
-        for c in ("check --turn", "status", "tag", "teeth -- python3 -m pytest")}
-    assert tools(argv, "--deny-tool") == tools(plain, "--deny-tool")
-
-
-def test_launch_grants_no_jig_rule_without_jig(target, tmp_path):
-    approved(target, tmp_path)
+    jig = tmp_path / "plugin/bin/jig"  # one the old flag would have granted
+    jig.parent.mkdir(parents=True)
+    jig.write_text("#!/bin/sh\n")
+    jig.chmod(0o755)
+    proc = launch(target, "claude", "--budget-usd", "1", "--jig", str(jig))
+    assert proc.returncode == 2 and "unrecognized arguments: --jig" in proc.stderr, proc.stderr
+    assert proc.stdout == ""
     argv = argv_of(launch(target, "claude", "--budget-usd", "1"))
-    assert "jig" not in flag_value(argv, "--settings")
-    assert "jig" not in note_of(argv)
-
-
-@pytest.mark.parametrize("where", ["relative", "inside", "not_jig", "spaced", "missing",
-                                   "link_inside", "link_not_jig"])
-def test_launch_refuses_a_jig_path_it_cannot_grant_exactly(target, tmp_path, jig_bin, where):
-    """The rule names the checker by path: one the worker could edit, or one with shell
-    syntax in it, would grant more than jig."""
-    approved(target, tmp_path)
-    path = {"relative": "plugin/bin/jig", "inside": None, "not_jig": None, "spaced": None,
-            "missing": str(tmp_path / "gone" / "bin" / "jig")}.get(where)
-    if where == "inside":
-        inner = target / "tools" / "bin" / "jig"
-        inner.parent.mkdir(parents=True)
-        inner.write_text("#!/bin/sh\n")
-        inner.chmod(0o755)
-        path = str(inner)
-    elif where == "not_jig":
-        other = jig_bin.parent / "python3"
-        other.write_text("#!/bin/sh\n")
-        other.chmod(0o755)
-        path = str(other)
-    elif where == "spaced":
-        spaced = tmp_path / "Application Support" / "bin" / "jig"
-        spaced.parent.mkdir(parents=True)
-        spaced.write_text("#!/bin/sh\n")
-        spaced.chmod(0o755)
-        path = str(spaced)
-    elif where == "link_inside":
-        inner = target / "tools" / "bin" / "jig"
-        inner.parent.mkdir(parents=True)
-        inner.write_text("#!/bin/sh\n")
-        link = tmp_path / "elsewhere" / "bin" / "jig"
-        link.parent.mkdir(parents=True)
-        link.symlink_to(inner)
-        path = str(link)
-    elif where == "link_not_jig":
-        other = tmp_path / "py" / "python3"
-        other.parent.mkdir()
-        other.write_text("#!/bin/sh\n")
-        link = tmp_path / "other" / "bin" / "jig"
-        link.parent.mkdir(parents=True)
-        link.symlink_to(other)
-        path = str(link)
-    proc = launch(target, "claude", "--budget-usd", "1", "--jig", path)
-    assert proc.returncode == 2 and "jig_invalid" in proc.stderr, proc.stderr
-    if where == "relative":
-        assert "absolute" in proc.stderr
+    assert "jig" not in flag_value(argv, "--settings") and "jig" not in note_of(argv)
 
 
 @pytest.mark.parametrize("perimeter", [
     {}, {"allow": []}, {"allow": "src/**"}, {"allow": [""]}, {"allow": ["/etc/**"]},
     {"allow": ["../x/**"]}, {"allow": ["src/**"], "command": ["pytest"]},
-    {"allow": ["src/**"], "commands": ["pytest; rm -rf ."]},
     {"allow": ["src/**"], "deny": "x"}, [], {"allow": ["~/x/**"]},
-    {"allow": ["src/**"], "commands": ["*"]},
-    {"allow": ["src/**"], "commands": ["python3 -c import-os"]},
-    {"allow": ["src/**"], "commands": ["pytest 'tests'"]},
-    {"allow": ["src/**"], "commands": ["pytest tests/[a]*"]},
-    # second review: a bare interpreter, shell or wrapper plus the ` *` rule runs anything
-    *({"allow": ["src/**"], "commands": [c]} for c in (
-        "python3", "python", "node", "perl", "ruby", "bash", "sh", "env", "xargs",
-        "find src", "git", "git diff", "npx jest", "sudo pytest", "src/run.sh",
-        "./src/run.sh", "make")),
-    # third review: a second line, or a fused or prefixed code flag, or a package runner
-    *({"allow": ["src/**"], "commands": [c]} for c in (
-        "python3 -m pytest\nbash src/evil.sh", "pytest\x0bsh x", "pytest\u2028sh -s",
-        "pytest  -q", "python3 -cimport", "node --eval=x", "perl -Esay",
-        "uv run src/x.py", "uvx ruff", "pipx run x", "poetry run x", "npm exec x",
-        "yarn dlx x", "bun x y")),
     {"allow": ["src/**\n**"]},
-    # fourth review: code from stdin, and anything that is not a known test runner
-    *({"allow": ["src/**"], "commands": [c]} for c in (
-        ". /dev/stdin", "source /dev/stdin", "python3 -m code", "python3 -i",
-        "python3 /dev/stdin", "node /dev/stdin", "make -f /dev/stdin", "make test -f/dev/stdin",
-        "pytest /dev/stdin", "pytest /proc/self/fd/0", "ed", "gdb", "tclsh",
-        "python3 -m pip install x", "cp x oracle.sh", "pytest -")),
+    # since 2026-12-20 the commands go in .servo/launch.json
+    {"allow": ["src/**"], "commands": ["python3 -m pytest"]},
 ])
 def test_check_refuses_a_perimeter_that_grants_nothing_definite(target, tmp_path, perimeter):
     (target / "perimeter.json").write_text(json.dumps(perimeter))
@@ -1001,17 +911,60 @@ def test_check_refuses_a_perimeter_that_grants_nothing_definite(target, tmp_path
     proc = check(target, tmp_path)
     assert proc.returncode == 1, proc.stderr
     assert "mutation_perimeter_invalid" in proc.stderr
+    if isinstance(perimeter, dict) and "commands" in perimeter:
+        assert ".servo/launch.json" in proc.stderr and "allowed_commands" in proc.stderr
 
 
 @pytest.mark.parametrize("command", ["python3 -m pytest", "pytest -q tests", "npm test",
                                      "go test ./...", "cargo test", "make test",
                                      "python3 -m pytest -c pytest.ini", "pytest -E x",
                                      "python3 -m unittest", "npm run test"])
-def test_check_accepts_a_plain_test_command(target, tmp_path, command):
-    (target / "perimeter.json").write_text(json.dumps({"allow": ["src/**"],
-                                                       "commands": [command]}))
+def test_the_launch_policy_names_the_commands_on_both_hosts(target, tmp_path, command):
+    """The owner, 2026-12-20: `.servo/launch.json` is the one place for the commands."""
+    (target / ".servo/launch.json").write_text(json.dumps({"allowed_commands": [command],
+                                                            "timeout_minutes": 2}))
     commit(target)
-    assert check(target, tmp_path).returncode == 0
+    approved(target, tmp_path)
+    argv = argv_of(launch(target, "claude", "--budget-usd", "1"))
+    allow = json.loads(flag_value(argv, "--settings"))["permissions"]["allow"]
+    assert f"Bash({command})" in allow and f"`{command}`" in note_of(argv)
+    argv = argv_of(launch(target, "copilot", "--credits", "40"))
+    assert f"shell({command})" in {argv[i + 1] for i, a in enumerate(argv) if a == "--allow-tool"}
+
+
+def test_a_copilot_run_without_a_launch_policy_runs_no_tests(target, tmp_path):
+    (target / ".servo/launch.json").unlink()
+    commit(target)
+    approved(target, tmp_path)
+    argv = argv_of(launch(target, "copilot", "--credits", "40"))
+    tools = {argv[i + 1] for i, a in enumerate(argv) if a == "--allow-tool"}
+    assert "shell(./oracle.sh)" in tools and "shell(python3 -m pytest)" not in tools
+
+
+def test_a_bad_launch_policy_stops_a_copilot_run_too(target, tmp_path):
+    (target / ".servo/launch.json").write_text(json.dumps({**LAUNCH,
+                                                            "allowed_commands": ["bash"]}))
+    commit(target)
+    proc = check(target, tmp_path)
+    assert "will refuse (bad_launch_policy)" in proc.stderr, proc.stderr
+    assert run("approve", "--target", str(target), "--goal", "g").returncode == 0
+    proc = launch(target, "copilot", "--credits", "40")
+    assert proc.returncode == 2 and "bad_launch_policy" in proc.stderr and proc.stdout == ""
+
+
+def test_copilot_needs_no_time_limit_and_codex_no_policy(target, tmp_path):
+    """Only a Claude run has servo's time limit; Codex is granted no command."""
+    (target / ".servo/launch.json").write_text('{"allowed_commands": ["pytest"]}')
+    commit(target)
+    proc = check(target, tmp_path, extra=("--credits", "40", "--host", "copilot"))
+    assert proc.returncode == 0 and "will refuse" not in proc.stderr, proc.stderr
+    assert run("approve", "--target", str(target), "--goal", "g").returncode == 0
+    argv = argv_of(launch(target, "copilot", "--credits", "40"))
+    assert "shell(pytest)" in {argv[i + 1] for i, a in enumerate(argv) if a == "--allow-tool"}
+    (target / ".servo/launch.json").write_text('{"allowed_commands": ["bash"]}')
+    commit(target)
+    proc = check(target, tmp_path, extra=("--host", "codex"))
+    assert "bad_launch_policy" not in proc.stderr, proc.stderr
 
 
 def test_check_pins_the_perimeter_and_launch_refuses_an_edit(target, tmp_path):
