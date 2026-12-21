@@ -4,6 +4,11 @@ status: done
 
 # 052-01: Permissions, output format and time limit, from a file the owner commits
 
+> **Partly superseded by bug 008 (owner decisions, 2026-12-20).** `allowed_commands` now names the project's test
+> commands only, each granted exactly as written. `launch` refuses the `python3` and `git` entries shown here, since
+> servo grants git itself; an empty or missing list is fine; edits come from the approved perimeter, not `acceptEdits`;
+> `init` writes only `timeout_minutes`; and Copilot reads the file too. That changes criteria 1, 5, 7 and 9.
+
 `.servo/launch.json` holds what a Claude worker may run and for how long:
 
 ```json

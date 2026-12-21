@@ -60,8 +60,10 @@ goes for the spend ceiling, the launch policy and the perimeter, which do not de
 - Installed dependencies inside the target, such as `node_modules` or a virtualenv.
 - Weaker tests or test settings, and scripts or data in the project that an approved check runs or reads, unless the
   perimeter denies them. The gate does compare a required check's `evaluator_artifacts`.
-- Files outside the target, such as the plugin's check engine, scripts of the owner's that `oracle.sh` calls, and files
-  a judge's `claude` reads by itself, such as `CLAUDE.md`.
+- Files outside the target, such as the plugin's check engine and scripts of the owner's that `oracle.sh` calls.
+- What a judge loads by itself from the target: its `claude` may read a `CLAUDE.md`, and for a visual judge the root
+  `package.json` can swap Playwright. On Claude, `deny` can keep the edit tools off both.
+- What lies in a folder that was already a link at approval. Where the link leads is compared, its contents are not.
 
 **CI** runs the branch's own `oracle.sh` and gate and knows no approval, so it cannot catch this. A person has to
 review changes to `oracle.sh`, `.servo/`, `.github/` and the approved checks, for example through CODEOWNERS.

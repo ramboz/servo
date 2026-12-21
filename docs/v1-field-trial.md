@@ -84,6 +84,12 @@ older `launch` printed. From now on, a change to `oracle.sh`, the approved check
 files in `.servo/`, including a new `gate_timeout_seconds`, needs `check` and `approve` again. So
 does a change to `.claude/settings.json` or `.github/hooks/servo-stop.json`.
 
+If you already did this between 2026-12-21 and bug 013's fix, copy `skills/ready/ledger.py`
+once more, commit, and run `check` and `approve` again. On Python 3.9 to 3.12 the earlier copy
+can crash on a link that points to itself, and that stop is neither blocked nor recorded. On a Mac
+it also takes a file hidden by its permissions for a missing one, so a worker could still pass.
+`launch` cannot tell the two copies apart.
+
 Launching Claude needs `.servo/launch.json`: the test commands the worker may run and how
 long it may run (`{"allowed_commands": ["python3 -m pytest"], "timeout_minutes": 40}`; see
 "What a worker may run" in the `ready` skill). Copilot reads it too. Each command is granted
