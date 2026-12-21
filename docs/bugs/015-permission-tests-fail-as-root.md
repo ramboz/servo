@@ -5,10 +5,12 @@ reported: 2026-12-21
 regression_test: scripts/test_stop_hook.py::test_a_folder_that_cannot_be_listed_does_not_pass
 ---
 
-# Bug 014: five permission tests fail when the suite runs as root
+# Bug 015: five permission tests fail when the suite runs as root
 
 > Reported by the coordinating session while checking the beta.4 release (PR 116, closed for PR 115). The owner
 > asked for this record and a fix.
+>
+> Filed as bug 014, then renumbered to 015 because PR 118 took 014 first. Commit 6e6868e still says 014.
 
 ## Symptom
 
@@ -39,7 +41,7 @@ Yes. In every case the hook still blocks; the tests fail on what it names, or in
 ## Fix
 
 Those five cases are skipped when `os.geteuid() == 0`, each with the reason "root ignores the folder's mode
-(bug 014)" and a comment saying why the guard still holds. Nothing else changes, and no other test is skipped.
+(bug 015)" and a comment saying why the guard still holds. Nothing else changes, and no other test is skipped.
 
 The `regression_test` above passes, and guards, wherever folder modes apply; as root it is skipped, which is the
 point of this fix.

@@ -425,10 +425,10 @@ def test_a_forged_bytecode_file_is_not_run(tmp_path):
     assert log({"tmp": tmp_path})[0]["changed"] == ["oracle.sh"]
 
 
-# Bug 014: root ignores a folder's mode. As root the hook still blocks: it lists a folder that
+# Bug 015: root ignores a folder's mode. As root the hook still blocks: it lists a folder that
 # cannot be listed and names the file inside, and it deletes a read-only `__pycache__`.
 AS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
-NEEDS_PERMISSIONS = pytest.mark.skipif(AS_ROOT, reason="root ignores the folder's mode (bug 014)")
+NEEDS_PERMISSIONS = pytest.mark.skipif(AS_ROOT, reason="root ignores the folder's mode (bug 015)")
 
 
 @pytest.mark.parametrize("cache", [

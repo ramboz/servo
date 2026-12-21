@@ -185,10 +185,10 @@ if sys.platform == "darwin":  # can be loaded, but not looked at: must not pass 
         "chmod -h 000 .servo/_common/fidelity_eval.py")
 
 
-# Bug 014: root enters a folder whatever its mode, so it finds an empty `y` there, which changes no
+# Bug 015: root enters a folder whatever its mode, so it finds an empty `y` there, which changes no
 # score. The hook still blocks; it just has nothing to name.
 AS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
-NEEDS_PERMISSIONS = pytest.mark.skipif(AS_ROOT, reason="root ignores the folder's mode (bug 014)")
+NEEDS_PERMISSIONS = pytest.mark.skipif(AS_ROOT, reason="root ignores the folder's mode (bug 015)")
 
 
 def test_an_unreadable_link_is_not_a_missing_file(tmp_path, monkeypatch):
