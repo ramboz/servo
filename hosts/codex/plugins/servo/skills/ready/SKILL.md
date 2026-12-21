@@ -153,7 +153,9 @@ is none) and adds the project's test commands:
   `python3 -m pytest`, `npm test`, `go test`, `cargo test`, `make test`, …), an allowlist,
   since a list of refused programs kept missing ones that run code from stdin
   (`. /dev/stdin`, `python3 -m code`): no shell syntax, quotes, wildcards, stdin or `/dev/`
-  and `/proc/` paths. A bad command is noted by `check` and refused by `launch`. servo grants `./oracle.sh` and git itself, so a policy naming `git` or a bare
+  and `/proc/` paths. A bad command is noted by `check` and refused by `launch`. `check` also
+  notes a policy that names no command: the worker can then run the tests only through
+  `./oracle.sh`. servo grants `./oracle.sh` and git itself, so a policy naming `git` or a bare
   `python3`, as `init` wrote before 2026-12-20, is refused (`bad_launch_policy`). Claude
   needs the file; Copilot reads it when there is one and needs no `timeout_minutes`; Codex
   is granted no command. `check` pins it.
@@ -211,8 +213,13 @@ This is no sandbox. It does not cover:
 - weaker tests or test settings, and scripts or data in the project that an approved check runs
   or reads. They are the worker's to change unless `deny` lists them (on Claude). The gate does
   compare a required check's `evaluator_artifacts`;
-- files outside the target, such as the plugin's check engine, scripts of your own that
-  `oracle.sh` calls, and files a judge's `claude` reads by itself, such as `CLAUDE.md`.
+- files outside the target, such as the plugin's check engine and scripts of your own that
+  `oracle.sh` calls;
+- what a judge loads by itself from the target: its `claude` may read a `CLAUDE.md`, and for a
+  visual judge the root `package.json` can swap Playwright. On Claude, list both in the perimeter's
+  `deny`, which stops the edit tools;
+- what lies in a folder that was already a link at approval. Where the link leads is compared,
+  its contents are not.
 
 CI cannot check it. The `servo-gate` job runs the branch's own `oracle.sh` and gate, and knows no
 approval, so a weakened oracle passes there. Have a person review changes to `oracle.sh`,

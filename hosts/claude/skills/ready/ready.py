@@ -27,6 +27,7 @@ plateau or cap under unchanged pins.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import math
@@ -735,6 +736,13 @@ def cmd_check(args) -> int:
             verify()
         except Refusal as refusal:
             print(f"ready: note: `launch` for {host} will refuse ({refusal.code}): {refusal}",
+                  file=sys.stderr)
+    host = args.host or "claude"
+    with contextlib.suppress(Refusal):  # noted just above
+        if host != "codex" and not launch_commands(target, host):
+            print(f"ready: note: {POLICY} names no test command, so the worker can run the tests "
+                  "only through ./oracle.sh. To let it run them itself, add them to "
+                  "`allowed_commands`",
                   file=sys.stderr)
     repeat = repeat_failure_check(target, args.goal, objective, pins)
     if repeat:

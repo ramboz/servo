@@ -941,6 +941,27 @@ def test_a_copilot_run_without_a_launch_policy_runs_no_tests(target, tmp_path):
     assert "shell(./oracle.sh)" in tools and "shell(python3 -m pytest)" not in tools
 
 
+@pytest.mark.parametrize("host,cap,policy,noted", [
+    ("claude", ("--budget-usd", "5"), {"timeout_minutes": 40}, True),  # what `init` writes
+    ("copilot", ("--credits", "40"), {"timeout_minutes": 40}, True),
+    ("copilot", ("--credits", "40"), None, True),
+    ("claude", ("--budget-usd", "5"), LAUNCH, False),
+    ("codex", (), {"timeout_minutes": 40}, False)])  # is granted no command anyway
+def test_check_says_when_the_worker_may_run_no_tests(target, tmp_path, host, cap, policy, noted):
+    """Only a note: a target whose `./oracle.sh` runs the tests needs no other command."""
+    path = target / ".servo/launch.json"
+    path.unlink() if policy is None else path.write_text(json.dumps(policy))
+    if subprocess.run(["git", "status", "--porcelain"], cwd=target, capture_output=True,
+                      text=True).stdout:
+        commit(target)
+    proc = check(target, tmp_path, extra=(*cap, "--host", host))
+    assert proc.returncode == 0 or host == "codex", proc.stderr
+    assert ("names no test command" in proc.stderr) == noted, proc.stderr
+    if noted:
+        assert ".servo/launch.json" in proc.stderr and "allowed_commands" in proc.stderr
+        assert "will refuse" not in proc.stderr
+
+
 def test_a_bad_launch_policy_stops_a_copilot_run_too(target, tmp_path):
     (target / ".servo/launch.json").write_text(json.dumps({**LAUNCH,
                                                             "allowed_commands": ["bash"]}))

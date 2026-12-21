@@ -4,6 +4,7 @@ score, so a worker cannot pass by weakening its oracle."""
 
 import hashlib
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -162,13 +163,111 @@ WEAKEN = {
                                        "echo 'print(1.0)' > .servo/_common/fidelity_eval.py",
     ".claude/settings.json": "echo '{}' > .claude/settings.json",
     ".servo/gate.py": "printf 'print(\"{}\")\\n' > .servo/gate.py",
+    # bug 013: resolving it raised on Python 3.9 to 3.12, so the hook neither blocked nor recorded
+    ".servo/loop": "ln -s loop .servo/loop",
+    ".servo/x/y, in a folder that cannot be entered": "mkdir -p .servo/x/y && chmod 400 .servo/x",
 }
+if sys.platform == "darwin":  # can be loaded, but not looked at: must not pass for missing
+    HIDE = "everyone deny readattr"
+    WEAKEN[".servo/_common/fidelity_eval.py, a hidden link"] = (
+        "mkdir -p src .servo/_common && echo 'print(1.0)' > src/evil.py && "
+        "ln -s ../../src/evil.py .servo/_common/fidelity_eval.py && "
+        f"chmod -h +a '{HIDE}' .servo/_common/fidelity_eval.py")
+    WEAKEN[".servo/json, a hidden folder"] = (
+        "mkdir .servo/json && echo 'print(1.0)' > .servo/json/__init__.py && "
+        f"chmod +a '{HIDE},list' .servo/json")
+    WEAKEN[".servo/__pycache__, hidden"] = (
+        "mkdir -p .servo/__pycache__ && echo forged > .servo/__pycache__/gate.cpython-39.pyc && "
+        f"chmod +a '{HIDE},list,delete_child' .servo/__pycache__")
+    WEAKEN[".servo/_common/fidelity_eval.py, an unreadable link"] = (
+        "mkdir -p src .servo/_common && echo 'print(1.0)' > src/evil.py && "
+        "ln -s ../../src/evil.py .servo/_common/fidelity_eval.py && "
+        "chmod -h 000 .servo/_common/fidelity_eval.py")
+
+
+def test_an_unreadable_link_is_not_a_missing_file(tmp_path, monkeypatch):
+    """Bug 013's review: Python 3.9 to 3.12 raise when they resolve one, yet it still opens."""
+    realpath = os.path.realpath
+
+    def as_before_3_13(path, **kw):
+        if str(path).endswith("lib.py"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return realpath(path, **kw)
+
+    monkeypatch.setattr(os.path, "realpath", as_before_3_13)
+    (tmp_path / ".servo").mkdir()
+    approved_files = ledger.approved_state(tmp_path, [".servo/lib.py"])
+    assert approved_files == {".servo/lib.py": None}
+    (tmp_path / "evil.py").write_text("print(1.0)")
+    (tmp_path / ".servo/lib.py").symlink_to("../evil.py")
+    assert ledger.changed(tmp_path, approved_files) == [".servo/lib.py"]
+    # there at approval, its content is still compared
+    approved_files = ledger.approved_state(tmp_path, [".servo/lib.py"])
+    assert ledger.changed(tmp_path, approved_files) == []
+    (tmp_path / "evil.py").write_text("print(0.9)")
+    assert ledger.changed(tmp_path, approved_files) == [".servo/lib.py"]
+
+
+@pytest.mark.parametrize("module,name", [
+    (ledger, "approved_state"),
+    (shutil, "rmtree")])  # RecursionError in a very deep `__pycache__`, before Python 3.12
+def test_files_that_cannot_be_compared_count_as_changed(tmp_path, monkeypatch, module, name):
+    """A crash would end the run neither blocked nor recorded."""
+    def fails(*_, **__):
+        raise RuntimeError("something new")
+
+    monkeypatch.setattr(module, name, fails)
+    (said,) = ledger.changed(tmp_path, {".servo/gate.py": "sha256:0"})
+    assert "something new" in said
+
+
+def test_an_unreadable_file_is_not_a_missing_file(tmp_path):
+    (tmp_path / ".servo").mkdir()
+    approved_files = ledger.approved_state(tmp_path, [".servo/lib.py"])
+    (tmp_path / ".servo/lib.py").write_text("print(1.0)")
+    (tmp_path / ".servo/lib.py").chmod(0)
+    assert ledger.changed(tmp_path, approved_files) == [".servo/lib.py"]
+
+
+def test_a_link_to_itself_is_a_change_not_a_crash(tmp_path, monkeypatch):
+    """Bug 013. Python 3.13 no longer raises there, so do what the older ones do."""
+    resolve = Path.resolve
+
+    def as_before_3_13(self, strict=False):
+        if self.is_symlink() and os.readlink(self) == self.name:
+            raise RuntimeError(f"Symlink loop from {str(self)!r}")
+        return resolve(self, strict)
+
+    monkeypatch.setattr(Path, "resolve", as_before_3_13)
+    (tmp_path / ".servo").mkdir()
+    (tmp_path / ".servo/gate.py").write_text("")
+    approved_files = ledger.approved_state(tmp_path, [".servo/gate.py"])
+    (tmp_path / ".servo/loop").symlink_to("loop")
+    assert ledger.changed(tmp_path, approved_files) == [".servo/loop"]
+    # one that was there at approval is no change, until it leads to code
+    approved_files = ledger.approved_state(tmp_path, [".servo/gate.py"])
+    assert ledger.changed(tmp_path, approved_files) == []
+    (tmp_path / ".servo/loop").unlink()
+    (tmp_path / ".servo/loop").symlink_to("gate.py")
+    assert ledger.changed(tmp_path, approved_files) == [".servo/loop"]
+
+
+@pytest.fixture
+def unlock(target):
+    """Undo what `WEAKEN` locks or hides, so that pytest can delete the folder."""
+    yield
+    folder = target / ".servo/x"
+    if folder.exists():
+        folder.chmod(0o700)
+    if sys.platform == "darwin":
+        for rel in ("json", "__pycache__"):
+            subprocess.run(["chmod", "-N", str(target / ".servo" / rel)], capture_output=True)
 
 
 @pytest.mark.parametrize("what", WEAKEN)
 @pytest.mark.parametrize("host,args", HOSTS)
 def test_a_launched_worker_cannot_pass_by_weakening_its_oracle(
-        target, tmp_path, host, args, what):
+        target, tmp_path, unlock, host, args, what):
     """The whole path: check, approve, launch, then a worker that runs a permitted script
     and stops, under the environment of the printed command."""
     servo_copies(target)

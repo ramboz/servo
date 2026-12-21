@@ -394,8 +394,8 @@ the user's own setup (052-02) and a note to the worker (052-03). The owner chose
 - **Adapts 052-03's note:** it follows the objective in `-p` as 052-03 says, and names each
   granted command (the perimeter's `commands`, `./oracle.sh`, the git and jig commands) instead
   of the `allowed_commands` entries. The separate `--append-system-prompt` is gone.
-- The spec 052 files are closed and are not edited; this record and the ready skill's
-  `SKILL.md` say what changed.
+- The spec 052 files are closed; this record and the ready skill's `SKILL.md` say what
+  changed. (Since 2026-12-21, a note at the top of 052-01 points here.)
 
 ## What the owner decided on
 

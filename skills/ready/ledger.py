@@ -80,18 +80,34 @@ def _is_code(name: str) -> bool:
     return name == "package.json" or not name.startswith(".") and not name.endswith(DATA)
 
 
+def _there(path) -> bool:
+    """Whether anything is at the path. `lexists` also says no when it is not allowed to look,
+    though the file may still open (an ACL on macOS)."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        pass
+    return True
+
+
 def _state(root: Path, rel: str):
     """A file's hash, and where it really is if a link leads there: Python looks for imports
-    beside the real file. None for a file that is missing or unreadable."""
+    beside the real file. None only for a missing file: one that cannot be read, or whose link
+    cannot, says so, since a check may still load it."""
     path = root / rel
-    if not os.path.lexists(path):
+    if not _there(path):
         return None
     try:
-        real = path.resolve()
         digest = "folder" if path.is_dir() else "no file" if not path.is_file() else (
             "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest())
     except OSError:
-        return None
+        digest = "unreadable"
+    try:  # not resolve(): before 3.13 it raises RuntimeError on a link to itself (bug 013)
+        real = Path(os.path.realpath(path))
+    except OSError:  # before 3.13, on a link that opens but cannot be read (macOS)
+        return f"{digest} at an unreadable link"
     return digest if real == path else f"{digest} at {os.path.relpath(real, root)}"
 
 
@@ -109,28 +125,32 @@ def approved_state(target: Path, names) -> dict:
     found = {root / rel for rel in names}
 
     def unlisted(error):  # a file in it can still be loaded by name
-        if os.path.lexists(error.filename):
+        if _there(error.filename):
             found.add(Path(error.filename))
 
     for top in _folders(root, names):
         for folder, folders, files in os.walk(top, onerror=unlisted):
             here = Path(folder)
             folders[:] = [f for f in folders if f not in NOT_CODE]
-            found |= {here / f for f in folders if (here / f).is_symlink()}  # not walked
+            found |= {here / f for f in folders if os.path.islink(here / f)}  # not walked
             found |= {here / f for f in files if _is_code(f)}
     return {p.relative_to(root).as_posix(): _state(root, p.relative_to(root)) for p in found}
 
 
 def changed(target: Path, approved: dict) -> list:
     """The paths whose state is not the approved one, new code beside them included. Cached
-    bytecode is removed first, since it can be forged; if that fails it counts as well."""
-    root = Path(target).resolve()
-    caches = [folder / "__pycache__" for folder in _folders(root, approved)]
-    for cache in caches:
-        shutil.rmtree(cache, ignore_errors=True)
-    now = approved_state(root, approved)
-    return sorted([c.relative_to(root).as_posix() for c in caches if os.path.lexists(c)]
-                  + [rel for rel in now if rel not in approved or now[rel] != approved[rel]])
+    bytecode is removed first, since it can be forged; if that fails it counts as well. So does
+    any failure to compare: a hook that crashes neither blocks nor records the stop (bug 013)."""
+    try:
+        root = Path(target).resolve()
+        caches = [folder / "__pycache__" for folder in _folders(root, approved)]
+        for cache in caches:
+            shutil.rmtree(cache, ignore_errors=True)
+        now = approved_state(root, approved)
+        return sorted([c.relative_to(root).as_posix() for c in caches if _there(c)]
+                      + [rel for rel in now if rel not in approved or now[rel] != approved[rel]])
+    except Exception as error:
+        return [f"files that cannot be compared ({error})"]
 
 
 def ledger_path(target: Path) -> Path:
