@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-import hashlib
 import importlib.util
 import json
 import os
@@ -416,7 +415,7 @@ def render_plan_md(plan: dict) -> str:
         "",
         "> Written from `checks.json` by the planner, and again by `approve`. "
         "Edit `checks.json`, not this file. A re-plan is required when the "
-        "source spec hash changes.",
+        "source spec changes, except for its frontmatter `status:`.",
         "",
         "## Deterministic checks",
         "",
@@ -465,7 +464,7 @@ def plan_target(target: Path, spec_path: Path, spec_id: str | None,
 
     source_bytes = spec_path.read_bytes()
     source_text = source_bytes.decode("utf-8", errors="replace")
-    source_hash = "sha256:" + hashlib.sha256(source_bytes).hexdigest()
+    source_hash = _oracle_overlay.spec_hash(source_bytes)
     resolved_id = spec_id or _spec_id_from_path(spec_path)
 
     plan = build_plan(
@@ -493,7 +492,7 @@ def classify_only(spec_path: Path, spec_id: str | None,
 
     source_bytes = spec_path.read_bytes()
     source_text = source_bytes.decode("utf-8", errors="replace")
-    source_hash = "sha256:" + hashlib.sha256(source_bytes).hexdigest()
+    source_hash = _oracle_overlay.spec_hash(source_bytes)
     resolved_id = spec_id or _spec_id_from_path(spec_path)
     plan = build_plan(
         source_text,

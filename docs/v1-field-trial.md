@@ -89,6 +89,10 @@ checks and on one without.
    `oracle_overlay.py`, with the options you first used (such as `--weight` and
    `--enable-required`). Your checks and `THRESHOLD` are kept. In a repo with the servo-gate
    workflow, this now puts a copy of the check engine beside the checks, so CI can run it.
+   **A slice whose `status:` changed after it was planned**, such as a finished one: beta.4's
+   `approve` refuses it (`source spec changed since planning`), although no criterion changed.
+   Put the old status back in the slice file, run `approve`, then restore the new one. Later
+   versions leave the status out of the comparison (bug 014).
 4. Put `/ready/`, `/runs/`, `/gate-runs/`, `/judge/ledger.jsonl`, `/judge/shots/` and
    `__pycache__/` in `.servo/.gitignore`, one per line, as `init` now does. A file that git
    already tracks stays tracked until you run `git rm --cached` on it.
