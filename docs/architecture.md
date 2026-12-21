@@ -273,7 +273,7 @@ These paths are reserved now (in `.gitignore`) so later specs don't have to rene
 
 A generated spec-oracle is **draft** until explicitly approved. `/servo:spec-oracle approve` (`oracle_overlay.py approve`):
 
-1. verifies the source spec still hashes to the value recorded at plan time — else it refuses (re-plan, don't approve);
+1. verifies the source spec still hashes to the value recorded at plan time — else it refuses (re-plan, don't approve). The frontmatter `status:` is left out of that hash, so a finished slice can be approved again ([bug 014](bugs/014-a-finished-slice-cannot-be-approved-again.md));
 2. runs each check's **negative control** — a spec-override that must turn the check *failing* — and refuses approval if any check cannot be made to fail (a check that can't fail would let the loop self-grade);
 3. records `approval_status: approved`, sha256 hashes of `checks.py` + `oracle.sh.fragment` (`approved_artifacts`), and a content hash of the checks themselves (`approved_content_hash`).
 

@@ -56,6 +56,7 @@ def _load(name: str, path: Path):
 
 ov = _load("oracle_overlay", OVERLAY_PY)
 scaffold = _load("scaffold", SCAFFOLD_PY)
+planner = _load("oracle_plan", OVERLAY_PY.with_name("oracle_plan.py"))
 
 
 def _write_plan(spec_dir: Path, spec_id: str, checks: list, residual=None) -> Path:
@@ -781,6 +782,102 @@ class ApproveTests(unittest.TestCase):
             [sys.executable, str(GATE_PY), str(self.target), "--json"],
             capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+
+class SpecStatusTests(unittest.TestCase):
+    """GH-117: a slice keeps its `status:` in the file that `approve` compares with the plan."""
+
+    SPEC = ("---\nstatus: ready\nowner: ana\n---\n# Slice\n\nstatus: ready\n\n"
+            "## Acceptance Criteria\n\n1. `present.txt` exists\n")
+
+    def _approves(self, planned: str, now: str, *, whole_file_hash: bool = False) -> bool:
+        """Plan one spec text and approve with another. Up to 1.0.0-beta.4 the planner
+        recorded the hash of the whole file."""
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            spec = target / "docs/specs/001-x/slice-01-x.md"
+            spec.parent.mkdir(parents=True)
+            spec.write_bytes(planned.encode())
+            planner.plan_target(target, spec, "001-01",
+                                source_spec_path=str(spec.relative_to(target)))
+            checks_json = spec.parent / "oracle/001-01/checks.json"
+            plan = json.loads(checks_json.read_text())
+            plan["checks"] = [{"id": "AC-1", "family": "file_presence", "path": "present.txt"}]
+            if whole_file_hash:
+                plan["source_hash"] = "sha256:" + hashlib.sha256(planned.encode()).hexdigest()
+            checks_json.write_text(json.dumps(plan))
+            ov.generate(target, spec.parent, "001-01")
+            spec.write_bytes(now.encode())
+            try:
+                ov.approve(target, spec.parent, "001-01")
+            except ValueError as exc:
+                self.assertIn("source spec changed since planning", str(exc))
+                return False
+            return True
+
+    def _status(self, value: str, spec: str = SPEC) -> str:
+        return spec.replace("status: ready", f"status: {value}", 1)
+
+    def test_a_new_status_is_not_a_changed_spec(self):
+        for old in (False, True):
+            for before, after in (("ready", "done"), ("draft", "ready"), ("done", "draft"),
+                                  ("ready", "ready")):
+                for eol in ("\n", "\r\n"):
+                    spec = self.SPEC.replace("\n", eol)
+                    with self.subTest(beta4_plan=old, before=before, after=after, eol=eol):
+                        self.assertTrue(self._approves(
+                            self._status(before, spec), self._status(after, spec),
+                            whole_file_hash=old))
+
+    def test_a_new_plan_takes_a_status_jig_does_not_know(self):
+        self.assertTrue(self._approves(self._status("IN_PROGRESS  # a note"),
+                                       self._status("shipped")))
+
+    def test_an_old_plan_under_another_status_holds_while_the_spec_is_the_same(self):
+        spec = self._status("IN_PROGRESS")
+        self.assertTrue(self._approves(spec, spec, whole_file_hash=True))
+        self.assertFalse(self._approves(spec, self._status("done"), whole_file_hash=True))
+
+    def test_other_frontmatter_does_not_hide_the_status(self):
+        spec = self.SPEC.replace(
+            "owner: ana", "depends_on:\n  - 001-02\n- x\n# arch_review: true\n#   note\nempty:")
+        self.assertTrue(self._approves(spec, self._status("done", spec)))
+
+    def test_any_other_change_still_needs_a_new_plan(self):
+        done = self._status("done")
+        changed = {
+            "a criterion": done.replace("exists", "is there"),
+            "other frontmatter": done.replace("owner: ana", "owner: bob"),
+            "a status line in the body": done.replace("\n\nstatus: ready", "\n\nstatus: done"),
+            "only the body's status": self.SPEC.replace("\n\nstatus: ready", "\n\nstatus: done"),
+            "a new frontmatter key": done.replace("owner:", "size: L\nowner:"),
+            "a nested status": done.replace("owner: ana", "owner:\n  status: done"),
+            "a second status": done.replace("owner:", "status: done\nowner:"),
+            "no status": self.SPEC.replace("status: ready\n", "", 1),
+            "no frontmatter": self.SPEC[self.SPEC.index("# Slice"):],
+            "text above the frontmatter": "\n" + done,
+            "a space at the end": done + " ",
+        }
+        for old in (False, True):
+            for name, now in changed.items():
+                with self.subTest(name, beta4_plan=old):
+                    self.assertNotEqual(now, self.SPEC)
+                    self.assertFalse(self._approves(self.SPEC, now, whole_file_hash=old))
+
+    def test_only_one_status_in_real_frontmatter_is_left_out(self):
+        for spec in ("# Slice\n\nstatus: ready\n\n## Acceptance Criteria\n\n1. ok\n",
+                     "---\nstatus: ready\n\n## Acceptance Criteria\n\n1. ok\n",
+                     # `---` as a rule above and below a criterion that holds a status line
+                     "---\n\n## Acceptance Criteria\n\n1. it says\nstatus: ready\n\n---\nend\n",
+                     "---\n## Acceptance Criteria\n1. it says\nstatus: ready\n---\nend\n",
+                     "---\n  **Acceptance Criteria**\n  1. it says\nstatus: ready\n---\nend\n",
+                     "---\nstatus: ready\nstatus: draft\n---\n\n## Acceptance Criteria\n\n1. ok\n",
+                     "---\nci:\n  status: ready\n---\n\n## Acceptance Criteria\n\n1. ok\n"):
+            for old in (False, True):
+                with self.subTest(spec, beta4_plan=old):
+                    self.assertTrue(self._approves(spec, spec, whole_file_hash=old))
+                    self.assertFalse(self._approves(spec, self._status("done", spec),
+                                                    whole_file_hash=old))
 
 
 # ===========================================================================

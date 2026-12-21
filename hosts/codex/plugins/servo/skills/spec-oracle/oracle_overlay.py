@@ -330,8 +330,37 @@ def uninstall(target: Path, spec_id: str) -> None:
     text = re.sub(r'[ \t]*"' + re.escape(name) + r':[^"]*"\n', "", text)
     oracle.write_text(text)
 
+def _sha256(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
 def _sha256_file(path: Path) -> str:
-    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    return _sha256(path.read_bytes())
+
+# Only `key:`, `- item`, `# comment` and indented lines, and no numbered item: `---` rules around
+# a criterion are not frontmatter.
+_FRONTMATTER_RE = re.compile(
+    rb"\A---[ \t]*\r?\n((?:(?:[\w-]+:|- |#|[ \t]+(?!\d+[.)])\S)[^\r\n]*\r?\n)*?)---[ \t]*\r?$",
+    re.MULTILINE)
+_STATUS_LINE_RE = re.compile(rb"^status:[^\r\n]*", re.MULTILINE)
+
+def _with_status(source: bytes, value: bytes) -> bytes:
+    """The spec with this `status:` in its frontmatter; as it is unless it has exactly one."""
+    front = _FRONTMATTER_RE.match(source)
+    lines = list(_STATUS_LINE_RE.finditer(source, *front.span(1))) if front else []
+    if len(lines) != 1:
+        return source
+    return source[:lines[0].start()] + b"status:" + value + source[lines[0].end():]
+
+def spec_hash(source: bytes) -> str:
+    """What a plan records of its spec. The frontmatter `status:` is left out: a slice that
+    moves from `ready` to `done` asks for nothing new (bug 014)."""
+    return _sha256(_with_status(source, b""))
+
+def _same_spec(source: bytes, planned_hash: str) -> bool:
+    """Up to 1.0.0-beta.4 a plan recorded the hash of the whole file, as a plan written by
+    hand may still do. So try the file as it is, and with each status that jig allows."""
+    return planned_hash in (spec_hash(source), _sha256(source), *(
+        _sha256(_with_status(source, b" " + status)) for status in (b"draft", b"ready", b"done")))
 
 def _iso_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -364,7 +393,7 @@ def approve(target: Path, spec_dir: Path, spec_id: str) -> dict:
         src = target / source_path
         if not src.is_file():
             raise ValueError(f"source spec missing: {source_path}; re-plan first")
-        if _sha256_file(src) != source_hash:
+        if not _same_spec(src.read_bytes(), source_hash):
             raise ValueError(
                 f"source spec changed since planning ({source_path}); "
                 f"re-plan before approving")
