@@ -1,7 +1,7 @@
 # servo v1 field trial: run it next to main
 
-v1 is in **beta**. It installs as **`servo-v1`** (version `1.0.0-beta.3`, tag
-`v1.0.0-beta.3`), from the `v1-poc`
+v1 is in **beta**. It installs as **`servo-v1`** (version `1.0.0-beta.4`, tag
+`v1.0.0-beta.4`), from the `v1-poc`
 branch. The main plugin stays `servo`. Different plugin, marketplace, skill and
 state-directory names mean neither shadows the other: skills are `/servo-v1:init`
 vs `/servo:init`, and the availability marker lives in `~/.local/state/servo-v1/`.
@@ -31,7 +31,7 @@ Copilot has no documented way to pin a marketplace ref, so use a clone pinned to
 the beta tag:
 
 ```bash
-git clone -b v1.0.0-beta.3 https://github.com/ramboz/servo.git ~/servo-v1
+git clone -b v1.0.0-beta.4 https://github.com/ramboz/servo.git ~/servo-v1
 copilot plugin marketplace add ~/servo-v1
 copilot plugin install servo-v1@servo-v1
 ```
@@ -69,50 +69,61 @@ you update is not protected: the Stop hook lets it stop unchecked on exit 2.
 `ready check` is stricter in beta.3: it refuses an oracle that already passes, crashes,
 or fails without printing a score.
 
-### Moving a target from beta.3 to the next beta
+### Moving a target from beta.3 to beta.4
 
-The Stop hook now blocks a stop when the gate runs out of time; beta.3's hook let the run
-stop unchecked. Copy `templates/stop-hook.sh` and `skills/ready/ledger.py` from the plugin
-over the copies in `.servo/`, and set the hook's timeout from 30 to 600 in
-`.claude/settings.json` (`timeout`) and `.github/hooks/servo-stop.json` (`timeoutSec`). Commit
-both. `launch` refuses a target without these changes. If your oracle can take more than 25
-seconds, also raise the limit: see "Gate time limit" in the `ready` skill.
+**Do this before the next unattended run.** Until then, beta.4's `launch` refuses the target and
+names what is missing, except for step 4, which nothing checks. A spec-oracle that points at the
+plugin's `checks.py` returns an environment error (exit 2) once the old plugin folder is gone,
+and always did in CI; step 3 repairs both. The steps were rehearsed on a target with required
+checks and on one without.
 
-That hook also compares the files that decide the score with the versions you approved, and only
-a run started with a command from the new `launch` can end as `pass`. Throw away commands that an
-older `launch` printed. From now on, a change to `oracle.sh`, the approved checks or servo's own
-files in `.servo/`, including a new `gate_timeout_seconds`, needs `check` and `approve` again. So
-does a change to `.claude/settings.json` or `.github/hooks/servo-stop.json`.
+1. Copy `templates/stop-hook.sh` and `skills/ready/ledger.py` from the plugin over the copies
+   in `.servo/`. **Leave `.servo/gate.py` alone.** beta.4's only adds ignore files for its own
+   logs, which step 4 covers. With required checks, `install` in step 3 replaces it for you, and
+   refuses (`approved artifact modified`) if you copied it first.
+2. Set the hook's timeout from 30 to 600 in `.claude/settings.json` (`timeout`) and
+   `.github/hooks/servo-stop.json` (`timeoutSec`). The hook now blocks a stop when the gate runs
+   out of time; beta.3's let the run stop unchecked. If your oracle can take more than 25
+   seconds, also raise the limit: see "Gate time limit" in the `ready` skill.
+3. For each spec-oracle, run `generate`, `approve` and `install` of the new plugin's
+   `oracle_overlay.py`, with the options you first used (such as `--weight` and
+   `--enable-required`). Your checks and `THRESHOLD` are kept. In a repo with the servo-gate
+   workflow, this now puts a copy of the check engine beside the checks, so CI can run it.
+4. Put `/ready/`, `/runs/`, `/gate-runs/`, `/judge/ledger.jsonl`, `/judge/shots/` and
+   `__pycache__/` in `.servo/.gitignore`, one per line, as `init` now does. A file that git
+   already tracks stays tracked until you run `git rm --cached` on it.
+5. Write `.servo/launch.json`: the test commands the worker may run and how long it may run
+   (`{"allowed_commands": ["python3 -m pytest"], "timeout_minutes": 40}`; see "What a worker
+   may run" in the `ready` skill). Claude needs it and Copilot reads it too. Each command is
+   granted as written (on Copilot its rule may match by prefix) and must start with a known
+   test runner. servo grants git and `./oracle.sh` itself. If the file names no command, the
+   worker can run the tests only through `./oracle.sh`.
+6. Make sure there is a perimeter file with only `allow` (required) and `deny`, both lists of
+   path globs. What the worker may edit now comes from it (bug 008). Any other key is refused
+   (`mutation_perimeter_invalid`), also a `note`, which beta.3 accepted.
+7. Remove any `permissions.allow` rule for edits (`Edit`, `Write`) or for every command (`Bash`)
+   from the project's `.claude/settings.json`: `launch` refuses it, since it would widen the
+   perimeter.
+8. Run `/servo-v1:quality-gate`. It must not report an environment error. Commit, then run
+   `ready check` with `--mutation-perimeter`, and `approve`, for every goal. An approval from
+   beta.3 is refused.
 
-If you already did this between 2026-12-21 and bug 013's fix, copy `skills/ready/ledger.py`
-once more, commit, and run `check` and `approve` again. On Python 3.9 to 3.12 the earlier copy
-can crash on a link that points to itself, and that stop is neither blocked nor recorded. On a Mac
-it also takes a file hidden by its permissions for a missing one, so a worker could still pass.
-`launch` cannot tell the two copies apart.
+Throw away commands that an older `launch` printed: the hook compares the files that decide the
+score with the versions you approved, and only a run started with a command from the new `launch`
+can end as `pass`. From now on, a change to `oracle.sh`, the approved checks or servo's own files
+in `.servo/`, including a new `gate_timeout_seconds`, needs `check` and `approve` again. So does a
+change to `.claude/settings.json` or `.github/hooks/servo-stop.json`. The printed command is
+complete: if a dispatcher of yours adds flags to it, drop them.
 
-Launching Claude needs `.servo/launch.json`: the test commands the worker may run and how
-long it may run (`{"allowed_commands": ["python3 -m pytest"], "timeout_minutes": 40}`; see
-"What a worker may run" in the `ready` skill). Copilot reads it too. Each command is granted
-as written (on Copilot its rule may match by prefix) and must start with a known test
-runner. Remove `python3` and the `git` entries that `init` wrote before: servo grants git and
-`./oracle.sh` itself, and `launch` refuses them. What the worker may edit comes from the mutation perimeter (bug 008), which
-names no commands. It must be valid (`allow` is required), and an approval from before bug 008
-names none, so `launch` refuses it (`no_perimeter`). Commit both files, then run `check` and
-`approve` again. `launch --jig` is gone: a worker under jig's unattended Stop hook hands off.
-If a dispatcher of yours adds flags to the printed command, drop them: the command is complete.
-Remove any `permissions.allow` rule for edits (`Edit`, `Write`) or for every command (`Bash`) from the project's
-`.claude/settings.json`: `launch` refuses it, since it would widen the perimeter.
+**If you ran `v1-poc` between beta.3 and beta.4**, also:
 
-`init` now writes `.servo/.gitignore`. To get the same in an existing target, put `/ready/`,
-`/runs/`, `/gate-runs/`, `/judge/ledger.jsonl`, `/judge/shots/` and `__pycache__/` in that
-file, one per line. A file that git already tracks stays tracked until you run
-`git rm --cached` on it and commit.
-
-In a repo with the servo-gate workflow, a spec-oracle now keeps a copy of the check engine
-beside its checks. One made with beta.3 points at the plugin on your machine, so it can only
-fail in CI. For each spec-oracle, run `generate`, `approve` and `install` of the new plugin's
-`oracle_overlay.py` again, with the options you first used, and commit. Then `ready check` and
-`approve` every goal again.
+- copy `ledger.py` again, even if you did on 2026-12-21. On Python 3.9 to 3.12 the first copy can
+  crash on a link that points to itself, and that stop is neither blocked nor recorded. On a Mac
+  it also takes a file hidden by its permissions for a missing one, so a worker could still pass.
+  `launch` cannot tell the two copies apart;
+- remove `python3` and the `git` entries that `init` wrote to `.servo/launch.json`, and move
+  `commands` from the perimeter to `allowed_commands` there. `launch --jig` is gone: a worker
+  under jig's unattended Stop hook hands off.
 
 ### Moving a target from beta.1
 
