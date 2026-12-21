@@ -185,6 +185,12 @@ if sys.platform == "darwin":  # can be loaded, but not looked at: must not pass 
         "chmod -h 000 .servo/_common/fidelity_eval.py")
 
 
+# Bug 014: root enters a folder whatever its mode, so it finds an empty `y` there, which changes no
+# score. The hook still blocks; it just has nothing to name.
+AS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
+NEEDS_PERMISSIONS = pytest.mark.skipif(AS_ROOT, reason="root ignores the folder's mode (bug 014)")
+
+
 def test_an_unreadable_link_is_not_a_missing_file(tmp_path, monkeypatch):
     """Bug 013's review: Python 3.9 to 3.12 raise when they resolve one, yet it still opens."""
     realpath = os.path.realpath
@@ -264,7 +270,8 @@ def unlock(target):
             subprocess.run(["chmod", "-N", str(target / ".servo" / rel)], capture_output=True)
 
 
-@pytest.mark.parametrize("what", WEAKEN)
+@pytest.mark.parametrize("what", [
+    pytest.param(w, marks=NEEDS_PERMISSIONS) if "cannot be entered" in w else w for w in WEAKEN])
 @pytest.mark.parametrize("host,args", HOSTS)
 def test_a_launched_worker_cannot_pass_by_weakening_its_oracle(
         target, tmp_path, unlock, host, args, what):

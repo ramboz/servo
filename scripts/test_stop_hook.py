@@ -425,7 +425,14 @@ def test_a_forged_bytecode_file_is_not_run(tmp_path):
     assert log({"tmp": tmp_path})[0]["changed"] == ["oracle.sh"]
 
 
-@pytest.mark.parametrize("cache", ["plain", "read-only", "a link"])
+# Bug 014: root ignores a folder's mode. As root the hook still blocks: it lists a folder that
+# cannot be listed and names the file inside, and it deletes a read-only `__pycache__`.
+AS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
+NEEDS_PERMISSIONS = pytest.mark.skipif(AS_ROOT, reason="root ignores the folder's mode (bug 014)")
+
+
+@pytest.mark.parametrize("cache", [
+    "plain", pytest.param("read-only", marks=NEEDS_PERMISSIONS), "a link"])
 def test_forged_bytecode_beside_an_approved_script_is_not_run(tmp_path, cache):
     """The judge loads a helper from its own folder, and Python reads the cached copy."""
     slow_target(tmp_path, "python3 checks/run.py\n")
@@ -524,6 +531,7 @@ def test_a_new_file_that_a_check_would_load_does_not_pass(tmp_path, new):
     assert row["decision"] == "block" and row["changed"] == [new]
 
 
+@NEEDS_PERMISSIONS
 @pytest.mark.parametrize("where", ["checks", "checks/argparse"])
 def test_a_folder_that_cannot_be_listed_does_not_pass(tmp_path, where):
     """Python and Node still load a file from it by name."""
