@@ -26,41 +26,65 @@ runner edits, so a run that relaxes a check and rewrites its recorded hash, or
 deletes `--enforce-freeze` from the spliced block in `oracle.sh`, is scored as
 if nothing happened (ADR-0054 Context, facts 1–2).
 
-This spec moves the **expected values** to the base commit for every tracked
-gating artifact, in three slices:
+This spec moves the **expected values** to a commit — the default-branch
+merge-base, or the run's start commit — for every tracked gating artifact, in
+three slices:
 
 - **045-01** — the spec-oracle freeze (`checks.py --enforce-freeze`) reads its
-  approval record from the base copy of `checks.json`. It also introduces the
-  anchor resolver the other two slices reuse.
-- **045-02** — unattended scoring refuses when `oracle.sh` differs from its base
-  copy, which pins the threshold default, component weights and list, and the
-  spliced score functions (including the freeze flag itself).
+  approval record from the anchor's copy of `checks.json`. It also introduces
+  the layered anchor resolver the other two slices reuse, and has the loop
+  drivers hand it their start commit.
+- **045-02** — unattended scoring refuses when `oracle.sh` differs from its
+  anchor copy, which pins the threshold default, component weights and list,
+  and the spliced score functions (including the freeze flag itself).
 - **045-03** — eval-authoring components' `validate_freeze` reads its frozen
-  definition from the base copy of the tracked spec-dir config; preset evals
+  definition from the anchor copy of the tracked spec-dir config; preset evals
   with no tracked definition are stamped as worktree-anchored.
 
-**Anchor resolution (all slices).** A configured base (`SERVO_FREEZE_BASE`, or
-`loop.py --freeze-base`), else the merge-base of `HEAD` with the default branch
-from local refs (`origin/HEAD` → `main` → `master`), else no anchor. No network
-call in the score path. Every result names its anchor:
-`freeze_anchor: {kind: base, ref, source}` or `{kind: worktree, reason}`.
+**Anchor resolution (all slices)** (ADR-0054 constraint 2). Per artifact, the
+first of these whose tree has a copy of it:
 
-**What this means for the workflow.** The base copy is authoritative when it
-exists. To loop on a branch against an anchored oracle:
+1. a configured base (`SERVO_FREEZE_BASE`, or `loop.py --freeze-base`); one
+   that does not resolve is an error;
+2. the merge-base of `HEAD` with the default branch. The name is the target of
+   `refs/remotes/origin/HEAD` when set (minus `origin/`), else `main`, else
+   `master`; the local branch of that name is used when it exists, else
+   `refs/remotes/origin/<name>`;
+3. the run's start commit (`SERVO_FREEZE_START`, which both loop drivers set
+   from their recorded `start_head`);
+4. the working tree, never silently.
 
-1. Plan, install and approve the oracle, and **commit the approval on the base**
-   (in practice, land the spec and its approved oracle before the
-   implementation branch), or
-2. pass `--freeze-base <ref>` naming a reviewed commit that carries the
+A configured base replaces layer 2, not layer 3. No network call in the score
+path. Every result names its anchor: `freeze_anchor: {kind: base, ref, source}`
+or `{kind: worktree, reason}`. `kind: base` means a commit from any of layers
+1–3; `source` is `configured`, `merge_base` or `start_commit`. A
+`start_commit` or worktree stamp also carries `reason`, saying why layer 2 was
+not used.
+
+**What this means for the workflow.** The first copy found is authoritative,
+and a merge-base copy wins over the start commit's. To loop on a branch against
+an anchored oracle:
+
+1. Plan, install and approve the oracle, and **commit the approval on the local
+   default branch** before branching (in practice, land the spec and its
+   approved oracle before the implementation branch). No push is needed; a CI
+   checkout with no local default branch reads `origin/<name>`, so there it
+   means push and fetch. Or
+2. commit it on the branch before the run starts. Edits during the run are then
+   refused against the start commit; earlier branch commits are not checked.
+   Or
+3. pass `--freeze-base <ref>` naming a reviewed commit that carries the
    approval. The choice is recorded in every result, so it is visible in review.
 
-An oracle that exists only on the branch still runs, anchored to the worktree,
-and says so on stderr and in its evidence. An approved oracle on the base that
-the branch has modified is refused.
+An oracle that was never committed still runs, anchored to the worktree, and
+says so on stderr and in its evidence. An approved oracle on the base that the
+branch has modified is refused.
 
 **Non-goals.**
-- A sandbox. Bypassing the anchor needs a git ref write, which the runner is told
-  not to do (`agents/runner.md:92`) and the reflog records; it is not prevented.
+- A sandbox. Bypassing the anchor needs a git ref write (or, for a resumed loop,
+  a new commit plus an edit to its `state.json`), which the runner is told not
+  to do (`agents/runner.md:92`); a ref write shows in the reflog. It is not
+  prevented.
 - Changing *what* is hashed (ADR-0022, ADR-0005 clause 2 stay as they are).
 - Untracked `.servo/` copies (installed `score.py` / `fidelity_eval.py`,
   `install.json`, `required-policy.json`): no base copy exists; they stay
@@ -98,13 +122,29 @@ the branch has modified is refused.
   reads a repo-relative path from a subdirectory target and from a linked
   worktree. A missing path and an unknown rev both exit 128, so the resolver
   verifies the rev before testing the path.
+- **Probed 2026-12-21 (code read):** both loop drivers refuse a fresh run on
+  dirty tracked files, then record `start_head` (`skills/agent-loop/loop.py:4442-4455`,
+  `:4501`; goal driver `:5396-5403`, `:5452`); the dirty check ignores untracked
+  files (`:2068-2097`); a resume keeps the persisted value (`:4496-4500`). Both
+  drivers' gate calls go through `_invoke_gate` (`:3776`; `:4866`, `:5644`).
+  The meta-judge (`templates/meta-judge.sh.template:55`) and heartbeat's
+  `_run_gate_json` (`skills/heartbeat/heartbeat.py:1707`, reused by campaign)
+  have no start commit.
 - **Unverified:** targets resolve a default branch from local refs.
   `skills/heartbeat/heartbeat.py:471-473` records that `origin/HEAD` is unset on
-  many clones; `main`/`master` covers the common case, and anything else falls
-  back visibly.
+  many clones; `main`/`master`, local branch first, covers the common case, and
+  anything else falls to the start commit or the worktree, visibly.
+- **Unverified (ADR-0054's load-bearing assumption):** approved oracles exist on
+  the default branch before branch runs score them. Overlays are per slice
+  (`docs/architecture.md:262`), so a slice planned on its own branch lands on
+  layer 3 or the worktree unless its oracle is landed first. Observed through
+  the stamps this spec writes: count `freeze_anchor.source` / `reason` over the
+  spec-oracle ledger rows (045-01 AC4), the eval ledger records (045-03 AC3–AC4)
+  and the gate ledger spec 046-02 writes. ADR-0054 kill criterion 1 reads that
+  count.
 - **Unverified:** CI checkouts that run servo fetch the base commit. A depth-1
-  clone falls back to the worktree anchor; 045-01's stderr line makes that
-  visible.
+  clone has no merge-base: it falls to the start commit when a loop runs there,
+  else to the worktree; 045-01's stderr line makes either visible.
 
 ## Decomposition
 
@@ -115,12 +155,13 @@ SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
 - **Interfaces** (the split axis): one slice per place a freeze is verified —
   `checks.py --enforce-freeze` (045-01), the gate and its unattended callers
   (045-02), the shared eval harness `validate_freeze` (045-03).
-- **Paths** (inside each slice): base copy present and matching / present and
-  differing / present but not approved / absent / no anchor at all.
+- **Paths** (inside each slice): copy at the anchor present and matching /
+  present and differing / present but not approved / absent at the merge-base
+  but present at the start commit / absent at every layer / no anchor at all.
 - **Data:** tracked artifacts are anchored; untracked `.servo/` copies are
   stamped and named as the residual.
-- **Rules:** the base copy is authoritative when present; the fallback is
-  explicit and recorded.
+- **Rules:** the first copy found is authoritative, and a merge-base copy wins
+  over the start commit's; every fallback is explicit and recorded.
 
 **Anti-horizontal-phasing.** 045-01 alone stops a branch or a loop run from
 relaxing an approved spec-oracle and rewriting its hash. 045-02 alone stops a run
@@ -130,6 +171,6 @@ definitions. Each ships a refusal a user can observe.
 
 ## Slices
 
-- [045-01 — spec-oracle-base-anchor](slice-01-spec-oracle-base-anchor.md) — anchor resolver + spec-oracle freeze reads its approval record from the base copy; explicit worktree fallback.
-- [045-02 — oracle-sh-base-anchor](slice-02-oracle-sh-base-anchor.md) — unattended gate calls refuse an `oracle.sh` that differs from its base copy; threshold source recorded.
-- [045-03 — eval-freeze-base-anchor](slice-03-eval-freeze-base-anchor.md) — eval-authoring definitions anchored to their tracked base copy; presets stamped worktree-anchored.
+- [045-01 — spec-oracle-base-anchor](slice-01-spec-oracle-base-anchor.md) — layered anchor resolver + spec-oracle freeze reads its approval record from the anchor copy; the loop passes its start commit; explicit start-commit / worktree stamps.
+- [045-02 — oracle-sh-base-anchor](slice-02-oracle-sh-base-anchor.md) — unattended gate calls refuse an `oracle.sh` that differs from its anchor copy; threshold source recorded.
+- [045-03 — eval-freeze-base-anchor](slice-03-eval-freeze-base-anchor.md) — eval-authoring definitions anchored to their tracked anchor copy; presets stamped worktree-anchored.

@@ -25,8 +25,9 @@ reuse in 049-02 — while every case and eval without it behaves exactly as toda
 - ⬜ jig [ADR-0073](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0073-repo-verify-skill-contract.md)
   Accepted and jig spec 128-01 DONE, so the declaration format (top-level
   `verify-command:` or `metadata.verify-command`, decided by 128-01's host probe)
-  is fixed. This slice is written to ADR-0073 point 3 as proposed: one command,
-  no arguments, exit `0` pass / `1` fail / `2` environment error. Cross-repo
+  is fixed. This slice is written to ADR-0073 point 3 as revised: one command,
+  no arguments, exit `0` pass / `1` the check failed / any other non-zero could
+  not run (jig ADR-0068's custom-command contract). Cross-repo
   dependencies cannot be expressed in `dependencies:` (the validator accepts
   only local `NNN-MM` / `adr-NNNN` tokens), so this item is checked by hand.
 - ⬜ The spec's contract assumptions re-checked against the accepted jig

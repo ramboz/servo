@@ -1,7 +1,7 @@
 ---
 status: DRAFT
 dependencies: [adr-0053]
-last_verified: 2026-11-21
+last_verified: 2026-12-21
 ---
 
 <!-- jig self-defining vocabulary (soft, forward-only): expand each acronym on
@@ -23,11 +23,15 @@ model they measured, so any change to those marks the results stale.
 
 **DoR:**
 - ⬜ [ADR-0053](../../decisions/adr-0053-judge-regression-rescore.md) Accepted.
-- ⬜ The owner has agreed who pays for runs (one judge call per case per run) and
-  that no CI step requires a billed run (ADR-0053 Open questions).
-- ✅ If jig [spec 126](https://github.com/ramboz/jig/blob/main/docs/specs/126-reviewer-recall-eval/spec.md)
-  has landed, its case format has been read and adopted where it fits; this
-  slice does not depend on it.
+- ⬜ The owner has agreed who pays for runs (one judge call per case per run)
+  (ADR-0053 Open questions).
+- ✅ No CI step requires a billed run (owner, 2026-12-21; ADR-0053 Open
+  questions).
+- ⬜ The current case format of jig
+  [spec 126](https://github.com/ramboz/jig/blob/main/docs/specs/126-reviewer-recall-eval/spec.md)
+  has been read and AC1's case layout aligned with it (owner, 2026-12-21:
+  align). 126 is DRAFT as of 2026-12-21; no code is shared, so this slice does
+  not wait for 126 to land, and any later divergence goes in the deviation log.
 
 **Acceptance Criteria:**
 

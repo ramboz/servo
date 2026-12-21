@@ -91,7 +91,9 @@ jig-side change.
   append-only") gains one more append-only file in `.servo/gate-ledger.jsonl`;
   that entry's resolution trigger covers it.
 - Freeze anchoring — [spec 045](../045-base-anchored-freeze/spec.md). 046
-  records 045's `freeze_anchor` when present and defines nothing about it.
+  records 045's `freeze_anchor` verbatim when present (its `kind`, `source`
+  and `reason` values are 045's) and defines nothing about it. ADR-0054's kill
+  criterion 1 is counted partly from these records.
 - Binding `judge_audit` records (`skills/eval-authoring/eval_authoring.py:1751-1775`)
   to a judge definition — that belongs to
   [spec 048](../048-judge-regression-set/spec.md).

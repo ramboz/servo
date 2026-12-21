@@ -1,7 +1,7 @@
 ---
 status: DRAFT
 dependencies: [045-01, adr-0054, adr-0002, adr-0004]
-last_verified: 2026-11-21
+last_verified: 2026-12-21
 arch_review: true
 ---
 
@@ -17,7 +17,8 @@ arch_review: true
 ## Slice 045-02 — oracle-sh-base-anchor
 
 **Goal:** Unattended scoring refuses when the working tree's `oracle.sh` differs
-from its base copy, so a run cannot change the threshold default, the component
+from its anchor copy (045-01's layers), so a run cannot change the threshold
+default, the component
 weights or list, or the spliced score functions (including the
 `--enforce-freeze` flag 045-01 relies on) that judge it. Attended `gate.py` runs
 are unchanged: the developer owns `oracle.sh` (`docs/product-vision.md:176`).
@@ -41,27 +42,34 @@ mode's pins as they are.
 
 1. **Anchored gate refuses a modified oracle.** `gate.py <target>
    --freeze-anchor base` resolves the anchor with 045-01's resolver (one
-   implementation). When the base has a copy of `oracle.sh` and the working
-   tree's bytes differ, the gate exits 2 with `status: env_error`,
+   implementation, same layers). When a layer has a copy of `oracle.sh` and the
+   working tree's bytes differ, the gate exits 2 with `status: env_error`,
    `reason: oracle_modified_vs_base`, without running the oracle; the message
-   names the base commit and suggests `git diff <sha> -- oracle.sh`.
+   names the anchor commit and its source and suggests
+   `git diff <sha> -- oracle.sh`.
 2. **Matching oracle scores as today, with the anchor recorded.** When the bytes
    match, the oracle runs unchanged and the JSON payload (v1 and v2) adds
    `freeze_anchor`. This is an additive field under ADR-0002 clause 2;
    `schema_version` stays 1, and absent means unanchored.
-3. **Explicit fallback.** With no anchor, or no `oracle.sh` at the anchor, the
-   oracle runs, the payload carries `freeze_anchor: {kind: "worktree", reason}`,
-   and stderr carries one line saying so.
+3. **Explicit fallback.** Below layer 2 the payload carries 045-01 AC4's stamp
+   (`source: "start_commit"` with `reason`, or `kind: "worktree"` with
+   `reason`) and stderr carries one line saying so; with no copy of
+   `oracle.sh` at any layer, the oracle runs as today.
 4. **Unattended callers ask for the anchor.** `loop.py`'s `_invoke_gate`
    (`loop.py:3776`, both drivers: `:4866`, `:5644`), heartbeat's
    `_run_gate_json` (`skills/heartbeat/heartbeat.py:1707`, which campaign's
    advisory re-check reuses) and the meta-judge script
-   (`templates/meta-judge.sh.template:55`) pass `--freeze-anchor base`.
-   `loop.py --freeze-base <ref>` exports `SERVO_FREEZE_BASE` to the gate and
-   records `freeze_anchor` in `state.json` (additive under ADR-0004). Fixture: a
-   loop whose runner lowers the `THRESHOLD` default in `oracle.sh` halts on an
-   `oracle_modified_vs_base` env-error instead of recording a pass. In the
-   meta-judge, the refusal fails open like every gate env-error there
+   (`templates/meta-judge.sh.template:55`) pass `--freeze-anchor base`. Only
+   the loop drivers also carry `SERVO_FREEZE_START` (045-01 AC1); heartbeat,
+   campaign and the meta-judge have no start commit and resolve the configured
+   base, the merge-base, then the worktree. The goal driver's in-transcript
+   gate runs, issued by the agent (`loop.py:5111`), are not the verdict and are
+   unchanged. `loop.py --freeze-base <ref>` exports `SERVO_FREEZE_BASE` to the
+   gate and records `freeze_anchor` in `state.json` (additive under ADR-0004).
+   Fixture: a loop whose runner lowers the `THRESHOLD` default in `oracle.sh`
+   halts on an `oracle_modified_vs_base` env-error instead of recording a pass,
+   once with `oracle.sh` at the merge-base and once only at the start commit. In
+   the meta-judge, the refusal fails open like every gate env-error there
    (`skills/oracle-hook/SKILL.md:71`).
 5. **Attended default unchanged.** `gate.py <target>` without the flag produces
    the same payload and exit code as today and makes no git call.

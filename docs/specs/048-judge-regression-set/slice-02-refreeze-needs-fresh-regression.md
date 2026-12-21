@@ -1,7 +1,7 @@
 ---
 status: DRAFT
 dependencies: [adr-0053, 048-01]
-last_verified: 2026-11-21
+last_verified: 2026-12-21
 arch_review: true
 ---
 
@@ -18,13 +18,15 @@ arch_review: true
 
 **Goal:** When an eval that has a regression set is re-frozen with a changed
 judge fingerprint, the freeze requires a test-split regression record for the
-new fingerprint against the current set — or an explicit acknowledgement
-recorded as unaudited — and stamps the result on the approval. The numbers are
-shown, never enforced; score time is untouched.
+new fingerprint against the current set — one that left out the change
+author's labels, when the assertion half changed — or an explicit
+acknowledgement recorded as unaudited, and stamps the result on the approval,
+saying which half changed. The numbers are shown, never enforced; score time is
+untouched (ADR-0053 constraint 5).
 
 **DoR:**
 - ⬜ [ADR-0053](../../decisions/adr-0053-judge-regression-rescore.md) Accepted;
-  048-01 DONE (the set, the fingerprint and the bound record).
+  048-01 DONE (the set, both fingerprint halves and the bound record).
 - ✅ Re-probed: the three freeze paths (`eval_authoring.py:1290-1320`,
   `design_eval.py:237-296`, `content_fidelity.py:115-142`) and design-eval's
   `reviewed` / `self_approved` provenance, the pattern this slice mirrors
@@ -35,31 +37,44 @@ shown, never enforced; score time is untouched.
 1. **No set, no change.** Freezing an eval with no regression set behaves
    byte-identically to today on all three freeze paths.
 2. **A changed fingerprint needs a fresh record.** For an eval with a regression
-   set whose judge fingerprint differs from the one stamped at its last approval
-   (or that has never been approved), freeze looks for a `mode: regression`,
-   `split: test` record whose fingerprint and set hash match the config being
-   frozen. With none, freeze refuses with an `EnvError` that names the command
-   to run (`audit <eval> --regression`) and the acknowledgement flag.
-3. **Freshness, not a pass mark.** A matching record lets freeze proceed
+   set, freeze compares the config's machinery and assertion fingerprints
+   (048-01 AC5) with those in the `regression_audit` stamp of its last
+   approval. If either differs, or there is no earlier stamp, freeze looks for
+   a `mode: regression`, `split: test` record whose two fingerprint halves and
+   set hash match the config being frozen. With none, freeze refuses with an
+   `EnvError` that names the command to run (`audit <eval> --regression`) and
+   the acknowledgement flag.
+3. **An assertion change needs non-author labels.** When the assertion half
+   differs — or there is no earlier stamp, which covers a first approval and an
+   eval approved before this slice — the matching record must have a non-null
+   `author` (048-01 AC6). A record without one is refused with the same
+   `EnvError`, naming `--author`.
+4. **Freshness, not a pass mark.** A matching record lets freeze proceed
    whatever its metrics or recommendation say. Freeze prints the metrics and the
-   recommendation, and stamps `regression_audit` (record timestamp, fingerprint,
-   set hash, metrics, recommendation) on the config beside the other approval
-   fields — outside `definition_hash`.
-4. **Explicit acknowledgement.** `--acknowledge-no-regression` (or its
+   recommendation, and stamps `regression_audit` (record timestamp, both
+   fingerprint halves, set hash, `change: machinery|assertion`, `author`,
+   metrics, recommendation) on the config beside the other approval fields —
+   outside `definition_hash`. For an assertion change, freeze prints, and the
+   stamp records, that the numbers are not like-for-like with the previous
+   stamp.
+5. **Explicit acknowledgement.** `--acknowledge-no-regression` (or its
    environment-variable twin, mirroring design-eval's
    `SERVO_DESIGN_EVAL_ACK_EXCLUSIONS`) lets freeze proceed and stamps
-   `regression_audit: {"status": "unaudited", ...}`. It is never silently
+   `regression_audit: {"status": "unaudited", ...}` with both fingerprint
+   halves, so the next freeze can compare against it. It is never silently
    upgraded to audited.
-5. **Only judge changes trigger it.** A re-freeze that leaves the judge
-   fingerprint unchanged (for example, only the eval's dataset cases changed)
-   needs no new record and keeps the last `regression_audit` stamp as it was.
-6. **Score time unchanged.** For every fixture above, the installed component's
+6. **Only judge changes trigger it.** A re-freeze that leaves both fingerprint
+   halves unchanged (for example, only the eval's dataset cases or a reference
+   changed — the set carries its own references) needs no new record and keeps
+   the last `regression_audit` stamp as it was.
+7. **Score time unchanged.** For every fixture above, the installed component's
    score, `oracle.sh` and `gate.py` results are identical before and after the
    stamp; `validate_freeze` ignores the stamp. The refinement-todo deferral
    "Judge-audit → composite gating" is untouched.
-7. **Docs.** The eval-authoring, design-eval and content-fidelity `SKILL.md`
-   freeze sections describe the check, the acknowledgement, and that it does not
-   gate on the numbers. Surface-tested.
+8. **Docs.** The eval-authoring, design-eval and content-fidelity `SKILL.md`
+   freeze sections describe the check, the two fingerprint halves, the
+   non-author rule for assertion changes, the acknowledgement, and that it does
+   not gate on the numbers. Surface-tested.
 
 **DoD:**
 - [ ] All ACs pass; full test suite green (no regressions).
@@ -102,7 +117,8 @@ from the count.
 **Anti-horizontal-phasing check:** After this slice, switching a regression-backed
 eval to a new judge model cannot be approved without either the new model's
 numbers on the frozen set or a recorded statement that nobody checked — and the
-approved config says which.
+approved config says which. Narrowing its policy cannot be approved on its
+author's own labels.
 
 ### Deviation log (after reconciliation)
 

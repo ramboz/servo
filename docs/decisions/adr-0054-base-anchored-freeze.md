@@ -1,7 +1,7 @@
 ---
 status: Proposed
 dependencies: [adr-0005, adr-0022, adr-0023, adr-0024]
-last_verified: 2026-11-21
+last_verified: 2026-12-21
 frame_review: true
 ---
 
@@ -49,7 +49,7 @@ honest drift … not a sandbox — a runner that writes arbitrary files could
 rewrite both an artifact and its recorded hash." The defense is the
 `agents/runner.md:96` instruction plus human approval.
 
-Five facts shape the options:
+Six facts shape the options:
 
 1. **An in-file integrity value is forgeable by a writer of that file**
    (`checks.py:907-912` says so). A run that relaxes a check and recomputes
@@ -72,6 +72,12 @@ Five facts shape the options:
 5. **The loop never commits.** `agents/runner.md:92` ("Don't commit or push")
    and `loop.py:2186-2187` ("The loop performs no git writes"), so every runner
    edit during a run is uncommitted — out of reach of any committed copy.
+6. **The loop already records a start commit.** Both drivers refuse a fresh
+   run whose tracked files are dirty, then record `start_head` in `state.json`
+   (loop driver `loop.py:4442-4455`, `:4501`; goal driver `:5396-5403`,
+   `:5452`). With fact 5, that commit's copy of a tracked artifact is the copy
+   the run started from. Two gaps: the dirty check ignores untracked files
+   (`loop.py:2068-2097`), and `--allow-dirty` skips it.
 
 ## Decision Options Considered
 
@@ -83,7 +89,7 @@ Five facts shape the options:
   deliberate rewrite is a prose instruction, which servo's own record shows
   cannot fail on its own.
 
-### Option B: Base-ref anchoring — expected values read from the base commit (chosen)
+### Option B: Base-ref anchoring — expected values read from the base commit (chosen, layered with F)
 For tracked gating artifacts, read the approval record from the copy at a base
 ref (`git show <base>:<path>`, read-only) instead of the working-tree copy, with
 an explicit, recorded fallback to the working tree when no base copy exists.
@@ -93,9 +99,11 @@ an explicit, recorded fallback to the working tree when no base copy exists.
   directly; oracle changes become ordinary diffs against the base that a
   reviewer sees.
 - **Cons:** workflow cost — an approval or install must land on the base before
-  a run on a branch can rely on it; covers tracked files only (fact 4); needs a
-  resolvable base (shallow clones and unset default branches fall back); still
-  not a sandbox (a process that can write git refs can move the base).
+  a run on a branch can rely on it (overlays are per slice,
+  `docs/architecture.md:262`, so a slice planned on its own branch has no base
+  copy); covers tracked files only (fact 4); needs a resolvable base (shallow
+  clones and unset default branches fall back); still not a sandbox (a process
+  that can write git refs can move the base).
 
 ### Option C: Sign the approval record with an HMAC key held outside the worktree
 Approval signs the frozen record with a keyed hash (HMAC, hash-based message
@@ -123,41 +131,101 @@ keychain.
   portable equivalent. Worth adopting opportunistically where a host offers
   it, not as servo's contract.
 
+### Option F: Run-start anchoring — expected values read from the run's recorded start commit
+Read the approval record from `git show <start_head>:<path>`, the commit the
+loop recorded before its first iteration (fact 6).
+- **Pros:** available on every git-backed loop run with no default branch, no
+  fetch and no land-first workflow; catches every edit made during the run,
+  since the loop never commits (fact 5); a runner commit moves `HEAD`, not the
+  recorded `start_head`; reuses a value servo already records.
+- **Cons:** trusts whatever the branch committed before the run — a check
+  relaxed and re-hashed in an earlier branch commit becomes the expected value;
+  only the loop drivers have one (not the meta-judge, nor heartbeat's dispatch
+  and campaign re-checks); an oracle left untracked at start has no copy; under
+  `--allow-dirty` the starting tree differs from `start_head`; a resumed run
+  reads `start_head` back from its `state.json` under the git-ignored
+  `.servo/runs/`, which the runner can write.
+
+B and F guard different things: B, everything the branch changed since it left
+the default branch; F, only what the run changed. F's weakness (earlier branch
+commits) is what B covers, and B's gap (no base copy) is where F still works.
+
 ## Recommended Decision
 
-**Option B**, with six load-bearing constraints. The exact mechanism (resolver
-home, field names, environment plumbing) is spec 045's work, under test.
+**Option B, layered with Option F**, with six load-bearing constraints. The
+exact mechanism (resolver home, field names, environment plumbing) is spec
+045's work, under test.
 
-1. **Expected values come from the base copy.** Where a tracked gating artifact
-   has a copy at the anchor ref, its approval record — status, recorded hashes,
-   and in required mode `approved_required_binding` — is read from that copy.
-   The working tree's own recorded values are not consulted. *What* is hashed
+1. **Expected values come from the anchor copy.** Where a tracked gating
+   artifact has a copy at the anchor commit (constraint 2), its approval record
+   — status, recorded hashes, and in required mode `approved_required_binding`
+   — is read from that copy. The working tree's own recorded values are not
+   consulted. *What* is hashed
    does not change (ADR-0022, ADR-0005 clause 2).
-2. **Anchor resolution uses no network.** In order: an explicitly configured
-   base (recorded with the result; a configured base that does not resolve is
-   an error, not a fallback); else the merge-base of `HEAD` with the default
-   branch, resolved from local refs only (`origin/HEAD`, then `main`, then
-   `master`); else no anchor. Unlike `heartbeat.py:466-509`, the score path
-   never calls `gh`.
-3. **Fallback is explicit, never silent.** With no anchor, or no copy at the
-   anchor, today's working-tree check runs and every result says so
-   (`kind: worktree` plus a reason, and one stderr line). An oracle introduced
-   on a branch is therefore worktree-anchored, visibly, until it reaches the
-   base.
-4. **The base is authoritative when present.** A base copy that is draft,
-   stale, or approved with different hashes wins over the branch. Workflow
-   implication: **commit the approval on the base before a run on a branch
-   relies on it**, or configure the base explicitly to a reviewed commit.
+2. **The anchor is layered and uses no network.** For each artifact, the
+   anchor is the first of these that has a copy of it:
+   1. an explicitly configured base (`SERVO_FREEZE_BASE`, or
+      `loop.py --freeze-base`), recorded with the result; a configured base
+      that does not resolve is an error, not a fallback;
+   2. else the merge-base of `HEAD` with the default branch;
+   3. else the run's recorded start commit (fact 6), when the caller has one;
+   4. else the working tree (constraint 3).
+
+   Resolution is per artifact, so a slice's new overlay can sit on layer 3
+   while `oracle.sh` sits on layer 2. A configured base replaces layer 2, not
+   layer 3. On a fresh run the loop hands the gate its start commit from its
+   own memory, not from a file.
+
+   **The default branch is read locally, local branch first.** Its name is the
+   target of `refs/remotes/origin/HEAD` when set, stripped of `origin/` (as
+   `heartbeat.py:494-505` does), else `main`, else `master`. The ref is the
+   local branch of that name when it exists, else `refs/remotes/origin/<name>`
+   (a checkout that fetched only remote refs, as a CI checkout may). Local wins
+   because the approval is the developer's own commit: counting it only after a
+   push would push people toward configuring the base to the branch tip (kill
+   criterion 2). Against the runner both refs are equally out of reach
+   (constraint 6); the stronger guarantee comes from CI configuring the base to
+   the pull request's base commit. Unlike `heartbeat.py:466-509`, the score
+   path never calls `gh`.
+3. **Fallback is explicit, never silent.** An anchor below layer 2 says so on
+   every result — `source: start_commit` or `kind: worktree`, each with a reason
+   saying why layer 2 was not used — and in one stderr line. With no layer
+   holding a copy, today's working-tree check runs. An oracle never committed is
+   therefore worktree-anchored, visibly, until it is.
+4. **The first copy found is authoritative.** A copy that is draft, stale, or
+   approved with different hashes wins over the working tree, and a merge-base
+   copy wins over the start commit's, even when the branch holds a newer
+   approval. Workflow implication: **commit the approval before a run relies on
+   it.** Committed on the local default branch before branching (no push
+   needed), it is anchored at layer 2. Committed only on the branch, it gets
+   layer 3: edits during the run are refused, earlier branch commits are not
+   checked. In a checkout with no local default branch (CI), layer 2 reads
+   `origin/<name>`, so there the approval must be pushed and fetched. Or
+   configure the base explicitly to a reviewed commit. Under `--allow-dirty`, a
+   gating artifact edited but not committed before the run differs from every
+   commit copy and is refused like a runner's edit.
 5. **`oracle.sh` is anchored on unattended scoring only.** Servo-owned
    unattended callers (the loop, heartbeat and campaign re-checks, the
-   meta-judge) ask the gate to compare `oracle.sh` with its base copy. An
+   meta-judge) ask the gate to compare `oracle.sh` with its anchor copy. An
    attended bare `gate.py` run keeps today's behaviour: "The dev's `oracle.sh`
-   is theirs" (`docs/product-vision.md:176`).
+   is theirs" (`docs/product-vision.md:176`). **Who has a start commit:** both
+   loop drivers, which pass it on every `_invoke_gate` call (`loop.py:3776`;
+   loop driver `:4866`, goal driver's final gate `:5644`). The review listed the
+   goal driver among callers without one; it records `start_head` too
+   (`loop.py:5452`). Its in-transcript gate runs are issued by the agent inside
+   `claude -p` (`loop.py:5111`), are not the verdict (`:5640`), and keep the
+   attended default, as do a Routine's (`:5734-5748`). The meta-judge
+   (`templates/meta-judge.sh.template:55`) and heartbeat's `_run_gate_json`
+   (`skills/heartbeat/heartbeat.py:1707`, reused by the campaign re-check) have
+   no start commit: they use layers 1, 2 and 4, and the meta-judge fails open on
+   an anchored refusal like any gate env-error (`skills/oracle-hook/SKILL.md:71`).
 6. **Scope is stated, not implied.** Tracked artifacts only; untracked `.servo/`
    copies stay tripwire-only. This is still not a sandbox: bypassing the anchor
    now means writing a git ref, which the runner is told not to do
-   (`runner.md:92`) and which the reflog records. The guarantee is strongest
-   where the base comes from a remote the change cannot write (a CI checkout).
+   (`runner.md:92`) and which the reflog records — or, for a resumed loop,
+   writing a commit and pointing its `state.json` `start_head` at it. The
+   guarantee is strongest where the base comes from a remote the change cannot
+   write (a CI checkout).
 
 ### Relationship to existing ADRs
 
@@ -172,8 +240,10 @@ Nothing is superseded.
   tracked base copy; the change lands in the shared harness.
 - **ADR-0002** (gate contract) — anchored refusals are exit 2 with distinct
   reasons; the anchor is an additive payload field (clause 2).
-- **ADR-0008** / slice 003-07 dirty-tree preflight — complementary: the
-  preflight guards the start of a run, the anchor guards the middle.
+- **ADR-0008** / slice 003-07 dirty-tree preflight, and spec 042-04's
+  `start_head` — reused unchanged: the preflight is what makes the start commit
+  a faithful copy of the run's starting tree (layer 3); the anchor guards the
+  middle.
 - **ADR-0049** (campaigns) — the persisted per-item base sha is a natural
   configured base; Option C is rejected here for the same reason ADR-0049 found
   no servo-held secret.
@@ -192,10 +262,11 @@ Nothing is superseded.
   sees them.
 
 **Becomes harder:**
-- Approving or installing an oracle becomes a change that has to reach the base
-  (or the base is configured explicitly) before an anchored run trusts it.
-- CI checkouts must fetch the base (a depth-1 clone falls back to the worktree
-  anchor).
+- Approving or installing an oracle becomes a commit that has to exist before
+  an anchored run trusts it: on the default branch for the full anchor, on the
+  branch for in-run protection only (or the base is configured explicitly).
+- CI checkouts must fetch the base (a depth-1 clone falls back to the start
+  commit when a loop runs there, else to the worktree).
 - Each enforced score adds a few read-only git processes per component.
 - The threat-model paragraph in `docs/architecture.md` has to be rewritten to
   match.
@@ -212,16 +283,33 @@ Nothing is superseded.
   worktree fallback.
 - **Unverified:** typical targets resolve a default branch locally.
   `heartbeat.py:471-473` notes `origin/HEAD` is unset on many clones; the
-  `main`/`master` heuristic covers the common case.
+  `main`/`master` names, local branch first, cover the common case, and a
+  target with neither falls to layer 3 or the worktree, visibly.
+- **Unverified, and load-bearing for layer 2:** approved oracles exist on the
+  default branch before branch runs score them. Overlays are per slice
+  (`docs/architecture.md:262`), so a slice planned on its own branch has no
+  merge-base copy unless its oracle lands first, and servo has no committed
+  overlay of its own to show which happens (no `*/oracle/*/checks.json` in
+  `git ls-files`, 2026-12-21). **Observed by** the anchor stamps: the share of
+  enforced evaluations with `source: merge_base`, against `source:
+  start_commit` or `kind: worktree` with reason `no_base_copy`, counted over the
+  spec-oracle ledger rows (spec 045-01), the eval ledger records (045-03) and
+  the gate ledger spec 046 writes (`.servo/gate-ledger.jsonl`). Kill criterion 1
+  reads this count.
 - **Unmeasured:** the per-score cost of the extra git calls is small next to
   component runtime.
 
 ## Kill criteria
 
-- **The fallback dominates.** If most anchored evaluations in practice come out
-  worktree-anchored (oracles living on branches, bases unresolvable), the
-  anchor protects nothing; revisit, for example by defaulting the configured
-  base to the loop's start commit, or by Option C or E.
+- **Approved oracles are not on the default branch when branch runs score
+  them** (the load-bearing assumption above). If most enforced evaluations come
+  out at the start commit or the worktree with reason `no_base_copy`, layer 2
+  protects little and earlier branch commits to an oracle go unchecked;
+  revisit, for example with tooling that lands an approved oracle on the
+  default branch first, or by dropping layer 2 for the start commit alone. If
+  most come out worktree-anchored (oracles never committed, bases unresolvable,
+  callers with no start commit), the anchor protects nothing; revisit with
+  Option C or E.
 - **The base is routinely configured to the branch tip** to get past
   refusals. Anchoring has then degenerated to the status quo with extra steps.
 - **A supported host cannot run read-only git** in the scoring process.
@@ -232,11 +320,23 @@ Nothing is superseded.
   Proposed: stamp first, decide from the evidence spec 046 records — the same
   observe-before-enforce rollout as
   [jig ADR-0070](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0070-gate-modes-off-observe-enforce.md).
+
+  **Resolved (owner, 2026-12-21):** not yet. Stamp the worktree anchor now and
+  decide from the evidence spec 046 records, as proposed.
 - Should the loop default the configured base to its recorded `start_head`
   (`loop.py:4501`) when no default-branch merge-base resolves?
+
+  **Resolved (owner, 2026-12-21):** yes; it is now layer 3 of the layered
+  anchor (constraint 2). This revision refines the answer: the start commit is
+  its own layer below the merge-base, not the configured base, and it applies
+  when the merge-base has no copy of the artifact as well as when none
+  resolves.
 - Untracked `.servo/` copies (preset eval configs, installed runtime): give them
   a tracked home (ADR-0023-style), or pin them from the base-anchored
   `oracle.sh`? A follow-up, not this ADR.
 - Version skew of the referenced, unvendored `checks.py`
   (`docs/refinement-todo.md:719`) is orthogonal: plugin files have no base copy.
   It stays open.
+- The meta-judge has no start commit (constraint 5), so a Stop-hook score of
+  an oracle committed only on the branch is worktree-anchored. Should a
+  session-start hook record one for it?

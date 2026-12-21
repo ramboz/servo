@@ -1,7 +1,7 @@
 ---
 status: DRAFT
 dependencies: [045-01, 045-02, adr-0054, adr-0005, adr-0024]
-last_verified: 2026-11-21
+last_verified: 2026-12-21
 arch_review: true
 ---
 
@@ -19,7 +19,7 @@ arch_review: true
 **Goal:** The shared eval freeze (`validate_freeze`,
 `skills/_common/fidelity_eval.py:275-299`) reads `approval_status`,
 `approved_content_hash` and the frozen `hashes` for an eval-authoring component
-from the base copy of its tracked definition
+from the anchor copy (045-01's layers) of its tracked definition
 (`<spec_dir>/eval/<spec-id>/<eval>/config.json`), so a run cannot re-freeze the
 installed copy under `.servo/<component>/` with a lower threshold or a weaker
 rubric. Preset evals with no tracked definition are stamped worktree-anchored
@@ -50,16 +50,17 @@ content-fidelity presets author and freeze their config only under `.servo/`
    elsewhere. A component installed before this slice records
    `freeze_anchor: {kind: "worktree", reason: "no_source_definition"}` until it
    is reinstalled.
-2. **The base copy's record is the expected value.** With an anchor and a base
-   copy of the tracked definition, `validate_freeze` takes `approval_status`,
-   `approved_content_hash` and `hashes` from the base copy and checks the
+2. **The anchor copy's record is the expected value.** When a layer's commit
+   has the tracked definition, `validate_freeze` takes `approval_status`,
+   `approved_content_hash` and `hashes` from that copy and checks the
    installed config and artifacts against them; a mismatch raises `StaleError`
    (exit 2) naming the anchor. Fixture: re-freeze
    `.servo/<component>/config.json` with a lowered `threshold` and
    self-consistent hashes. Before this slice it scores; after, exit 2.
-3. **Same fallback rules as 045-01.** A base copy that is not approved → exit 2,
-   "approval not committed on base `<short-sha>`". No anchor, or no copy at the
-   anchor → today's working-tree check plus the stamp and one stderr line.
+3. **Same layers and fallback rules as 045-01.** An anchor copy that is not
+   approved → exit 2 with 045-01 AC3's message. Anchored at the start commit →
+   045-01 AC4's `start_commit` stamp and one stderr line. No copy at any layer →
+   today's working-tree check plus the worktree stamp and one stderr line.
 4. **Presets are stamped, not changed.** design-eval and content-fidelity
    scoring records carry `freeze_anchor: {kind: "worktree", reason:
    "untracked_definition"}` on every ledger record and print one stderr line per
@@ -110,8 +111,9 @@ from the count.
       the entry.
 
 **Anti-horizontal-phasing check:** After this slice, a judged eval authored
-through `/servo:eval-authoring` and approved on the base cannot be quietly
-re-frozen by a run, and a preset eval's results say plainly that their
+through `/servo:eval-authoring` and committed approved (on the base, or on the
+branch before the run) cannot be quietly re-frozen by a run, and a preset
+eval's results say plainly that their
 definition was not base-anchored.
 
 ### Deviation log (after reconciliation)

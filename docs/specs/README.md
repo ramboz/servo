@@ -231,4 +231,4 @@ Advisory (ADR-0040 auditability — never blocks). Regenerated from `reviews/sli
   - `038-per-node-model-tiering/slice-01-craft.md` — applied `pr-review`; declined: independent-review, scout-pr-review
   - `038-per-node-model-tiering/slice-02-craft.md` — applied `pr-review`; declined: independent-review, scout-pr-review
   - `042-campaign-orchestration/slice-01-arch.md` — applied `none`; declined: arch-review
-  - `042-campaign-orchestration/slice-01-craft.md` — applied `none`; declined: independent-review, scout-pr-review
+  - `042-campaign-orchestration/slice-01-craft.md` — applied `none`; declined: independent-review, scout-pr-review, servo:agent-loop, servo:autonomy-readiness, servo:quality-gate
