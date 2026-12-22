@@ -4,6 +4,7 @@ off."""
 # ruff: noqa: F811  (the `target` fixture is imported, then named by each test)
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -23,6 +24,8 @@ from test_ready import (  # noqa: E402,F401
 )
 
 FORMS_OF = lambda jig: (str(jig), f"python3 {jig}")  # noqa: E731
+# What jig's review skill records its verdict with (bug 017).
+REPLACE = "git -c trailer.ifexists=replace commit"
 
 
 @pytest.fixture
@@ -59,18 +62,46 @@ def test_launch_grants_jigs_checker_when_the_policy_names_it(target, tmp_path, j
     forms = FORMS_OF(jig_bin)
     assert set(perms["allow"]) == set(bare["allow"]) | {
         f"Bash({f} {c})" for f in forms
-        for c in ("check --turn", "status", "tag *", "teeth -- python3 -m pytest")}
+        for c in ("check --turn", "status", "tag *", "teeth -- python3 -m pytest")} | {
+        f"Bash({REPLACE}{tail})" for tail in ("", " *")}
     assert perms["deny"] == bare["deny"]
     note = note_of(argv)
     for part in (f"python3 {jig_bin} check --turn", f"{jig_bin} teeth -- python3 -m pytest",
                  f"{jig_bin} tag", "git rev-parse HEAD^{tree}",
-                 "git commit --amend --no-edit --trailer", "`git -c` is not granted"):
+                 f"{REPLACE} --amend --no-edit --trailer"):
         assert part in note, part
     argv = argv_of(launch(target, "copilot", "--credits", "40"))
     assert tools(argv, "--allow-tool") - tools(plain, "--allow-tool") == {
         f"shell({f} {c})" for f in forms
         for c in ("check --turn", "status", "tag", "teeth -- python3 -m pytest")}
     assert tools(argv, "--deny-tool") == tools(plain, "--deny-tool")
+
+
+def test_a_jig_worker_may_replace_its_review_trailer(target, tmp_path, jig_bin):
+    """Bug 017: jig's review skill records its verdict with
+    `git -c trailer.ifexists=replace commit --amend --no-edit --trailer "Jig-Review: ..."`, so a
+    second review replaces the stale line. That exact `-c` is granted on Claude, and no other:
+    settings such as `core.fsmonitor` or `alias.*` run a command."""
+    with_jig(target, jig_bin)
+    approved(target, tmp_path)
+    argv = argv_of(launch(target, "claude", "--budget-usd", "1"))
+    allow = json.loads(flag_value(argv, "--settings"))["permissions"]["allow"]
+    assert f"Bash({REPLACE})" in allow and f"Bash({REPLACE} *)" in allow
+    assert [r for r in allow if re.search(r"\s-c", r)] == [f"Bash({REPLACE})", f"Bash({REPLACE} *)"]
+    note = note_of(argv)
+    assert f"`{REPLACE} --amend --no-edit --trailer 'Key: value'`" in note
+    assert "any other `git -c` is not granted" in note
+    # Not on Copilot: a prefix rule read as `git -c` alone would grant every setting.
+    granted = tools(argv_of(launch(target, "copilot", "--credits", "40")), "--allow-tool")
+    assert not [t for t in granted if re.search(r"\s-c", t)]
+
+
+def test_no_git_c_rule_without_jig(target, tmp_path):
+    approved(target, tmp_path)
+    argv = argv_of(launch(target, "claude", "--budget-usd", "1"))
+    assert "git -c" not in flag_value(argv, "--settings")
+    assert "git -c" not in " ".join(tools(argv_of(launch(target, "copilot", "--credits", "40")),
+                                        "--allow-tool"))
 
 
 def test_never_base_or_adopt(target, tmp_path, jig_bin):
