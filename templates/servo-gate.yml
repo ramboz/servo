@@ -2,6 +2,9 @@
 # check in branch protection: an agent can edit its own oracle, CI re-runs it.
 # Deterministic components are re-run here; judged components are not
 # re-judged, only verified against their frozen hash in .servo/.
+# --only-done-slices: a spec-oracle counts once its slice is `done`, so a pull
+# request that only adds the oracle of a `ready` slice is not red by design. The
+# log names each one left out; the Stop hook scores every component.
 name: servo-gate
 on: [pull_request]
 jobs:
@@ -12,4 +15,4 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - name: Re-run the oracle and verify frozen judged components
-        run: python3 .servo/gate.py . --json --timeout 600
+        run: python3 .servo/gate.py . --json --timeout 600 --only-done-slices

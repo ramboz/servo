@@ -92,6 +92,7 @@ servo install at /path/to/repo
 | `--json` | both subcommands | Emit one-line JSON (default schema 1; explicitly enabled required policy schema 2) instead of the human-readable text summary. |
 | `--verbose` | `gate.py <target>` only | Default/v1: re-emit oracle stdout/stderr (or a `raw` JSON key). Enabled/v2: inspect the immutable bound evidence artifacts instead; unbound console output is not added to the preserved payload. |
 | `--timeout <seconds>` | `gate.py <target>` only | Bound the oracle's runtime in seconds. `0` disables the timeout. Defaults to `SERVO_GATE_TIMEOUT` env var, else 300s (5 min). |
+| `--only-done-slices` | `gate.py <target>` only | For the `servo-gate` CI job (bug 018): leave out each spec-oracle whose spec has one frontmatter `status:`, `draft` or `ready`, and is the spec it was planned from (for a required policy, the one the policy pins). Each is named on stderr (`gate: not scored: ...`) and in the JSON as `not_scored`; a required-policy one is still verified, only not run. Any other spec is scored. If nothing is left to score, exit 0 with `composite: null` and `reason: nothing_scored`. A slice built but still marked `ready`, or moved back from `done`, is not held to its checks there; the Stop hook passes no flag and scores every component. |
 
 Example invocations:
 
