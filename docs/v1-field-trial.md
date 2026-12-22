@@ -71,10 +71,27 @@ or fails without printing a score.
 
 ### Moving a target from beta.4 to beta.5
 
-**Nothing in the target has to change.** servo's own files in `.servo/`, the Stop hook and the
-copied check engine are the same in both. A goal approved with beta.4 launches with beta.5 as it
-is, and the run ends as `pass` or is blocked as before. Rehearsed on a target with a copied check
-engine and `THRESHOLD` 1.0. Update the plugin between unattended runs, not during one.
+**Nothing in the target has to change.** A goal approved with beta.4 launches with beta.5 as it
+is, and the run ends as `pass` or is blocked as before. The Stop hook and the check engine are the
+same in both; the gate and the `servo-gate` workflow are not, but beta.4's keep working. Rehearsed
+on a target with required checks and on one without. Update the plugin between unattended runs, not
+during one.
+
+**If a pull request that only prepares an oracle turns `servo-gate` red**, refresh the CI job. It
+then leaves out the spec-oracles of slices marked `draft` or `ready` (bug 018):
+
+1. Update `.servo/gate.py`. **Without required checks**, copy `skills/quality-gate/gate.py` from the
+   plugin over it. **With required checks** (`.servo/required-policy.json` exists), do not copy it:
+   the gate and `install` then refuse (`approved artifact modified`). Run `generate`, `approve` and
+   `install --enable-required` of `oracle_overlay.py` for each of them instead, with the `--weight`
+   you first used, and commit the changed files.
+2. Add `--only-done-slices` to the `gate.py` command in `.github/workflows/servo-gate.yml`. Do it in
+   the same pull request: beta.4's `gate.py` does not know the flag and fails on it.
+3. Commit, then run `ready check` and `approve` again for each open goal: `launch` refuses the old
+   approval (`frozen_hash_mismatch`).
+
+That job then trusts a slice's `status:`. A built slice still marked `ready` is not held to its
+checks there, so check the `status:` lines a pull request changes.
 
 **If the target enables jig, do this too**, or its worker still cannot run jig's own checks
 (bug 016):
