@@ -19,11 +19,13 @@ arch_review: true
 **Goal:** Each frozen eval can hold a regression set — frozen candidate
 artifacts, each with a frozen copy of the reference it is judged against and a
 human label judged against the eval's goal, split into `tuning` and `test` —
-and `eval_authoring.py audit --regression` re-runs the eval's own judge over
-it, reporting the existing audit metrics plus an over-flagging control and a
-per-stage miss rate, in a ledger record bound to the definition, both judge
-fingerprint halves and the set it measured. A record can leave out the labels
-of a change's author (ADR-0053 constraints 1–4).
+and `eval_authoring.py audit --regression` re-runs the eval's own judge (the
+judge code copied into the eval) over it, reporting the existing audit metrics
+plus an over-flagging control and a per-stage miss rate, in a ledger record
+bound to the definition, both judge fingerprint halves (judge code included)
+and the set it measured. A record can leave out the labels of a change's
+author, and a machinery comparison leaves out cases marked as assertion gaps
+(ADR-0053 constraints 1–4).
 
 **DoR:**
 - ⬜ [ADR-0053](../../decisions/adr-0053-judge-regression-rescore.md) Accepted.
@@ -33,28 +35,42 @@ of a change's author (ADR-0053 constraints 1–4).
   candidates (spec Overview).
 - ⬜ Both fingerprint halves' field lists per kind are agreed at arch-review.
   *Machinery:* judge model, decoding and transport; samples (`n`, `k`,
-  `delta`). *Assertion:* threshold; the rubric hash; the kind's prompt-bearing
+  `delta`); the judge-code hash — sha256 over the runtime files the kind's
+  judge path loads from the eval's copy (at least the copied `score.py`,
+  `fidelity_eval.py` and `copilot_eval.py`; the list per kind, and where each
+  kind's copy lives — eval-authoring's is the installed component,
+  `<target>/.servo/<component>/`, `eval_authoring.py:1377-1380` — are agreed
+  here).
+  *Assertion:* threshold; the rubric hash; the kind's prompt-bearing
   fields (design-eval: `dimensions`, `ignore` — the judge instruction is
   assembled from them, `design-eval/score.py:657-682`). Case lists, and with
   them the eval's own references, are excluded: the set carries its own (AC1).
+- ⬜ Probed on a full clone of servo (this checkout is shallow): how many
+  commits changed each kind's judge runtime files, as an estimate of how often
+  a whole-file hash marks a machinery change; and whether `judge()`'s signature
+  in each kind's `score.py` has changed since the kind first shipped, so the
+  re-scorer can drive older copies (ADR-0053 Assumptions).
 
 **Acceptance Criteria:**
 
 1. **Add a historical case.** `eval_authoring.py regression add <eval> --case
    <id> --candidate <file> [--reference <file>] --label pass|fail --basis
    "<one sentence>" --labeled-by <id> [--score S] [--split test|tuning]
-   --source <ref>` copies the candidate and the reference under
-   `<eval>/regression/` and records the case, with both files' sha256, in
-   `<eval>/regression/regression.json`. `--reference` is required for
-   design-eval and content-fidelity (for an inline content-fidelity reference, a
-   file holding that text) and refused for eval-authoring, whose judge takes
-   none. The label states whether the candidate meets the eval's goal given that
+   [--assertion-gap "<one sentence>"] --source <ref>` copies the candidate and
+   the reference under `<eval>/regression/` and records the case, with both
+   files' sha256, in `<eval>/regression/regression.json`. `--reference` is
+   required for design-eval and content-fidelity (for an inline
+   content-fidelity reference, a file holding that text) and refused for
+   eval-authoring, whose judge takes none. The label states whether the candidate meets the eval's goal given that
    reference; `--basis` is its one-sentence answer key. `--source` names an
    incident, a ledger run, or `control` (an accepted, stable state — the
-   over-flagging control). A missing candidate or reference, a missing basis or
-   `labeled_by`, an unknown label or split, or a duplicate id is an `EnvError`
-   with nothing written. Adding cases to a frozen eval leaves `validate_freeze`
-   passing.
+   over-flagging control). `--assertion-gap` marks the case as one where the
+   eval's assertion does not ask what the label answers (for example, an
+   `ignore` entry excludes the defect a `fail` label rests on), and stores the
+   current assertion fingerprint with it. A missing candidate or reference, a
+   missing basis or `labeled_by`, an unknown label or split, or a duplicate id
+   is an `EnvError` with nothing written. Adding cases to a frozen eval leaves
+   `validate_freeze` passing.
 2. **Seed from a labeled scoring run.** `regression add <eval> --from-run
    <ledger-at> --labels <file>` takes the audit's label format (`parse_labels`,
    `eval_authoring.py:1581`), each entry an object that also carries `basis` and
@@ -70,29 +86,44 @@ of a change's author (ADR-0053 constraints 1–4).
    or `labeled_by` is not imported. Content-fidelity runs retain no candidate
    text, so their cases are added with `--candidate` (AC1).
 3. **Relabel or retire, never edit in place.** `regression relabel <eval>
-   --case <id> --label pass|fail --basis <s> --labeled-by <id>` replaces a
-   case's label and keeps the old one in the case's `history`. `regression
-   retire <eval> --case <id> --reason <s>` takes a case out of every metric,
+   --case <id> --label pass|fail --basis <s> --labeled-by <id>
+   [--assertion-gap <s>]` replaces a case's label and gap mark (no mark
+   unless `--assertion-gap` is given; a mark stores the current assertion
+   fingerprint, as in AC1) and keeps the old ones in the case's `history`.
+   `regression retire <eval> --case <id> --reason <s>` takes a case out of every metric,
    keeps it in the file, and has each later record count it as retired. Both
    change the set hash. Nothing else changes a label: a re-score, a freeze and a
    definition edit leave `regression.json` byte-identical.
-4. **Re-score the current definition.** `eval_authoring.py audit <eval>
-   --regression` loads the working `config.json` as written (frozen or not),
-   runs the kind's own `judge()` `n` times on each **test** case's frozen
-   candidate and, where the kind takes one, the case's frozen reference — never
-   the definition's current reference — aggregates with the eval's lower bound,
-   and computes fail-precision, pass-miss-rate and drift with the existing
-   helpers. A fixture whose eval reference differs from a case's frozen one
-   shows the judge was given the case's. It never gathers a fresh candidate,
+4. **Re-score the current definition on the eval's own judge code.**
+   `eval_authoring.py audit <eval> --regression` loads the working
+   `config.json` as written (frozen or not) and the kind's `score.py` copied
+   for the eval (DoR) — the copy `oracle.sh` runs — and runs that copy's
+   `judge()` `n` times on each **test** case's frozen candidate and, where the
+   kind takes one, the case's frozen reference — never the definition's
+   current reference — aggregates with the eval's lower bound, and computes
+   fail-precision, pass-miss-rate and drift with the existing helpers. A
+   fixture whose eval reference differs from a case's frozen one shows the
+   judge was given the case's; a fixture whose copied `score.py` differs from
+   servo's shows the copy ran. An eval-authoring eval with no installed copy
+   runs servo's own `score.py` and records `judge_code: servo` (else `copy`).
+   A copy whose `judge()` the re-scorer cannot load or call is an `EnvError`,
+   never a fall-back to servo's code. It never gathers a fresh candidate,
    never reads or writes `oracle.sh`, and ignores the kinds' fake-score
    environment hooks.
-5. **Two fingerprint halves.** The record carries a machinery fingerprint and
-   an assertion fingerprint (DoR field lists). The output names the newest
-   earlier test-split record on the same set hash, if any, and says which half
-   differs from it: `no change`; `machinery change` (like-for-like — the two
-   records' per-case results compare directly); or `assertion change` whenever
-   the assertion half differs, whatever the machinery, printed as not
-   like-for-like (agreement with the labels, not a judge comparison).
+5. **Two fingerprint halves.** The record carries a machinery fingerprint
+   (judge-code hash included) and an assertion fingerprint (DoR field lists),
+   and, for `cli` transport, the `claude --version` the re-score saw. The
+   output names the newest earlier test-split record on the same set hash, if
+   any, and says which half differs from it: `no change`; `machinery change`
+   (like-for-like — the two records' per-case results compare directly; a
+   judge-code-only or CLI-version-only difference counts as one); or
+   `assertion change` whenever the assertion half differs, whatever the
+   machinery, printed as not like-for-like (agreement with the labels, not a
+   judge comparison). A `machinery change` output lists each case whose
+   verdict differs between the two records, with its label, and compares the
+   two judges without assertion-gap cases whose mark matches the current
+   assertion fingerprint; it lists any such gap case whose verdict moved toward
+   its label as a possible departure from the assertion.
 6. **Non-author labels on request.** `--author <id>` names the author of the
    change being measured. The metrics then count only test cases whose
    `labeled_by` differs from it; the author's cases are left out and counted,
@@ -106,14 +137,17 @@ of a change's author (ADR-0053 constraints 1–4).
    so an author can see whether aggregation or the judge itself catches a fail.
 8. **The record is bound to what it measured.** It is appended to
    `<eval>/ledger.jsonl` as `kind: judge_audit`, `mode: regression`, with the
-   working definition's `definition_hash`, both fingerprint halves, the set's
-   content hash, the split, `author`, the counts of left-out and retired cases,
-   per-case samples and the metrics. The existing `audit` (no `--regression`)
-   output is byte-identical to today's.
+   working definition's `definition_hash`, both fingerprint halves,
+   `judge_code`, the `cli` version seen (or `null`), the set's content hash,
+   the split, `author`, the counts of left-out and retired cases, the ids of
+   assertion-gap cases (current and unconfirmed), per-case samples, and the
+   metrics with and without current gap cases. The existing `audit` (no
+   `--regression`) output is byte-identical to today's.
 9. **Tuning stays apart from test.** `--split tuning` scores only tuning cases
    and records `split: tuning`; such records never satisfy 048-02. Moving a case
    between splits changes the set hash. Two consecutive test-split re-scores of
-   one definition are both recorded, so re-score noise is visible.
+   one definition on the same judge code are both recorded, so re-score noise
+   is visible.
 10. **Honest failure.** An unreachable judge, a malformed reply, or a missing or
     hash-mismatched candidate or reference is an `EnvError` (exit 2) and writes
     no record — never partial metrics. An empty test split reports every metric
@@ -122,8 +156,9 @@ of a change's author (ADR-0053 constraints 1–4).
     `oracle.sh`, nor any gate result (the 008-06 AC4 proof, extended).
 12. **Docs.** `skills/eval-authoring/SKILL.md` documents the regression set, what
     a label means, the splits, relabel and retire, the two fingerprint halves
-    and which comparisons are like-for-like, the non-author rule, the record and
-    its cost (`n` × test cases judge calls). Surface-tested.
+    and which comparisons are like-for-like, that the re-score runs the eval's
+    copied judge code, assertion gaps, the non-author rule, the record and its
+    cost (`n` × test cases judge calls). Surface-tested.
 
 **DoD:**
 - [ ] All ACs pass; full test suite green (no regressions).
@@ -132,7 +167,11 @@ of a change's author (ADR-0053 constraints 1–4).
       a fixture modelled on the 0.7998 field report: a candidate a non-author
       labeled `fail`, re-scored after the author adds `ignore` entries that
       exclude its divergences, surfaces as a pass-miss under `--author`, while
-      the same case labeled by the author is left out and counted.
+      the same case labeled by the author is left out and counted. Also: a
+      reworded scale anchor in the copied `score.py` alone reads as a
+      `machinery change`; and once that case is marked an assertion gap under
+      the new policy, a fixture judge that ignores the `ignore` entries is not
+      credited for matching its `fail` label.
 - [ ] Each new test has been shown to fail when its feature is removed —
       the test is capable of failing, not vacuously green (mutate the
       feature, watch the test go red, restore).
@@ -172,7 +211,7 @@ from the count.
 eval's judge model can re-score the old and new definitions on the same frozen,
 labeled candidates and references and see whether the new one passes something a
 human failed or fails an accepted control — evidence today's audit cannot
-produce. An author about to narrow a policy can see whether it now passes
+produce. The same holds for a servo upgrade re-copied into the eval. An author about to narrow a policy can see whether it now passes
 something someone else failed.
 
 ### Deviation log (after reconciliation)

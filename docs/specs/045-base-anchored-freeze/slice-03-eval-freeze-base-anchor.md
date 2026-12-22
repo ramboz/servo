@@ -59,7 +59,9 @@ content-fidelity presets author and freeze their config only under `.servo/`
    self-consistent hashes. Before this slice it scores; after, exit 2.
 3. **Same layers and fallback rules as 045-01.** An anchor copy that is not
    approved → exit 2 with 045-01 AC3's message. Anchored at the start commit →
-   045-01 AC4's `start_commit` stamp and one stderr line. No copy at any layer →
+   045-01 AC4's `start_commit` stamp and one stderr line; a merge-base equal to
+   `HEAD` with no start commit → its `merge_base_is_head` stamp and one stderr
+   line. No copy at any layer →
    today's working-tree check plus the worktree stamp and one stderr line.
 4. **Presets are stamped, not changed.** design-eval and content-fidelity
    scoring records carry `freeze_anchor: {kind: "worktree", reason:

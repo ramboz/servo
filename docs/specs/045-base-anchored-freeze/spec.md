@@ -46,7 +46,8 @@ first of these whose tree has a copy of it:
 
 1. a configured base (`SERVO_FREEZE_BASE`, or `loop.py --freeze-base`); one
    that does not resolve is an error;
-2. the merge-base of `HEAD` with the default branch. The name is the target of
+2. the merge-base of the default branch with the run's start commit when there
+   is one, else with `HEAD`. The name is the target of
    `refs/remotes/origin/HEAD` when set (minus `origin/`), else `main`, else
    `master`; the local branch of that name is used when it exists, else
    `refs/remotes/origin/<name>`;
@@ -54,12 +55,18 @@ first of these whose tree has a copy of it:
    from their recorded `start_head`);
 4. the working tree, never silently.
 
-A configured base replaces layer 2, not layer 3. No network call in the score
-path. Every result names its anchor: `freeze_anchor: {kind: base, ref, source}`
-or `{kind: worktree, reason}`. `kind: base` means a commit from any of layers
-1–3; `source` is `configured`, `merge_base` or `start_commit`. A
-`start_commit` or worktree stamp also carries `reason`, saying why layer 2 was
-not used.
+A configured base replaces layer 2, not layer 3. Layer 2 is computed from the
+start commit because, with the default branch checked out, `merge-base HEAD
+<default>` is `HEAD`, and a runner's commit would become its own anchor
+(ADR-0054 constraint 2); computed from the start commit, it is that commit or an
+ancestor of it. No network call in the score path. Every result names its
+anchor: `freeze_anchor: {kind: base, ref, source}` or `{kind: worktree,
+reason}`. `kind: base` means a commit from any of layers 1–3; `source` is
+`configured`, `merge_base` or `start_commit`. A `start_commit` or worktree
+stamp also carries `reason`, saying why layer 2 was not used. A `merge_base`
+stamp computed from `HEAD` that is `HEAD` itself carries `reason:
+merge_base_is_head` and prints a stderr line: it is not counted as a full
+layer-2 anchor.
 
 **What this means for the workflow.** The first copy found is authoritative,
 and a merge-base copy wins over the start commit's. To loop on a branch against
@@ -69,7 +76,8 @@ an anchored oracle:
    default branch** before branching (in practice, land the spec and its
    approved oracle before the implementation branch). No push is needed; a CI
    checkout with no local default branch reads `origin/<name>`, so there it
-   means push and fetch. Or
+   means push and fetch. A loop run on the default branch itself is anchored to
+   its start commit. Or
 2. commit it on the branch before the run starts. Edits during the run are then
    refused against the start commit; earlier branch commits are not checked.
    Or
@@ -81,9 +89,12 @@ says so on stderr and in its evidence. An approved oracle on the base that the
 branch has modified is refused.
 
 **Non-goals.**
-- A sandbox. Bypassing the anchor needs a git ref write (or, for a resumed loop,
-  a new commit plus an edit to its `state.json`), which the runner is told not
-  to do (`agents/runner.md:92`); a ref write shows in the reflog. It is not
+- A sandbox. In a fresh loop run no git write makes the run's own content the
+  expected value (layers 2 and 3 are the start commit or its ancestors); a
+  resumed loop is bypassed by a new commit plus an edit to its `state.json`; a
+  caller with no start commit, by a commit on the default branch (stamped
+  `merge_base_is_head` when it is `HEAD`). The runner is told not to commit or
+  push (`agents/runner.md:92`), and a ref write shows in the reflog. It is not
   prevented.
 - Changing *what* is hashed (ADR-0022, ADR-0005 clause 2 stay as they are).
 - Untracked `.servo/` copies (installed `score.py` / `fidelity_eval.py`,
@@ -129,7 +140,14 @@ branch has modified is refused.
   drivers' gate calls go through `_invoke_gate` (`:3776`; `:4866`, `:5644`).
   The meta-judge (`templates/meta-judge.sh.template:55`) and heartbeat's
   `_run_gate_json` (`skills/heartbeat/heartbeat.py:1707`, reused by campaign)
-  have no start commit.
+  have no start commit. The loop has no branch precondition (`:4442-4501`
+  checks only for a dirty tree), so it may run on the default branch.
+- **Probed 2026-12-21 (git 2.43, scratch repo):** with `main` checked out,
+  `git merge-base HEAD main` after a commit is that commit, while
+  `git merge-base <start> main` stays at the start commit. On a branch, both
+  stay at the fork point after a commit on the branch; after a merge of an
+  advanced `main`, only `merge-base <start> main` stays there. 045-01 AC1's
+  layer 2 relies on this.
 - **Unverified:** targets resolve a default branch from local refs.
   `skills/heartbeat/heartbeat.py:471-473` records that `origin/HEAD` is unset on
   many clones; `main`/`master`, local branch first, covers the common case, and
@@ -140,8 +158,13 @@ branch has modified is refused.
   layer 3 or the worktree unless its oracle is landed first. Observed through
   the stamps this spec writes: count `freeze_anchor.source` / `reason` over the
   spec-oracle ledger rows (045-01 AC4), the eval ledger records (045-03 AC3–AC4)
-  and the gate ledger spec 046-02 writes. ADR-0054 kill criterion 1 reads that
-  count.
+  and the gate ledger spec 046-02 writes; `merge_base` stamps with reason
+  `merge_base_is_head` are counted apart, by caller, not as layer 2. ADR-0054
+  kill criterion 1 reads that count.
+- **Unverified:** `merge_base_is_head` is a coarse signal: it also fires when
+  no commit was made (a fresh branch, heartbeat's dispatch worktree) and misses
+  a commit that reaches the branch through a merge. It is read only as "not a
+  full layer-2 anchor" (ADR-0054 Assumptions).
 - **Unverified:** CI checkouts that run servo fetch the base commit. A depth-1
   clone has no merge-base: it falls to the start commit when a loop runs there,
   else to the worktree; 045-01's stderr line makes either visible.
@@ -157,11 +180,14 @@ SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
   (045-02), the shared eval harness `validate_freeze` (045-03).
 - **Paths** (inside each slice): copy at the anchor present and matching /
   present and differing / present but not approved / absent at the merge-base
-  but present at the start commit / absent at every layer / no anchor at all.
+  but present at the start commit / committed by the runner during the run /
+  merge-base equal to `HEAD` with no start commit / absent at every layer / no
+  anchor at all.
 - **Data:** tracked artifacts are anchored; untracked `.servo/` copies are
   stamped and named as the residual.
-- **Rules:** the first copy found is authoritative, and a merge-base copy wins
-  over the start commit's; every fallback is explicit and recorded.
+- **Rules:** the first copy found is authoritative; layer 2 is computed from
+  the start commit when there is one, and its copy wins over the start
+  commit's; every fallback is explicit and recorded.
 
 **Anti-horizontal-phasing.** 045-01 alone stops a branch or a loop run from
 relaxing an approved spec-oracle and rewriting its hash. 045-02 alone stops a run
@@ -171,6 +197,6 @@ definitions. Each ships a refusal a user can observe.
 
 ## Slices
 
-- [045-01 — spec-oracle-base-anchor](slice-01-spec-oracle-base-anchor.md) — layered anchor resolver + spec-oracle freeze reads its approval record from the anchor copy; the loop passes its start commit; explicit start-commit / worktree stamps.
+- [045-01 — spec-oracle-base-anchor](slice-01-spec-oracle-base-anchor.md) — layered anchor resolver (layer 2 computed from the start commit when there is one) + spec-oracle freeze reads its approval record from the anchor copy; the loop passes its start commit; explicit start-commit / `merge_base_is_head` / worktree stamps.
 - [045-02 — oracle-sh-base-anchor](slice-02-oracle-sh-base-anchor.md) — unattended gate calls refuse an `oracle.sh` that differs from its anchor copy; threshold source recorded.
 - [045-03 — eval-freeze-base-anchor](slice-03-eval-freeze-base-anchor.md) — eval-authoring definitions anchored to their tracked anchor copy; presets stamped worktree-anchored.

@@ -21,7 +21,9 @@ judge fingerprint, the freeze requires a test-split regression record for the
 new fingerprint against the current set — one that left out the change
 author's labels, when the assertion half changed — or an explicit
 acknowledgement recorded as unaudited, and stamps the result on the approval,
-saying which half changed. The numbers are shown, never enforced; score time is
+saying which half changed. Judge code is part of the machinery half, and a
+re-copy of judge code into such an eval, which stales nothing, reports that the
+stamp is out of date. The numbers are shown, never enforced; score time is
 untouched (ADR-0053 constraint 5).
 
 **DoR:**
@@ -31,17 +33,23 @@ untouched (ADR-0053 constraint 5).
   `design_eval.py:237-296`, `content_fidelity.py:115-142`) and design-eval's
   `reviewed` / `self_approved` provenance, the pattern this slice mirrors
   (`design_eval.py:256-289`).
+- ⬜ Re-probed at implementation time: the three runtime-copy paths, `init`
+  for design-eval and content-fidelity (`design_eval.py:114-122`,
+  `content_fidelity.py:101-107`) and `install` for eval-authoring
+  (`eval_authoring.py:1377-1380`).
 
 **Acceptance Criteria:**
 
 1. **No set, no change.** Freezing an eval with no regression set behaves
    byte-identically to today on all three freeze paths.
 2. **A changed fingerprint needs a fresh record.** For an eval with a regression
-   set, freeze compares the config's machinery and assertion fingerprints
-   (048-01 AC5) with those in the `regression_audit` stamp of its last
-   approval. If either differs, or there is no earlier stamp, freeze looks for
-   a `mode: regression`, `split: test` record whose two fingerprint halves and
-   set hash match the config being frozen. With none, freeze refuses with an
+   set, freeze computes the machinery fingerprint (from the config plus the
+   judge-code hash of the eval's copy; for eval-authoring, of the files
+   `install` copies) and the assertion fingerprint (048-01 AC5), and compares
+   them with those in the `regression_audit` stamp of its last approval. If
+   either differs, or there is no earlier stamp, freeze looks for a
+   `mode: regression`, `split: test` record whose two fingerprint halves and
+   set hash match the eval being frozen. With none, freeze refuses with an
    `EnvError` that names the command to run (`audit <eval> --regression`) and
    the acknowledgement flag.
 3. **An assertion change needs non-author labels.** When the assertion half
@@ -64,17 +72,28 @@ untouched (ADR-0053 constraint 5).
    halves, so the next freeze can compare against it. It is never silently
    upgraded to audited.
 6. **Only judge changes trigger it.** A re-freeze that leaves both fingerprint
-   halves unchanged (for example, only the eval's dataset cases or a reference
-   changed — the set carries its own references) needs no new record and keeps
-   the last `regression_audit` stamp as it was.
-7. **Score time unchanged.** For every fixture above, the installed component's
+   halves unchanged, judge code included (for example, only the eval's dataset
+   cases or a reference changed — the set carries its own references), needs no
+   new record and keeps the last `regression_audit` stamp as it was. A
+   re-freeze after a judge-code-only change needs a record like any machinery
+   change.
+7. **A re-copy reports a judge-code change.** For an eval with a regression
+   set, re-running `init` (design-eval, content-fidelity) or `install`
+   (eval-authoring) compares the new copy's judge-code hash with the last
+   `regression_audit` stamp. When they differ, it prints that the stamp no
+   longer describes the judge that scores the eval, naming `audit <eval>
+   --regression`. It never refuses, and its files, exit status and the gate
+   results are otherwise as today. Without a set, or without a stamp, it
+   prints nothing new.
+8. **Score time unchanged.** For every fixture above, the installed component's
    score, `oracle.sh` and `gate.py` results are identical before and after the
    stamp; `validate_freeze` ignores the stamp. The refinement-todo deferral
    "Judge-audit → composite gating" is untouched.
-8. **Docs.** The eval-authoring, design-eval and content-fidelity `SKILL.md`
-   freeze sections describe the check, the two fingerprint halves, the
-   non-author rule for assertion changes, the acknowledgement, and that it does
-   not gate on the numbers. Surface-tested.
+9. **Docs.** The eval-authoring, design-eval and content-fidelity `SKILL.md`
+   freeze sections describe the check, the two fingerprint halves (judge code
+   included), the non-author rule for assertion changes, the acknowledgement,
+   the re-copy report, and that it does not gate on the numbers.
+   Surface-tested.
 
 **DoD:**
 - [ ] All ACs pass; full test suite green (no regressions).
@@ -118,7 +137,8 @@ from the count.
 eval to a new judge model cannot be approved without either the new model's
 numbers on the frozen set or a recorded statement that nobody checked — and the
 approved config says which. Narrowing its policy cannot be approved on its
-author's own labels.
+author's own labels. A servo upgrade re-copied into it says its last numbers no
+longer describe its judge.
 
 ### Deviation log (after reconciliation)
 

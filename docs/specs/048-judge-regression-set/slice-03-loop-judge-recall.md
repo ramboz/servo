@@ -18,8 +18,9 @@ last_verified: 2026-12-21
 **Goal:** The loop's judge (`agents/judge.md`) is scored against a labeled case
 set — runner changes with a seeded defect and a one-sentence answer key, plus
 clean controls — reporting recall per stage (the finding in `reasoning`, then
-the verdict) and an over-flagging rate, in results tied to the prompt, tools and
-model they measured, so any change to those marks the results stale.
+the verdict) and an over-flagging rate, in results tied to the prompt, tools,
+model and loop code they measured, so any change to those marks the results
+stale.
 
 **DoR:**
 - ⬜ [ADR-0053](../../decisions/adr-0053-judge-regression-rescore.md) Accepted.
@@ -32,6 +33,10 @@ model they measured, so any change to those marks the results stale.
   has been read and AC1's case layout aligned with it (owner, 2026-12-21:
   align). 126 is DRAFT as of 2026-12-21; no code is shared, so this slice does
   not wait for 126 to land, and any later divergence goes in the deviation log.
+- ⬜ The loop functions AC4 hashes are listed: AC2's entry points
+  (`_assemble_iteration_prompt`, `loop.py:676`; `_parse_verdict_block`,
+  `:611`; the agent invocation) and each helper they call that adds prompt
+  text, sets agent flags or parses output (ADR-0053 Assumptions).
 
 **Acceptance Criteria:**
 
@@ -56,12 +61,15 @@ model they measured, so any change to those marks the results stale.
    the over-flag rate is the share not judged `PASS`.
 4. **Bound to what it measured.** Each run appends to
    `skills/agent-loop/judge-eval/results.jsonl` with the sha256 of
-   `agents/judge.md`, its frontmatter `tools`, the model id, the case-set hash,
-   per-case raw output, and the metrics.
+   `agents/judge.md`, its frontmatter `tools`, the model id, a sha256 of the
+   source of the loop functions AC2 calls to build the prompt, invoke the agent
+   and parse the verdict (not all of `loop.py`, which changes for unrelated
+   reasons), the host CLI version the run saw, the case-set hash, per-case raw
+   output, and the metrics.
 5. **Staleness is visible, not blocking.** `judge_eval.py status` prints `current`
-   or `stale` (no results, or the prompt hash, tools or model differ from the
-   latest result) and exits 0 either way; `scripts/ci_check.py` prints that line
-   without failing.
+   or `stale` (no results, or the prompt hash, tools, model or loop-code hash
+   differ from the latest result) and exits 0 either way;
+   `scripts/ci_check.py` prints that line without failing.
 6. **Offline-testable.** `judge_eval.py score --replay <results>` recomputes the
    metrics from recorded outputs with no model call, so the scoring and crediting
    logic is unit-tested.
@@ -110,9 +118,9 @@ from the count.
       update its row in the Skills table.
 
 **Anti-horizontal-phasing check:** After this slice, an edit to the loop judge's
-prompt or model shows up as stale results, and one command says whether the new
-judge still catches the seeded defects, still passes the clean changes, and
-whether it finds bugs it then lets through.
+prompt, model or prompt-building code shows up as stale results, and one
+command says whether the new judge still catches the seeded defects, still
+passes the clean changes, and whether it finds bugs it then lets through.
 
 ### Deviation log (after reconciliation)
 

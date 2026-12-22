@@ -53,8 +53,9 @@ mode's pins as they are.
    `schema_version` stays 1, and absent means unanchored.
 3. **Explicit fallback.** Below layer 2 the payload carries 045-01 AC4's stamp
    (`source: "start_commit"` with `reason`, or `kind: "worktree"` with
-   `reason`) and stderr carries one line saying so; with no copy of
-   `oracle.sh` at any layer, the oracle runs as today.
+   `reason`) and stderr carries one line saying so, as it does for a
+   `merge_base_is_head` stamp; with no copy of `oracle.sh` at any layer, the
+   oracle runs as today.
 4. **Unattended callers ask for the anchor.** `loop.py`'s `_invoke_gate`
    (`loop.py:3776`, both drivers: `:4866`, `:5644`), heartbeat's
    `_run_gate_json` (`skills/heartbeat/heartbeat.py:1707`, which campaign's
@@ -62,13 +63,15 @@ mode's pins as they are.
    (`templates/meta-judge.sh.template:55`) pass `--freeze-anchor base`. Only
    the loop drivers also carry `SERVO_FREEZE_START` (045-01 AC1); heartbeat,
    campaign and the meta-judge have no start commit and resolve the configured
-   base, the merge-base, then the worktree. The goal driver's in-transcript
+   base, the merge-base of `HEAD` (stamped `merge_base_is_head` when it is
+   `HEAD`), then the worktree. The goal driver's in-transcript
    gate runs, issued by the agent (`loop.py:5111`), are not the verdict and are
    unchanged. `loop.py --freeze-base <ref>` exports `SERVO_FREEZE_BASE` to the
    gate and records `freeze_anchor` in `state.json` (additive under ADR-0004).
    Fixture: a loop whose runner lowers the `THRESHOLD` default in `oracle.sh`
    halts on an `oracle_modified_vs_base` env-error instead of recording a pass,
-   once with `oracle.sh` at the merge-base and once only at the start commit. In
+   once with `oracle.sh` at the merge-base, once only at the start commit, and
+   once on `main` with the runner committing the edit. In
    the meta-judge, the refusal fails open like every gate env-error there
    (`skills/oracle-hook/SKILL.md:71`).
 5. **Attended default unchanged.** `gate.py <target>` without the flag produces
