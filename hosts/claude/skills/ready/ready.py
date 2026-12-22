@@ -393,6 +393,19 @@ def jig_tag(jig) -> list:
     return [f"{jig} tag", f"python3 {jig} tag"] if jig else []
 
 
+# The commit jig's review skill records its verdict with (bug 017): this one setting makes a
+# second review replace the stale `Jig-Review` line. Granted with arguments, as `git commit`
+# is. Never `git -c` in general: settings such as `core.fsmonitor` or `alias.*` run a command.
+JIG_REVIEW_COMMIT = "git -c trailer.ifexists=replace commit"
+
+
+def jig_git(jig) -> list:
+    """The git forms only a jig slice's worker is granted, with arguments. On Claude only: how
+    Copilot's prefix rules read a `git -c` rule is not checked, and if it matched on `git -c`
+    alone it would grant every setting."""
+    return [JIG_REVIEW_COMMIT] if jig else []
+
+
 def claude_grant(target: Path, perimeter: dict, commands: list, perimeter_rel=None,
                  jig=None) -> list:
     """`dontAsk`: nothing prompts, and any tool call not allowed here is denied. Passed as
@@ -409,8 +422,8 @@ def claude_grant(target: Path, perimeter: dict, commands: list, perimeter_rel=No
                     *jig_commands(jig, commands)]:
         allow.append(f"Bash({command})")
     allow += [f"Bash({tag} *)" for tag in jig_tag(jig)]
-    for sub in GIT_WITH_ARGS:
-        allow += [f"Bash(git {sub})", f"Bash(git {sub} *)"]
+    for command in [*(f"git {sub}" for sub in GIT_WITH_ARGS), *jig_git(jig)]:
+        allow += [f"Bash({command})", f"Bash({command} *)"]
     allow += ["Bash(ls)", "Bash(ls *)", "Bash(pwd)", "Bash(mkdir *)"]
     deny = []
     for glob in [*perimeter["deny"], *protected_paths(target, perimeter_rel)]:
@@ -426,7 +439,7 @@ def grant_note(perimeter: dict, commands: list, jig=None) -> str:
     command with `echo`, so the whole line was denied, and then asked for approval."""
     exact = [*commands, "./oracle.sh", *(f"git {s}" for s in GIT_BARE),
              *jig_commands(jig, commands)]
-    with_args = [*(f"git {s}" for s in GIT_WITH_ARGS), *jig_tag(jig)]
+    with_args = [*(f"git {s}" for s in GIT_WITH_ARGS), *jig_git(jig), *jig_tag(jig)]
     quoted = lambda words: ", ".join(f"`{w}`" for w in words)  # noqa: E731
     return (
         "This run is unattended: nobody can answer a question or approve a tool. "
@@ -440,7 +453,8 @@ def grant_note(perimeter: dict, commands: list, jig=None) -> str:
         "program (`;`, `&&`, `|`, `echo`, `>`) is denied whole. `git push` is not allowed. "
         "When a step is denied, do the rest, commit what you have and stop."
         + (" For jig's trailers, read the tree with `git rev-parse HEAD^{tree}` and amend with "
-           "`git commit --amend --no-edit --trailer 'Key: value'`; `git -c` is not granted."
+           f"`{JIG_REVIEW_COMMIT} --amend --no-edit --trailer 'Key: value'`, which replaces an "
+           "earlier line with the same key; any other `git -c` is not granted."
            if jig else ""))
 
 

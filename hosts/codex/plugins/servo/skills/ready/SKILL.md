@@ -165,11 +165,13 @@ is none) and adds the project's test commands:
   `status` exactly, `tag` with arguments, and `teeth -- <command>` for each `allowed_commands`
   entry, exactly. Never `base` or `adopt`, which move what jig compares against. On Copilot
   these are `shell(...)` rules, which may match by prefix. The worker reads its tree with the
-  granted `git rev-parse` and amends trailers with `git commit --amend --no-edit --trailer`;
-  the note says so. The path must be absolute, plain characters (no spaces or shell syntax),
-  name `jig` in a `bin/` folder (after links are followed), exist, and lie outside the target,
-  where the worker could rewrite it; otherwise `bad_launch_policy`. Without it, nothing of
-  jig's is granted. Limits:
+  granted `git rev-parse` and amends trailers with `git -c trailer.ifexists=replace commit
+  --amend --no-edit --trailer`, the form jig's `review` skill uses, so a second review replaces
+  the stale `Jig-Review` line (bug 017); the note says so. On Claude that one `-c` is granted,
+  with arguments, and no other: settings such as `core.fsmonitor` run a command. The path must be
+  absolute, plain characters (no spaces or shell syntax), name `jig` in a `bin/` folder (after
+  links are followed), exist, and lie outside the target, where the worker could rewrite it;
+  otherwise `bad_launch_policy`. Without it, nothing of jig's is granted. Limits:
   - The rules are exact, not what jig then runs: `check --turn` runs the command a commit's
     `Jig-Teeth` trailer names, outside the host's permissions, as jig's Stop hook does on
     every stop. Naming `jig` trusts jig's trailer-driven commands, like a granted test runner
@@ -178,6 +180,9 @@ is none) and adds the project's test commands:
     `TEETH_VACUOUS`). On Claude the rule is exact, so a worker fixing a bug (jig's `fix`)
     can prove teeth only if `allowed_commands` lists that exact variant; Copilot's prefix rule allows it. A
     spec slice needs a review, not teeth.
+  - Copilot is not granted the `git -c` form: whether it reads such a rule as a prefix of the
+    whole command, or as `git -c` alone, which would grant every setting, is not checked (bug
+    017). A Copilot worker amends without `-c`.
   - To let the worker mark its slice `done`, add the slice's file to the perimeter's `allow`.
   - `check` pins the text of `launch.json`, not the file it names: retargeting a link, or
     replacing jig, after approval is not caught. Name the plugin's own `bin/jig`, the one the
