@@ -253,6 +253,14 @@ CI cannot check it. The `servo-gate` job runs the branch's own `oracle.sh` and g
 approval, so a weakened oracle passes there. Have a person review changes to `oracle.sh`,
 `.servo/`, `.github/` and the approved checks, for example with CODEOWNERS.
 
+The `servo-gate` job also leaves out the spec-oracles of slices marked `draft` or `ready` (bug
+018), so a pull request that adds the oracle of a `ready` slice is not red by design. Its log
+names each spec-oracle left out. CI reads the status the pull request gives: a worker that builds
+its slice but leaves it `ready`, or a pull request that moves a `done` slice back, passes there
+without those checks. Review the `status:` lines a pull request changes in the slices' spec
+files, as well as the paths above, and check that a worker's pull request marks its slice `done`.
+The Stop hook scores every component.
+
 **Gate time limit.** The Stop hook gives each gate run 25 seconds, or what the repo sets as
 `"gate_timeout_seconds"` in `.servo/install.json` (`SERVO_GATE_TIMEOUT` overrides both; after a
 change there, run `check` and `approve` again). A

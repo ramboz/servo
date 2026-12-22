@@ -194,7 +194,7 @@ def _resolve_timeout(flag_value: Optional[float]) -> Optional[float]:
 
 
 def _run_oracle_bounded(
-    oracle: Path, target: Path, timeout_seconds: Optional[float], *, env=None
+    oracle: Path, target: Path, timeout_seconds: Optional[float], *, env=None, argv=None
 ) -> tuple[str, str, int, bool]:
     """Invoke oracle.sh under an optional timeout.
 
@@ -204,7 +204,7 @@ def _run_oracle_bounded(
       3. SIGKILL the process group if still alive.
     """
     proc = subprocess.Popen(
-        [str(oracle)],
+        argv or [str(oracle)],
         cwd=str(target),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -358,8 +358,10 @@ def _emit_summary(
     raw_stderr: str,
     json_mode: bool,
     verbose: bool,
+    not_scored: Optional[list] = None,
 ) -> None:
-    """Emit the gate's structured summary on stdout, plus optional raw passthrough."""
+    """Emit the gate's structured summary on stdout, plus optional raw passthrough.
+    `not_scored`: the spec-oracles a CI run left out (bug 018), listed when the run could."""
     if json_mode:
         payload: dict = {
             "schema_version": SCHEMA_VERSION,
@@ -378,6 +380,8 @@ def _emit_summary(
             # var. Conveys "the timeout budget that fired", not actual wall
             # elapsed (those can diverge by up to the SIGTERM→SIGKILL grace).
             payload["timeout_seconds"] = timeout_seconds
+        if not_scored is not None:
+            payload["not_scored"] = not_scored
         if verbose:
             payload["raw"] = {"stdout": raw_stdout, "stderr": raw_stderr}
         sys.stdout.write(json.dumps(payload) + "\n")
@@ -397,6 +401,8 @@ def _emit_summary(
             parts.append(f"code={code}")
         if timeout_seconds is not None:
             parts.append(f"timeout={_format_float(timeout_seconds)}s")
+        if not_scored:
+            parts.append(f"not_scored={','.join(not_scored)}")
         sys.stdout.write(" ".join(parts) + "\n")
         if verbose:
             if raw_stdout:
@@ -434,6 +440,231 @@ def _refuse(
     return EXIT_ENV_ERROR
 
 
+# Bug 018: the CI job scores only the spec-oracles of slices that are `done`. A pull request
+# that adds the oracle of a `ready` slice scores a feature that does not exist yet; the slice's
+# own pull request marks it `done` and is held to it. The Stop hook passes no flag and scores
+# every component. The gate tells its required driver through this variable.
+ONLY_DONE_ENV = "SERVO_GATE_ONLY_DONE"
+# jig's statuses before `done`. Any other value, a typo included, is scored.
+PENDING_STATUSES = ("draft", "ready")
+_SEED_BLOCK_RE = re.compile(r"^# SEED:start ([^\n]+)\n(.*?)^# SEED:end \1$", re.S | re.M)
+# A jig slice's frontmatter and its `status:`, as spec-oracle reads them (oracle_overlay.py, bug
+# 014): a plan's `source_hash` leaves the status out, so a slice may move from `ready` to `done`.
+_SPEC_FRONTMATTER_RE = re.compile(
+    rb"\A---[ \t]*\r?\n((?:(?:[\w-]+:|- |#|[ \t]+(?!\d+[.)])\S)[^\r\n]*\r?\n)*?)---[ \t]*\r?$",
+    re.M)
+_SPEC_STATUS_RE = re.compile(rb"^status:([^\r\n]*)", re.M)
+
+
+def _status_lines(source: bytes) -> list:
+    front = _SPEC_FRONTMATTER_RE.match(source)
+    return list(_SPEC_STATUS_RE.finditer(source, *front.span(1))) if front else []
+
+
+def _with_status(source: bytes, value: bytes) -> bytes:
+    lines = _status_lines(source)
+    if len(lines) != 1:
+        return source
+    return source[:lines[0].start()] + b"status:" + value + source[lines[0].end():]
+
+
+def _same_spec(source: bytes, planned_hash) -> bool:
+    """oracle_overlay._same_spec: the spec is what was planned, whatever its status."""
+    sha = lambda data: "sha256:" + hashlib.sha256(data).hexdigest()  # noqa: E731
+    return planned_hash in (sha(_with_status(source, b"")), sha(source), *(
+        sha(_with_status(source, b" " + status)) for status in (b"draft", b"ready", b"done")))
+
+
+def slice_status(target: Path, source, planned_hash) -> Optional[str]:
+    """The frontmatter `status:` of the spec at `source`, only when the spec is the one its
+    spec-oracle was planned from; else None, and the spec-oracle is scored."""
+    try:
+        if not isinstance(source, str) or not source or not isinstance(planned_hash, str):
+            return None
+        path = (target / source).resolve()
+        if not path.is_relative_to(target.resolve()):
+            return None
+        data = path.read_bytes()
+    except (OSError, ValueError):
+        return None
+    lines = _status_lines(data)
+    if len(lines) != 1 or not _same_spec(data, planned_hash):
+        return None
+    value = lines[0][1].decode("utf-8", "replace").split("#", 1)[0].strip().strip("\"'").strip()
+    return value or None
+
+
+def _listed_components(text: str) -> Optional[list]:
+    """The names in oracle.sh's COMPONENTS, or None unless the one literal block is all that
+    sets it: a `+=`, a `declare`, an entry with a variable in it, could add a component that
+    no CI run may leave unscored (third review)."""
+    try:
+        names = [n for n, _ in quality_components(text)]
+    except ValueError:
+        return None
+    code = _SEED_BLOCK_RE.sub("", text)
+    code = "\n".join(line for line in code.splitlines() if not line.lstrip().startswith("#"))
+    for use in re.finditer(r"COMPONENTS", code):
+        before = code[max(0, use.start() - 2):use.start()]
+        if before.endswith("{") or before == "{#":
+            continue  # a read: "${COMPONENTS[@]}", "${#COMPONENTS[@]}"
+        line_start = code.rfind("\n", 0, use.start()) + 1
+        if line_start == use.start() and code.startswith("COMPONENTS=(", use.start()):
+            continue
+        return None
+    if len(re.findall(r"(?m)^COMPONENTS=\(", code)) != 1:
+        return None
+    return names
+
+
+def pending_components(target: Path, text: str, policy=None) -> list:
+    """`(component, spec path, status)` for each spec-oracle in `text` whose slice is `draft` or
+    `ready`. A required component's spec is the one its installed policy pins;
+    another's is its plan's. A spec that is not the one planned, has no single status, or cannot
+    be read, is scored."""
+    listed = _listed_components(text)
+    if listed is None:
+        return []
+    blocks = [(b[1].strip(), b[2]) for b in _SEED_BLOCK_RE.finditer(text)]
+    seen = [name for name, _ in blocks]
+    pinned = {e["component"]: e["source_identity"] for e in (policy or {}).get("components", [])}
+    pending = []
+    for name, body in blocks:
+        if not name.startswith("spec_oracle_") or name not in listed or seen.count(name) != 1:
+            continue
+        if name in pinned:
+            source, planned = pinned[name].get("path"), pinned[name].get("hash")
+        else:
+            # The plan the generated fragment passes to the engine, for this component's id.
+            plans = re.findall(r'(?m)^[ \t]+"([^"\n]*)/checks\.json" \\$', body)
+            try:
+                data = json.loads((target / plans[0] / "checks.json").read_text())
+                spec_id = data["spec_id"]
+                if (len(plans) != 1 or not isinstance(spec_id, str) or name != "spec_oracle_"
+                        + re.sub(r"[^0-9A-Za-z]+", "_", spec_id).strip("_")):
+                    continue
+                source, planned = data.get("source_spec_path"), data.get("source_hash")
+            except (OSError, ValueError, TypeError, KeyError, IndexError):
+                continue
+        status = slice_status(target, source, planned)
+        if status is not None and status.lower() in PENDING_STATUSES:
+            pending.append((name, source, status))
+    return pending
+
+
+def _say_pending(pending: list) -> None:
+    for name, spec, status in pending:
+        sys.stderr.write(f"gate: not scored: {name} ({spec} is `{status}`, not `done`)\n")
+    if pending:
+        sys.stderr.write(
+            "gate: this CI run does not score the spec-oracles of slices marked `draft` or "
+            "`ready`; every other component is scored. A slice that is built but marked so, or "
+            "moved back from `done`, is NOT held to its checks here: check the status lines this "
+            "pull request changes. The Stop hook scores every component.\n")
+
+
+def _say_unsure(text: str) -> None:
+    """Why a CI run leaves nothing out: the gate cannot tell the components apart for sure."""
+    if _listed_components(text) is None:
+        sys.stderr.write("gate: this oracle.sh sets COMPONENTS other than in one literal "
+                         "block, so this CI run scores every component\n")
+
+
+_DRIVER_START_RE = re.compile(r'(?m)^weighted_sum="0"$')
+
+# The template's driver, from where it starts (templates/oracle.sh.template; a test compares
+# them). A CI run trims COMPONENTS only when oracle.sh ends with exactly this: nothing after the
+# empty-set check could then add a component (fifth review, bug 018).
+TEMPLATE_DRIVER = r'''weighted_sum="0"
+total_weight="0"
+missing=()
+
+if [ "${#COMPONENTS[@]}" -eq 1 ]; then
+  # Single component: no weight has anything to average against, so skip
+  # the weighted-sum/total-weight bookkeeping entirely and compare the one
+  # score straight to THRESHOLD (AC #1 — a human can read this top to
+  # bottom without mentally executing an awk weighted-average).
+  entry="${COMPONENTS[0]}"
+  name="${entry%%:*}"
+  if score="$("score_${name}")"; then
+    composite="$(awk -v c="$score" 'BEGIN { printf "%.4f", c+0 }')"
+  else
+    rc=$?
+    if [ "$rc" -eq 2 ]; then
+      echo "oracle: missing components: ${name}" >&2
+      exit 2
+    else
+      echo "oracle: score_${name} returned rc=${rc}" >&2
+      exit 2
+    fi
+  fi
+else
+  for entry in "${COMPONENTS[@]:+${COMPONENTS[@]}}"; do
+    name="${entry%%:*}"
+    weight="${entry##*:}"
+    if score="$("score_${name}")"; then
+      weighted_sum="$(awk -v s="$weighted_sum" -v c="$score" -v w="$weight" \
+        'BEGIN { printf "%.6f", s + c*w }')"
+      total_weight="$(awk -v t="$total_weight" -v w="$weight" \
+        'BEGIN { printf "%.6f", t + w }')"
+    else
+      rc=$?
+      if [ "$rc" -eq 2 ]; then
+        missing+=("$name")
+      else
+        echo "oracle: score_${name} returned rc=${rc}" >&2
+        exit 2
+      fi
+    fi
+  done
+
+  if [ "${#missing[@]}" -gt 0 ]; then
+    echo "oracle: missing components: ${missing[*]}" >&2
+    exit 2
+  fi
+
+  if awk -v t="$total_weight" 'BEGIN { exit !(t+0 == 0) }'; then
+    echo "oracle: {{NO_COMPONENTS_MESSAGE}}" >&2
+    exit 2
+  fi
+
+  composite="$(awk -v s="$weighted_sum" -v t="$total_weight" \
+    'BEGIN { printf "%.4f", s/t }')"
+fi
+
+printf 'oracle: composite=%s threshold=%s\n' "$composite" "$THRESHOLD"
+
+awk -v c="$composite" -v t="$THRESHOLD" 'BEGIN { exit !(c+0 >= t+0) }'
+'''
+
+
+def _without_components(text: str, names: list, nonce: str) -> Optional[str]:
+    """oracle.sh with these `"name:weight"` entries left out of COMPONENTS, or None. It still
+    runs whole: whatever else registers a component does, and only when none is left does it
+    say so, by this run's `nonce`, instead of failing on an empty set."""
+    block = re.search(r"^COMPONENTS=\((.*?)^\)", text, re.S | re.M)
+    if not block or len(_DRIVER_START_RE.findall(_SEED_BLOCK_RE.sub("", text))) != 1:
+        return None
+    inner, count = block[1], 0
+    for name in names:
+        inner, n = re.subn(r'^[ \t]*"' + re.escape(name) + r':[^"\n]*"[ \t]*\n', "", inner,
+                           flags=re.M)
+        count += n
+    if count != len(names):
+        return None
+    text = text[:block.start(1)] + inner + text[block.end(1):]
+    starts = [m for m in _DRIVER_START_RE.finditer(text)
+              if not any(b.start() <= m.start() < b.end() for b in _SEED_BLOCK_RE.finditer(text))]
+    at = starts[0].start()
+    driver = re.sub(r'echo "oracle: [^"$\n]*" >&2', 'echo "oracle: {{NO_COMPONENTS_MESSAGE}}" >&2',
+                    text[at:], count=1)
+    if driver.rstrip() != TEMPLATE_DRIVER.rstrip():
+        return None
+    guard = ('if [ "${#COMPONENTS[@]}" -eq 0 ]; then\n'
+             f'  echo "oracle: nothing scored {nonce}"\n  exit 0\nfi\n')
+    return text[:at] + guard + text[at:]
+
+
 def run_gate(
     target: Path,
     *,
@@ -441,8 +672,10 @@ def run_gate(
     verbose: bool = False,
     timeout_seconds: Optional[float] = None,
     usd_budget_context: bool = False,
+    only_done: bool = False,
 ) -> int:
-    """Invoke `<target>/oracle.sh`, parse its output, emit a structured summary."""
+    """Invoke `<target>/oracle.sh`, parse its output, emit a structured summary. With
+    `only_done` (the CI job, bug 018), leave out the spec-oracles of slices not `done`."""
     if not target.exists():
         return _refuse(
             f"target does not exist: {target}",
@@ -472,7 +705,8 @@ def run_gate(
                 usd_budget_context=usd_budget_context)
         preflight = json.loads(output.getvalue())["reason"] if rc else None
         return run_required_gate(target, _run_oracle_bounded, timeout_seconds,
-                                 json_mode, verbose, preflight_error=preflight)
+                                 json_mode, verbose, preflight_error=preflight,
+                                 only_done=only_done)
 
     # Manifest precondition (002-03): refuse if not a servo-scaffolded install.
     rc, _manifest = _check_manifest(
@@ -482,6 +716,20 @@ def run_gate(
         return rc
 
     oracle = target / "oracle.sh"
+    pending, nonce, trimmed = [], uuid.uuid4().hex, None
+    if only_done and oracle.is_file():
+        text = oracle.read_text(errors="replace")
+        _say_unsure(text)
+        pending = pending_components(target, text)
+        if pending:
+            trimmed = _without_components(text, [p[0] for p in pending], nonce)
+            if trimmed is None:
+                sys.stderr.write("gate: cannot leave the pending spec-oracles out of this "
+                                 "oracle.sh (its COMPONENTS lines or its driver are not the "
+                                 "template's); scoring every component\n")
+                pending = []
+        _say_pending(pending)
+    not_scored = [p[0] for p in pending] if only_done else None
     if not oracle.exists():
         return _refuse(
             f"oracle.sh not found at {oracle}; run /servo-v1:init first",
@@ -494,9 +742,16 @@ def run_gate(
             reason="oracle_not_executable", json_mode=json_mode, verbose=verbose,
         )
 
+    scratch = None
     try:
+        argv = None
+        if pending:  # sourced from a file, so `$0` stays oracle.sh for a component that reads it
+            scratch = tempfile.mkdtemp(prefix="servo-gate-")
+            script = Path(scratch) / "oracle.sh"
+            script.write_text(trimmed)
+            argv = ["bash", "-c", 'f=$1; shift; . "$f"', str(oracle), str(script)]
         raw_stdout, raw_stderr, oracle_rc, timed_out = _run_oracle_bounded(
-            oracle, target, timeout_seconds
+            oracle, target, timeout_seconds, argv=argv
         )
     except OSError as exc:
         return _refuse(
@@ -504,8 +759,21 @@ def run_gate(
             reason="invocation_failed", json_mode=json_mode, verbose=verbose,
         )
 
+    finally:
+        if scratch:
+            shutil.rmtree(scratch, ignore_errors=True)
+
     composite, threshold = _parse_oracle_summary(raw_stdout)
     missing = _parse_missing_components(raw_stderr)
+
+    # Every component was a pending spec-oracle, and the whole oracle ran to say so (bug 018).
+    if (pending and not timed_out and oracle_rc == EXIT_PASS and composite is None
+            and f"oracle: nothing scored {nonce}" in raw_stdout.splitlines()):
+        _emit_summary(exit_code=EXIT_PASS, status=STATUS_PASS, composite=None,
+                      threshold=None, missing=[], reason="nothing_scored", code=None,
+                      raw_stdout=raw_stdout, raw_stderr=raw_stderr, json_mode=json_mode,
+                      verbose=verbose, not_scored=not_scored)
+        return EXIT_PASS
 
     # Slice 002-04: timeout → rc=2 with `reason=timeout timeout=<seconds>s`.
     if timed_out:
@@ -526,6 +794,7 @@ def run_gate(
             raw_stderr=raw_stderr,
             json_mode=json_mode,
             verbose=verbose,
+            not_scored=not_scored,
         )
         return EXIT_ENV_ERROR
 
@@ -547,6 +816,7 @@ def run_gate(
             raw_stderr=raw_stderr,
             json_mode=json_mode,
             verbose=verbose,
+            not_scored=not_scored,
         )
         return EXIT_ENV_ERROR
 
@@ -581,6 +851,7 @@ def run_gate(
             raw_stderr=raw_stderr,
             json_mode=json_mode,
             verbose=verbose,
+            not_scored=not_scored,
         )
         return EXIT_ENV_ERROR
 
@@ -602,6 +873,7 @@ def run_gate(
         raw_stderr=raw_stderr,
         json_mode=json_mode,
         verbose=verbose,
+        not_scored=not_scored,
     )
     return oracle_rc
 
@@ -1362,10 +1634,14 @@ def validate_component(reference, entry, run_id, policy_hash, score, base=None):
     return interpreted
 
 
-def outcome(run_id, policy_hash, components, composite, threshold, items, override):
+def outcome(run_id, policy_hash, components, composite, threshold, items, override,
+            not_scored=None):
+    """`not_scored`: what a CI run left out (bug 018), or None. When it left out every
+    component and every check of what it did verify holds, nothing was scored: a pass."""
     required = aggregate(items)
     quality_failed = composite is not None and composite < threshold
-    if required["status"] == "unknown" or composite is None:
+    nothing = bool(not_scored) and not components
+    if required["status"] == "unknown" or (composite is None and not nothing):
         code, reason = 2, "required_evidence_unavailable"
     elif required["status"] == "fail":
         code = 1
@@ -1374,13 +1650,16 @@ def outcome(run_id, policy_hash, components, composite, threshold, items, overri
     elif quality_failed:
         code, reason = 1, "quality_below_threshold"
     else:
-        code, reason = 0, None
-    return {"schema_version": 2, "kind": "gate_result", "run_id": run_id,
-            "status": {0: "pass", 1: "fail", 2: "env_error"}[code],
-            "exit_code": code, "reason": reason,
-            "composite": composite, "threshold": threshold,
-            "threshold_override": override, "policy_hash": policy_hash,
-            "required": required, "components": components, "missing": []}
+        code, reason = 0, ("nothing_scored" if nothing else None)
+    payload = {"schema_version": 2, "kind": "gate_result", "run_id": run_id,
+               "status": {0: "pass", 1: "fail", 2: "env_error"}[code],
+               "exit_code": code, "reason": reason,
+               "composite": composite, "threshold": threshold,
+               "threshold_override": override, "policy_hash": policy_hash,
+               "required": required, "components": components, "missing": []}
+    if not_scored is not None:
+        payload["not_scored"] = not_scored
+    return payload
 
 
 def unknown_items(entry, reason):
@@ -1394,6 +1673,7 @@ def oracle(target):
     run_id, directory = oracle_context(target)
     policy_hash, components, items = None, [], []
     threshold, composite = None, None
+    not_scored = [] if os.environ.get(ONLY_DONE_ENV) == "1" else None
     override = {"source": "environment" if "THRESHOLD" in os.environ else "oracle_default",
                 "value": os.environ.get("THRESHOLD", "0.5")}
     try:
@@ -1415,6 +1695,12 @@ def oracle(target):
         entries = quality_components(prefix)
         if not entries:
             raise ValueError("invalid quality component set")
+        # The gate's CI run (bug 018) leaves out what it reports as pending: each is still
+        # verified below, only not run.
+        only_done = os.environ.get(ONLY_DONE_ENV) == "1"
+        pending = ({p[0] for p in pending_components(target, prefix, policy)}
+                   if only_done else set())
+        not_scored = sorted(pending) if only_done else None
         required_entries = {e["component"]: e for e in policy["components"]}
         absent = set(required_entries) - {n for n, _ in entries}
         for name in sorted(absent):
@@ -1426,7 +1712,7 @@ def oracle(target):
                 raise ValueError("negative quality weight")
             entry = required_entries.get(name)
             env = {k: v for k, v in os.environ.items()
-                   if not k.startswith("SERVO_REQUIRED_")}
+                   if not k.startswith("SERVO_REQUIRED_") and k != ONLY_DONE_ENV}
             env.update(SERVO_GATE_RUN_ID=run_id, SERVO_GATE_RESULT_DIR=str(directory))
             reference = None
             error = None
@@ -1455,6 +1741,10 @@ def oracle(target):
                     reference = {"path": str(path)}
                 except (OSError, ValueError, KeyError) as exc:
                     error = str(exc)
+            if name in pending:
+                if error and entry:
+                    items.extend(unknown_items(entry, error))
+                continue
             if error:
                 rc, score = 2, None
             else:
@@ -1488,15 +1778,19 @@ def oracle(target):
                          sum(c["weight"] * c["score"] for c in components) / total)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
         items.append({"id": "<policy>", "status": "unknown", "reason": str(exc)})
-    payload = outcome(run_id, policy_hash, components, composite, threshold, items, override)
+    payload = outcome(run_id, policy_hash, components, composite, threshold, items, override,
+                      not_scored)
     publish(directory / "oracle-result.json", payload)
     print("oracle: composite={} threshold={}".format(composite, threshold))
     return payload["exit_code"]
 
 
-def run_required_gate(target, runner, timeout, json_mode, verbose, preflight_error=None):
+def run_required_gate(target, runner, timeout, json_mode, verbose, preflight_error=None,
+                      only_done=False):
     run_id, directory, policy_hash = None, None, None
     policy = None
+    pending = set()
+    not_scored = [] if only_done else None
     items = []
     components, composite, threshold, override = [], None, None, None
     try:
@@ -1506,8 +1800,16 @@ def run_required_gate(target, runner, timeout, json_mode, verbose, preflight_err
         policy, policy_hash = installed_policy(target)
         environment = {"SERVO_GATE_RUN_ID": run_id,
                        "SERVO_GATE_RESULT_DIR": str(directory)}
+        inherited = {k: v for k, v in os.environ.items() if k != ONLY_DONE_ENV}
+        if only_done:  # bug 018: the driver computes it again from its prefix; a mismatch refuses
+            found = pending_components(target, (target / "oracle.sh").read_text(), policy)
+            pending = {p[0] for p in found}
+            not_scored = sorted(pending)
+            _say_unsure((target / "oracle.sh").read_text())
+            _say_pending(found)
+            environment[ONLY_DONE_ENV] = "1"
         stdout, stderr, code, timed_out = runner(
-            target / "oracle.sh", target, timeout, env={**os.environ, **environment})
+            target / "oracle.sh", target, timeout, env={**inherited, **environment})
         payload = load(directory / "oracle-result.json")
         if (type(payload.get("schema_version")) is not int
                 or payload["schema_version"] != 2 or payload.get("kind") != "gate_result"
@@ -1527,8 +1829,9 @@ def run_required_gate(target, runner, timeout, json_mode, verbose, preflight_err
                                else "oracle_default"),
                     "value": os.environ.get("THRESHOLD", default[1])}
         text = (target / "oracle.sh").read_text()
-        weights = quality_components(text)
-        required_names = {entry["component"] for entry in policy["components"]}
+        weights = [w for w in quality_components(text) if w[0] not in pending]
+        scored = [entry for entry in policy["components"] if entry["component"] not in pending]
+        required_names = {entry["component"] for entry in scored}
         for component in payload["components"]:
             if (type(component.get("exit_code")) is not int
                     or type(component.get("weight")) not in (int, float)
@@ -1559,6 +1862,25 @@ def run_required_gate(target, runner, timeout, json_mode, verbose, preflight_err
         items = []
         by_name = {c["component"]: c for c in payload["components"]}
         for entry in policy["components"]:
+            if entry["component"] in pending:  # not run, so its engine's freeze is not either
+                try:
+                    check_pins([entry["evaluator"], entry["required_runtime"]]
+                               + entry["evaluator_artifacts"], target)
+                    plan = load(target / entry["checks_path"])
+                    identity = _source_module(
+                        "_approved_config_identity", target / entry["evaluator"]["path"],
+                        entry["evaluator"]["hash"])
+                    if (plan.get("approved_required_binding") != entry
+                            or plan.get("approval_status") != "approved"
+                            or identity.plan_content_hash(plan) != entry["config_hash"]):
+                        raise ValueError("installed approval/config binding modified")
+                    fragment = (target / entry["checks_path"]).parent / "oracle.sh.fragment"
+                    if (file_hash(fragment) != entry["fragment_hash"]
+                            or fragment.read_text().rstrip() not in text):
+                        raise ValueError("live required fragment modified")
+                except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                    items.extend(unknown_items(entry, str(exc)))
+        for entry in scored:
             component = by_name.get(entry["component"])
             try:
                 check_pins([entry["evaluator"], entry["required_runtime"]]
@@ -1577,7 +1899,7 @@ def run_required_gate(target, runner, timeout, json_mode, verbose, preflight_err
                          and i not in items)
         expected = outcome(run_id, policy_hash, payload["components"],
                            payload["composite"], payload["threshold"], items,
-                           payload["threshold_override"])
+                           payload["threshold_override"], not_scored)
         if canonical(expected) != canonical(payload):
             raise ValueError("invalid oracle aggregate/decision")
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
@@ -1586,6 +1908,8 @@ def run_required_gate(target, runner, timeout, json_mode, verbose, preflight_err
             # already published by this exact invocation. Recover only these
             # approved destinations; never query a ledger/latest-run pointer.
             for entry in policy["components"]:
+                if entry["component"] in pending:
+                    continue
                 try:
                     path = ((target / entry["checks_path"]).parent
                             / "runs" / run_id / "result.json")
@@ -1602,7 +1926,7 @@ def run_required_gate(target, runner, timeout, json_mode, verbose, preflight_err
                     items.extend(unknown_items(entry, str(unavailable)))
         payload = outcome(run_id, policy_hash, components, composite, threshold,
                           items + [{"id": "<gate>", "status": "unknown",
-                                    "reason": str(exc)}], override)
+                                    "reason": str(exc)}], override, not_scored)
     if directory:
         publish(directory / "gate.json", payload)
     if json_mode:
@@ -1690,6 +2014,8 @@ def _validate(target, payload, reference):
     run_id = payload["run_id"]
     if str(uuid.UUID(run_id)) != run_id or payload.get("kind") != "gate_result":
         raise ValueError("invalid overall gate identity")
+    if "not_scored" in payload:  # a CI run's partial result (bug 018) is never a decision here
+        raise ValueError("gate result left components unscored")
     expected = target / ".servo/gate-runs" / run_id / "gate.json"
     published = _bound_file(reference, expected)
     if canonical(published) != canonical(payload):
@@ -1934,6 +2260,16 @@ def main(argv: list[str] | None = None) -> int:
             f"{DEFAULT_TIMEOUT_SECONDS}s if neither is set."
         ),
     )
+    parser.add_argument(
+        "--only-done-slices",
+        action="store_true",
+        dest="only_done",
+        help=(
+            "For the servo-gate CI job: leave out the spec-oracle of each slice whose "
+            "frontmatter status is `draft` or `ready`, and list them on stderr and as "
+            "`not_scored`. The Stop hook scores every component."
+        ),
+    )
     args = parser.parse_args(argv)
     timeout_seconds = _resolve_timeout(args.timeout)
     return run_gate(
@@ -1942,6 +2278,7 @@ def main(argv: list[str] | None = None) -> int:
         verbose=args.verbose,
         timeout_seconds=timeout_seconds,
         usd_budget_context=args.usd_budget_context,
+        only_done=args.only_done,
     )
 
 
