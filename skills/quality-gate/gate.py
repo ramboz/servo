@@ -1830,7 +1830,12 @@ def run_required_gate(target, runner, timeout, json_mode, verbose, preflight_err
                     "value": os.environ.get("THRESHOLD", default[1])}
         text = (target / "oracle.sh").read_text()
         weights = [w for w in quality_components(text) if w[0] not in pending]
-        scored = [entry for entry in policy["components"] if entry["component"] not in pending]
+        # The run reports required checks in COMPONENTS order; the policy lists them by name. Go
+        # through them in the run's order, or the exact comparison below refuses it (bug 019).
+        run_order = [name for name, _ in weights]
+        scored = sorted(
+            (entry for entry in policy["components"] if entry["component"] not in pending),
+            key=lambda e: (run_order.index(e["component"]) if e["component"] in run_order else -1))
         required_names = {entry["component"] for entry in scored}
         for component in payload["components"]:
             if (type(component.get("exit_code")) is not int
