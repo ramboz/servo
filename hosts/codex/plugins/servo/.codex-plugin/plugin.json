@@ -1,6 +1,6 @@
 {
   "name": "servo-v1",
-  "version": "1.0.0-beta.4",
+  "version": "1.0.0-beta.5",
   "description": "Evaluation-driven development and closed-loop quality automation for Codex",
   "author": {
     "name": "ramboz"

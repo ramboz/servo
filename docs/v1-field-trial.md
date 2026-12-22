@@ -1,7 +1,7 @@
 # servo v1 field trial: run it next to main
 
-v1 is in **beta**. It installs as **`servo-v1`** (version `1.0.0-beta.4`, tag
-`v1.0.0-beta.4`), from the `v1-poc`
+v1 is in **beta**. It installs as **`servo-v1`** (version `1.0.0-beta.5`, tag
+`v1.0.0-beta.5`), from the `v1-poc`
 branch. The main plugin stays `servo`. Different plugin, marketplace, skill and
 state-directory names mean neither shadows the other: skills are `/servo-v1:init`
 vs `/servo:init`, and the availability marker lives in `~/.local/state/servo-v1/`.
@@ -31,7 +31,7 @@ Copilot has no documented way to pin a marketplace ref, so use a clone pinned to
 the beta tag:
 
 ```bash
-git clone -b v1.0.0-beta.4 https://github.com/ramboz/servo.git ~/servo-v1
+git clone -b v1.0.0-beta.5 https://github.com/ramboz/servo.git ~/servo-v1
 copilot plugin marketplace add ~/servo-v1
 copilot plugin install servo-v1@servo-v1
 ```
@@ -69,9 +69,32 @@ you update is not protected: the Stop hook lets it stop unchecked on exit 2.
 `ready check` is stricter in beta.3: it refuses an oracle that already passes, crashes,
 or fails without printing a score.
 
-### Moving a target from beta.3 to beta.4
+### Moving a target from beta.4 to beta.5
 
-**Do this before the next unattended run.** Until then, beta.4's `launch` refuses the target and
+**Nothing in the target has to change.** servo's own files in `.servo/`, the Stop hook and the
+copied check engine are the same in both. A goal approved with beta.4 launches with beta.5 as it
+is, and the run ends as `pass` or is blocked as before. Rehearsed on a target with a copied check
+engine and `THRESHOLD` 1.0. Update the plugin between unattended runs, not during one.
+
+**If the target enables jig, do this too**, or its worker still cannot run jig's own checks
+(bug 016):
+
+1. Add `"jig": "<absolute path to the installed jig plugin>/bin/jig"` to `.servo/launch.json`.
+   Read the limits under "What a worker may run" in the `ready` skill first.
+2. Commit it, then run `ready check` and `approve` again for each open goal: `launch` refuses the
+   old approval (`launch_policy_changed`).
+
+The path is for one machine and one jig version. After a jig update, or on another machine, change
+it and approve again: `launch` refuses a path that is not there, but an old version that is still
+installed is not noticed. beta.4 refuses a `launch.json` with this key, so update every machine
+that launches this target first.
+
+A finished slice can now be approved again without putting its old status back (bug 014). A
+spec-oracle planned with beta.5 needs beta.5 or later to approve it.
+
+### Moving a target from beta.3 to beta.4 or later
+
+**Do this before the next unattended run.** Until then, `launch` refuses the target and
 names what is missing, except for step 4, which nothing checks. A spec-oracle that points at the
 plugin's `checks.py` returns an environment error (exit 2) once the old plugin folder is gone,
 and always did in CI; step 3 repairs both. The steps were rehearsed on a target with required
@@ -91,8 +114,8 @@ checks and on one without.
    workflow, this now puts a copy of the check engine beside the checks, so CI can run it.
    **A slice whose `status:` changed after it was planned**, such as a finished one: beta.4's
    `approve` refuses it (`source spec changed since planning`), although no criterion changed.
-   Put the old status back in the slice file, run `approve`, then restore the new one. Later
-   versions leave the status out of the comparison (bug 014).
+   beta.5 accepts it (bug 014). On beta.4, put the old status back in the slice file, run
+   `approve`, then restore the new one.
 4. Put `/ready/`, `/runs/`, `/gate-runs/`, `/judge/ledger.jsonl`, `/judge/shots/` and
    `__pycache__/` in `.servo/.gitignore`, one per line, as `init` now does. A file that git
    already tracks stays tracked until you run `git rm --cached` on it.
@@ -101,7 +124,7 @@ checks and on one without.
    may run" in the `ready` skill). Claude needs it and Copilot reads it too. Each command is
    granted as written (on Copilot its rule may match by prefix) and must start with a known
    test runner. servo grants git and `./oracle.sh` itself. If the file names no command, the
-   worker can run the tests only through `./oracle.sh`. If the target enables jig, add
+   worker can run the tests only through `./oracle.sh`. If the target enables jig, from beta.5 on add
    `"jig": "<absolute path to jig's plugin>/bin/jig"` so the worker can run jig's turn check,
    board, tags and teeth (bug 016); without it, a worker under jig's unattended Stop hook hands
    off. Read the limits under "What a worker may run" first: jig runs a trailer's command
