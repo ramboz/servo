@@ -131,6 +131,77 @@ weighted_sum="0" """.rstrip())
         ledger = [json.loads(line) for line in (self.out / "ledger.jsonl").read_text().splitlines()]
         self.assertEqual(ledger[-1]["run_id"], payload["run_id"])
 
+    def install_two_required(self, order):
+        """`demo` and `later`, each required, installed in `order`. `later` sorts after `demo`."""
+        for name in order:
+            plan = {**self.plan, "spec_id": name, "checks": [{
+                "id": "check-" + name, "family": "command", "required": True,
+                "command": [sys.executable, "-c",
+                            "from pathlib import Path; "
+                            f"raise SystemExit(0 if Path('{name}').exists() else 1)"],
+                "evaluator_artifacts": []}]}
+            out = self.spec / "oracle" / name
+            out.mkdir(exist_ok=True)
+            (out / "checks.json").write_text(json.dumps(plan))
+            for step in (("generate",), ("approve",), ("install", "--enable-required")):
+                result = self.cli("spec-oracle/oracle_overlay.py", step[0], str(self.target),
+                                  str(self.spec), name, *step[1:])
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def assert_two_required_are_decided(self, order):
+        self.install_two_required(order)
+        (self.target / "demo").touch()
+        result, payload = self.gate()
+        self.assertEqual((result.returncode, payload["reason"], payload["required"]["unknown"]),
+                         (1, "required_constraints_failed", []))
+        self.assertEqual((payload["required"]["passed"], payload["required"]["failed"]),
+                         (["check-demo"], ["check-later"]))
+        (self.target / "later").touch()
+        result, payload = self.gate()
+        self.assertEqual((result.returncode, payload["reason"], payload["required"]["unknown"]),
+                         (0, None, []))
+        self.assertEqual(payload["required"]["ids"], ["check-demo", "check-later"])
+
+    def test_two_required_spec_oracles_pass_when_installed_in_name_order(self):
+        """Bug 019: `install` puts the last one first in COMPONENTS, the policy sorts by name."""
+        self.assert_two_required_are_decided(["demo", "later"])
+
+    def test_two_required_spec_oracles_pass_when_installed_in_reverse(self):
+        self.assert_two_required_are_decided(["later", "demo"])
+
+    def test_two_required_spec_oracles_still_refuse_a_changed_report(self):
+        """Any install order is accepted (bug 019), but only the order the run used, and only the
+        checks it made."""
+        self.install_two_required(["demo", "later"])
+        for name in ("demo", "later"):
+            (self.target / name).touch()
+        runtime = load_runtime()
+
+        def swap_labels(items):
+            items[0]["component"], items[1]["component"] = (
+                items[1]["component"], items[0]["component"])
+
+        for change, expected in ((lambda items: None, (0, [])),
+                                 (lambda items: items.reverse(), (2, ["<gate>"])),
+                                 (lambda items: items.pop(), (2, ["<gate>"])),
+                                 (swap_labels, (2, ["<gate>"]))):
+            def intercepted(oracle, target, timeout, env, change=change):
+                result = subprocess.run([str(oracle)], cwd=target, env=env,
+                                        capture_output=True, text=True, timeout=30)
+                path = Path(env["SERVO_GATE_RESULT_DIR"]) / "oracle-result.json"
+                payload = runtime.load(path)
+                items = payload["required"]["items"]
+                change(items)
+                payload["required"] = runtime.aggregate(items)
+                path.write_bytes(runtime.canonical(payload))
+                return result.stdout, result.stderr, result.returncode, False
+
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = runtime.run_required_gate(self.target, intercepted, 30, True, False)
+            unknown = json.loads(output.getvalue())["required"]["unknown"]
+            self.assertEqual((code, unknown), expected)
+
     def test_required_results_ignore_themselves(self):
         """Bug 011: an oracle generated before the fix has no `runs/` line in its
         committed .gitignore, so the gate keeps `runs/` out of git itself."""
