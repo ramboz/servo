@@ -68,7 +68,7 @@ full side-by-side walkthrough.
 **GitHub Copilot CLI plugin** (clone the release tag, then add it as a local marketplace)
 
 ```bash
-git clone -b v1.0.0-beta.4 https://github.com/ramboz/servo.git ~/servo-v1
+git clone -b v1.0.0-beta.5 https://github.com/ramboz/servo.git ~/servo-v1
 copilot plugin marketplace add ~/servo-v1
 copilot plugin install servo-v1@servo-v1
 ```
