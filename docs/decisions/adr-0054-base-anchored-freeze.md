@@ -102,16 +102,15 @@ For tracked gating artifacts, read the approval record from the copy at a base
 ref (`git show <base>:<path>`, read-only) instead of the working-tree copy, with
 an explicit, recorded fallback to the working tree when no base copy exists.
 - **Pros:** closes facts 1 and 2 for every tracked artifact with no new
-  infrastructure (the loop's brakes already use read-only git: the dirty-tree
-  preflight, the 042-04 content fingerprint); matches the post's mechanism;
-  oracle changes become ordinary diffs against the base that a reviewer sees.
+  infrastructure (the loop's brakes already use read-only git); matches the
+  post's mechanism; oracle changes become ordinary diffs against the base that
+  a reviewer sees.
 - **Cons:** workflow cost — an approval or install must land on the base before
-  a run on a branch can rely on it (overlays are per slice,
-  `docs/architecture.md:262`, so a slice planned on its own branch has no base
-  copy); covers tracked files only (fact 4); needs a resolvable base (shallow
-  clones and unset default branches fall back); computed from `HEAD` at score
+  a run on a branch can rely on it (the load-bearing assumption); covers
+  tracked files only (fact 4); needs a resolvable base (shallow clones, unset
+  or diverged default branches fall back); computed from `HEAD` at score
   time, the merge-base is `HEAD` itself on the default branch and moves with
-  the default ref (fact 5; constraint 2 fixes it at run start where there is a
+  the default refs (fact 5; constraint 2 fixes it at run start where there is a
   start commit); still not a sandbox (constraint 6).
 
 ### Option C: Sign the approval record with an HMAC key held outside the worktree
@@ -155,10 +154,9 @@ loop recorded before its first iteration (fact 6).
   `start_head`; a resumed run reads `start_head` back from its `state.json`
   under the git-ignored `.servo/runs/`, which the runner can write.
 
-B and F guard different things: B, everything the branch changed since it left
-the default branch; F, only what the run changed. F's weakness (earlier branch
-commits) is what B covers, and B's gaps (no base copy; a merge-base that moves
-with `HEAD` on the default branch) are where F still works.
+B guards everything the branch changed since it left the default branch, F
+only what the run changed: B covers F's gap (earlier branch commits), F covers
+B's (no base copy; a merge-base that moves with `HEAD` on the default branch).
 
 ## Recommended Decision
 
@@ -171,7 +169,7 @@ exact mechanism (resolver home, field names, environment plumbing) is spec
    — status, recorded hashes, and in required mode `approved_required_binding`
    — is read from that copy. The working tree's own recorded values are not
    consulted. *What* the freeze hashes does not change (ADR-0022, ADR-0005
-   clause 2); constraint 5 adds a pin on an eval's installed runtime.
+   clause 2) beyond constraint 5's runtime pin and engine-path placeholder.
 2. **The anchor is layered and uses no network.** For each artifact, the
    anchor is the first of these that has a copy of it:
    1. an explicitly configured base (`SERVO_FREEZE_BASE`, or
@@ -197,38 +195,39 @@ exact mechanism (resolver home, field names, environment plumbing) is spec
    own memory, not from a file. So no commit or ref move during the run changes
    the expected value at layers 1–3.
 
-   **The default branch is read locally:** the local branch named by
-   `refs/remotes/origin/HEAD`, else `main`, else `master`, falling back to
-   `refs/remotes/origin/<name>` (a CI checkout may fetch only remote refs;
-   exact rules in spec 045-01 AC1). Local wins because the approval is the
-   developer's own commit: counting it only after a push would push people
-   toward configuring the base to the branch tip (kill criterion 2).
+   **The default branch is read locally, from both refs:** layer 2 is the
+   later of the merge-bases with `refs/heads/<name>` and
+   `refs/remotes/origin/<name>` (named by `origin/HEAD`, else `main`, else
+   `master`), whichever exist: an unpushed local approval the branch holds
+   counts, and a local branch that jig's landing left behind (jig
+   `skills/slice-land/land.py:40-52`, `:1229-1235`; jig ADR-0015 and ADR-0048)
+   does not. If neither contains the other, layer 2 is not used
+   (`default_ref_diverged`). Stamps name the winning `default_ref` and
+   `local_behind_remote` (spec 045-01 AC1).
 3. **Fallback is explicit, never silent.** An anchor below layer 2 says so on
    every result (`source: start_commit` or `kind: worktree`, with a reason why
    layer 2 was not used) and in one stderr line. So does a layer-2 anchor
    computed from `HEAD` that *is* `HEAD` (no start commit): stamped `source:
    merge_base`, reason `merge_base_is_head`, it is not a full layer-2 anchor,
    since a commit made in the scored session would be its own anchor. With no
-   layer holding a copy, today's working-tree check runs, visibly. An
-   `oracle.sh` stamp is its skeleton's and names each component anchored at
-   another commit (constraint 5).
+   layer holding a copy, today's working-tree check runs, visibly. A stamp
+   comes from the code that ran the anchored check (constraint 5).
 4. **The first copy found is authoritative.** A copy that is draft, stale, or
    approved with different hashes wins over the working tree, and a merge-base
    copy wins over the start commit's even when the branch holds a newer
    approval; constraint 2 keeps both at or before the start commit. Workflow
-   implication: **commit the approval before a run relies on it.** Committed on
-   the local default branch before branching (no push needed; in CI, with only
-   `origin/<name>`, pushed and fetched), it gets layer 2. Committed only on the
-   branch, it gets layer 3, and so does its block in `oracle.sh` (constraint
-   5): edits during the run are refused, earlier branch commits are not
-   checked. Or configure the base to a reviewed commit. Under `--allow-dirty`,
-   a gating artifact edited but not committed before the run differs from every
-   commit copy and is refused like a runner's edit.
-5. **`oracle.sh` is anchored on unattended scoring only, region by region.**
+   implication: **commit the approval before a run relies on it**: for layer 2,
+   on either default ref in a commit the branch contains (local is enough; CI
+   sees it once pushed and fetched); on the branch for layer 3, its
+   `oracle.sh` block included (constraint 5), so edits during the run are
+   refused but earlier branch commits are not; or configure the base to a
+   reviewed commit. Under `--allow-dirty`, a gating artifact edited but not
+   committed before the run is refused like a runner's edit.
+5. **Servo's gate anchors unattended scoring; `oracle.sh` region by region.**
    Servo-owned unattended callers (the loop, heartbeat and campaign re-checks,
-   the meta-judge) ask the gate to compare it with its anchor copies; an
-   attended bare `gate.py` run keeps today's behaviour ("The dev's `oracle.sh`
-   is theirs", `docs/product-vision.md:176`). Each component's SEED block and
+   the meta-judge) ask the gate to anchor the score; an attended bare
+   `gate.py` run keeps today's behaviour ("The dev's `oracle.sh` is theirs",
+   `docs/product-vision.md:176`). Each component's SEED block and
    COMPONENTS entry is compared at the commit that anchors the component's own
    definition (the overlay `checks.json` its block names; from 045-03, its eval
    definition); the skeleton (`THRESHOLD`, the driver, and blocks with no
@@ -240,38 +239,56 @@ exact mechanism (resolver home, field names, environment plumbing) is spec
    layer 3, earlier branch commits are unchecked for all of `oracle.sh`; the
    stamp shows it.
 
+   **The gate also runs constraint 1's spec-oracle check.** A referenced block
+   names `checks.py` by the plugin install's absolute, version-keyed path
+   (`oracle_overlay.py:85`, `:97`, `:148-149`; Assumptions): a check there would
+   be whichever servo installed the block, and CI or another machine lacks the
+   path. So before the oracle runs, the gate checks each spec-oracle block's
+   `checks.json` against its anchor's record and stamps the component; the
+   block's `checks.py --enforce-freeze` stays a working-tree tripwire. Region
+   equality and the fragment hash read that path as a placeholder, so an upgrade
+   or a reinstall elsewhere is no oracle change (required mode, which pins its
+   evaluator, excepted: `required_runtime.py:447`); in the working tree's
+   `oracle.sh` it must still be servo's own `checks.py` or the anchor's, never a
+   script of the run's. An approval recorded before 045-01 (raw hash) needs one
+   re-approval after a path-changing reinstall.
+
    **An eval-authoring block pins its runtime:** it carries the installed
    runtime's judge-code hash (ADR-0053 constraint 3); before running the oracle
    the gate rehashes the files that block's `score.py` loads, at the paths its
    loader resolves (so a planted `.servo/_common/fidelity_eval.py` is what gets
    hashed), and refuses a mismatch (`eval_runtime_modified`). The block runs
-   `python3 -I` with no cached bytecode, so nothing else planted beside the
-   copy loads (probed, Assumptions). The check is plugin code: the loop driver
-   and heartbeat run servo's own `gate.py` (`loop.py:411`, `heartbeat.py:317`),
-   and so does the goal driver's final gate, not the untracked copy it vendors
-   from that same file at run start (`loop.py:3749-3770`, `:5409`, `:5644`).
+   `python3 -I` with no cached bytecode, so nothing else planted beside the copy
+   loads (probed, Assumptions). Both checks are plugin code: the loop driver and
+   heartbeat run servo's own `gate.py` (`loop.py:411`, `heartbeat.py:317`), and
+   so does the goal driver's final gate, not the untracked copy it vendors at
+   run start (`loop.py:3749-3770`, `:5409`, `:5644`).
 
-   **Who has a start commit:** both loop drivers, on every `_invoke_gate` call
-   (`loop.py:3776`; `:4866`, `:5644`). The goal driver's in-transcript runs
-   (`:5111`) and a Routine's (`:5734-5748`) are not the verdict (`:5640`) and
-   keep the attended default. The meta-judge
-   (`templates/meta-judge.sh.template:55`) and heartbeat's `_run_gate_json`
-   (`skills/heartbeat/heartbeat.py:1707`, reused by the campaign re-check) have
-   none: they use layers 1, 2 (from `HEAD`) and 4, so they refuse a component
-   committed only on the branch (Open questions); the meta-judge fails open on
-   that, like any gate env-error (`skills/oracle-hook/SKILL.md:71`).
+   **Who has a start commit:** both loop drivers' gate calls (`loop.py:3776`;
+   `:4866`, `:5644`); the goal driver's in-transcript and Routine runs are not
+   the verdict (`:5640`) and stay attended. The meta-judge and heartbeat (reused
+   by campaign) have none (layer 2 from `HEAD`), so they refuse a component
+   committed only on the branch (Open questions); the meta-judge then fails
+   open, warning the user in one line that names the reason, not silently
+   (`templates/meta-judge.sh.template:90-97`).
 6. **Scope is stated, not implied.** Tracked artifacts and each eval-authoring
    component's installed runtime (constraint 5); other untracked `.servo/`
    copies (preset configs and runtimes, `install.json`, `required-policy.json`)
-   stay tripwire-only. This is still not a sandbox. In a fresh loop run no
-   commit, ref move, replace ref or graft changes the expected value
-   (constraint 2). What still can: a direct write under `.git/` (git serves an
-   overwritten object file unchecked); for a resumed loop, a commit plus a
-   `state.json` edit pointing `start_head` and the layer-2 commit at it; for a
-   caller with no start commit, a commit on the default branch (stamped
-   `merge_base_is_head` only when it is `HEAD`) or a move of the default ref
-   back to an ancestor with a weaker approved oracle or `THRESHOLD` (a
-   rollback, unstamped); a module planted beside an opt-in vendored `checks.py`
+   stay tripwire-only, and off required mode (`assertion_closure`,
+   `skills/quality-gate/required_runtime.py:342-365`) nothing pins the files a
+   `command`-family or baseline component runs (tests, test config, package
+   scripts, verifier scripts; a spec 045 non-goal, `spec.md:142-147`): an
+   anchored stamp is no tamper resistance for them. This is still not a
+   sandbox. In a fresh loop run no commit, ref move, replace ref or graft
+   changes the expected value (constraint 2). What still can: a direct write
+   under `.git/` (git serves an overwritten object file unchecked); for a
+   resumed loop, a commit plus a `state.json` edit pointing `start_head` and
+   the layer-2 commit at it; for a caller with no start commit, a default ref
+   moved to a commit the run made (stamped `merge_base_is_head` only when it
+   is `HEAD`), or every default ref moved back to an ancestor with a weaker
+   approved oracle or `THRESHOLD` (a rollback, unstamped); a file planted at a
+   block's engine path where nothing exists (another machine's or a removed
+   version's), or beside an opt-in vendored `checks.py`
    (`oracle_overlay.py:142-148`), which runs without `-I`. Each is a write the
    runner is told not to make (`runner.md:92`); only a branch or `HEAD` moved
    through git leaves a reflog entry (probed). The meta-judge scores
@@ -284,29 +301,22 @@ exact mechanism (resolver home, field names, environment plumbing) is spec
 
 Nothing is superseded.
 
-- **ADR-0022** (freeze against parsed ACs) — unchanged. It fixes *what* is
-  hashed; this ADR fixes *where the expected value is read from*.
-- **ADR-0023** (colocated spec-oracle artifacts) — a prerequisite, not amended.
-  Colocation is what gives a spec-oracle a base copy.
+- **ADR-0022** (freeze against parsed ACs) — unchanged (constraint 1).
+- **ADR-0023** (colocated spec-oracle artifacts) — a prerequisite (fact 3).
 - **ADR-0005** clause 2 / **ADR-0024** (frozen eval harness) — extended: for
   eval-authoring components, the definition-hash expected values come from the
   tracked base copy; the change lands in the shared harness.
 - **ADR-0053** (Proposed) — composes: an eval-authoring block carries its
   judge-code hash (constraint 3; one function), so the copy it re-scores is the
-  copy that scores. A re-copy that bypasses `install` (which rewrites the
-  block) is refused on unattended scoring, narrowing its "a re-copy stales
-  nothing" (constraint 5).
+  copy that scores; a re-copy that bypasses `install` is refused on unattended
+  scoring, narrowing its "a re-copy stales nothing" (constraint 5).
 - **ADR-0002** (gate contract) — anchored refusals are exit 2 with distinct
   reasons; the anchor is an additive payload field (clause 2).
 - **ADR-0008** / slice 003-07 dirty-tree preflight, and spec 042-04's
   `start_head` — reused: the preflight makes the start commit a faithful copy
   of the run's starting tree (layer 3, and the input to layer 2); the anchor
-  guards the middle. One change: the goal driver's final gate uses servo's own
-  `gate.py`, not 003-07's vendored copy (constraint 5).
-- **ADR-0049** (campaigns) — the persisted per-item base sha is a natural
-  configured base; Option C shares its no-secret finding.
-- **ADR-0001** — cited at `docs/architecture.md:282` for a "filesystem-only
-  trust model" (its subject is jig coupling); this ADR keeps that posture.
+  guards the middle.
+- **ADR-0049** (campaigns) — its per-item base sha is a natural configured base.
 
 ## Consequences
 
@@ -316,19 +326,15 @@ Nothing is superseded.
   of scored.
 - Every freeze result names what it was anchored to, which spec 046 can carry
   into evaluation evidence.
-- Changes to an oracle show up as ordinary diffs against the base, so review
-  sees them.
 
 **Becomes harder:**
-- Approving or installing an oracle becomes a commit that has to exist before
-  an anchored run trusts it: on the default branch for the full anchor, on the
-  branch for in-run protection only (or the base is configured explicitly). A
-  change to `oracle.sh`'s skeleton, or to a landed component (a reinstall that
-  refreshes an eval's runtime included), lands first.
+- Approving or installing an oracle becomes a commit made before an anchored
+  run trusts it (constraint 4). A change to `oracle.sh`'s skeleton or to a
+  landed component, an eval reinstall included, lands first.
 - CI checkouts must fetch the base (a depth-1 clone falls back to the start
   commit when a loop runs there, else to the worktree).
-- Each enforced score adds a few read-only git processes per component.
-- The threat-model paragraph in `docs/architecture.md` has to be rewritten.
+- Each enforced score adds a few read-only git processes per component (cost
+  unmeasured).
 
 ## Assumptions
 
@@ -340,8 +346,11 @@ Nothing is superseded.
   `git merge-base HEAD main` after a commit is that commit, while
   `git merge-base <start> main` stays at the start commit. On a branch, both
   stay at the fork point after a branch commit; after merging an advanced
-  `main` into the branch, only `merge-base <start> main` stays there. Layer 2
-  relies on this (constraint 2).
+  `main` into the branch, only `merge-base <start> main` stays there. On
+  2026-12-22: the later of the merge-bases with local `main` and `origin/main`
+  is the one the branch was cut from, whether local `main` is behind, ahead or
+  diverged; they are incomparable only once the branch merges both diverged
+  tips. Layer 2 relies on this (constraint 2).
 - **Probed 2026-12-22 (git 2.43, scratch repo):** replace refs and grafts
   change what `git show`, `cat-file` and `merge-base` return unless the call
   passes `--no-replace-objects` and a `GIT_GRAFT_FILE` that does not exist
@@ -353,15 +362,17 @@ Nothing is superseded.
   its `checks.json`) and one COMPONENTS entry and leaves every other non-blank
   line alone; a reinstall with a new weight changes only the entry.
   eval-authoring splices through the same helpers (`fidelity_eval.py:379-409`,
-  code read). Constraint 5 relies on this; refusals with region `skeleton`
-  would show it failing (kill criterion 1).
+  code read). A spec-oracle block's only absolute text is its engine path
+  (`oracle_overlay.py:79-92`, `:148-149`) unless its spec dir is outside the
+  target (`:216-221`), and recorded plugin paths carry the version (jig
+  `docs/bugs/012-decisions-no-template-backfill.md:141`). Constraint 5 relies
+  on this (045-01 AC9 and 045-02 AC4 re-probe the engine path).
 - **Probed 2026-12-22 (Python 3.13, scratch target):** an installed `score.py`
-  loads a planted `.servo/_common/fidelity_eval.py` over its own copy; a
-  planted `json.py` beside it is imported unless run `-I`; a planted `.pyc`
-  with the source's mtime and size runs instead of the source unless
-  `-X pycache_prefix` names a path that cannot exist. Otherwise the runtime
-  imports only the standard library and loads helpers by path
-  (`score.py:69-79`, `:121-142`; `fidelity_eval.py:20-57`). Constraint 5
+  loads a planted `.servo/_common/fidelity_eval.py` over its own copy, a
+  planted `json.py` beside it unless run `-I`, and a planted `.pyc` with the
+  source's mtime and size unless `-X pycache_prefix` names a path that cannot
+  exist; otherwise it imports only the standard library and loads helpers by
+  path (`score.py:69-79`, `:121-142`; `fidelity_eval.py:20-57`). Constraint 5
   relies on this; 045-03's fixtures re-probe it.
 - **Unverified:** `merge_base_is_head` (constraint 3) is coarse: it also fires
   with no commit made (heartbeat's dispatch worktree, `heartbeat.py:1828-1839`)
@@ -369,23 +380,20 @@ Nothing is superseded.
 - **Unverified:** every host servo supports runs the oracle with git on `PATH`
   and the object database readable. A host sandbox without git gets the
   worktree fallback.
-- **Unverified:** typical targets resolve a default branch locally.
-  `heartbeat.py:471-473` notes `origin/HEAD` is unset on many clones; `main` /
-  `master` cover the common case, and a target with neither falls to layer 3
-  or the worktree.
+- **Unverified:** typical targets have `main` or `master` (`origin/HEAD` is
+  unset on many clones, `heartbeat.py:471-473`); a target with neither falls
+  to layer 3 or the worktree.
 - **Unverified, and load-bearing for layer 2:** approved oracles exist on the
   default branch before branch runs score them. Overlays are per slice
   (`docs/architecture.md:262`), so a slice planned on its own branch has no
   merge-base copy unless its oracle lands first; servo has no committed overlay
   of its own to show which happens (no `*/oracle/*/checks.json` in `git
   ls-files`, 2026-12-21). **Observed by** the anchor stamps (`source`,
-  `reason`, by caller) in the spec-oracle and eval ledgers (045-01, 045-03)
-  and the gate ledger spec 046 writes, which also records each refusal's
-  `reason` and `freeze_anchor`, with its `region`
+  `reason`, `region`, `default_ref`, `local_behind_remote`, by caller) and
+  refusal reasons, as the eval ledger (045-03) and spec 046-02's gate ledger
+  record them
   (`docs/specs/046-commit-bound-eval-evidence/slice-02-gate-ledger-and-staleness.md:37-50`;
   uncounted until 046-02 lands). Kill criterion 1 reads these counts.
-- **Unmeasured:** the per-score cost of the extra git calls is small next to
-  component runtime.
 
 ## Kill criteria
 
@@ -394,14 +402,17 @@ Nothing is superseded.
   out at the start commit (an `oracle.sh` stamp with a component there counts)
   or the worktree with reason `no_base_copy`, layer 2 protects little; revisit,
   for example with tooling that lands an approved oracle first, or by dropping
-  layer 2. If most come out worktree-anchored, the anchor protects nothing;
-  revisit with Option C or E. If `merge_base_is_head` dominates a caller's
-  results, layer 2 stops nothing a commit can do there; give it a start commit
-  (Open questions). If refusals dominate a caller's results, the branch
-  workflow fails for it and pushes users to kill criterion 2; the reason and
-  region say why (a branch-only component: no start commit; the skeleton: a
-  change made off the default branch; `eval_runtime_modified`: a re-copy that
-  bypassed `install`).
+  layer 2; rows with `default_ref_diverged`, or a local `default_ref` with
+  `local_behind_remote: true`, count apart (a landing not pulled). If most
+  come out worktree-anchored, the anchor protects nothing; revisit with Option
+  C or E. If `merge_base_is_head` dominates a caller's results, layer 2 stops
+  nothing a commit can do there; give it a start commit (Open questions). If
+  refusals dominate a caller's results, the branch workflow fails for it and
+  pushes users to kill criterion 2; the reason and region say why (a
+  branch-only component: no start commit; the skeleton: `oracle.sh` changed
+  after the stamped anchor, on the branch or in default-branch commits neither
+  default ref holds yet; `eval_runtime_modified`: a re-copy that bypassed
+  `install`).
 - **The base is routinely configured to the branch tip** to get past
   refusals. Anchoring has then degenerated to the status quo with extra steps.
 - **A supported host cannot run read-only git** in the scoring process.
@@ -429,15 +440,14 @@ Nothing is superseded.
   while the default branch's `oracle.sh` predates it (constraint 5).
 - Preset eval configs and runtimes are untracked: give them a tracked home
   (ADR-0023-style)? A follow-up.
-- Version skew of the referenced, unvendored `checks.py`
-  (`docs/refinement-todo.md:719`) stays open: plugin files have no base copy.
-- An opt-in vendored `checks.py` loads modules planted beside it (constraint
-  6), such as a sibling `required_runtime.py` in required mode
-  (`skills/spec-oracle/checks.py:96-103`): pin it the way an eval block pins
-  its runtime, or retire `--vendor-engine`?
-- The meta-judge has no start commit (constraint 5), so on the default branch
-  it stamps `merge_base_is_head`. Should a session-start hook record one?
-- heartbeat verifies a dispatch worktree it has just created at `HEAD`
-  (`heartbeat.py:2625-2644`), so on the default branch it stamps
-  `merge_base_is_head` though nothing has run there, and on a branch it skips
-  a branch-only component. Should it pass that commit as its start commit?
+- The `checks.py` a block runs need not be the gate's servo: a referenced one
+  may be another version (`docs/refinement-todo.md:719`) or a file planted where
+  its path names nothing, and a vendored one loads modules planted beside it
+  (`skills/spec-oracle/checks.py:96-103`; constraint 6). Require servo's own, at
+  a reinstall per upgrade; pin a vendored one like an eval runtime; or retire
+  `--vendor-engine`?
+- The meta-judge and heartbeat have no start commit (constraint 5): on the
+  default branch they stamp `merge_base_is_head`, heartbeat even for the
+  dispatch worktree it has just created at `HEAD` (`heartbeat.py:2625-2644`),
+  and on a branch they refuse a branch-only component. Should a session-start
+  hook record one for the meta-judge, and heartbeat pass its dispatch commit?

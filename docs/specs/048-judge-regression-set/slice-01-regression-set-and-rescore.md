@@ -21,12 +21,14 @@ artifacts, each with a frozen copy of the reference it is judged against and a
 human label judged against the eval's goal, split into `tuning` and `test` —
 and `eval_authoring.py audit --regression` re-runs the eval's own judge (the
 judge code copied into the eval) over it, reporting a threshold-free
-same-reference separation measure beside the existing audit metrics, an
-over-flagging control and a per-stage miss rate, in a ledger record bound to
-the definition, both judge fingerprint halves (judge code included)
-and the set it measured. A record can leave out the labels of a change's
-author, and a machinery comparison leaves out cases marked as assertion gaps
-(ADR-0053 constraints 1–4).
+separation measure beside the existing audit metrics, an over-flagging control
+and a per-stage miss rate (agreement at the authored threshold), and comparing
+two records by separation and signed per-label score deltas, marking a signal
+`worse` only beyond a bound estimated from the records, in a ledger record
+bound to the definition, both judge fingerprint halves (judge code included)
+and the set it measured. A record can leave out the
+labels of a change's author, and a machinery comparison leaves out cases
+marked as assertion gaps (ADR-0053 constraints 1–4).
 
 **DoR:**
 - ⬜ [ADR-0053](../../decisions/adr-0053-judge-regression-rescore.md) Accepted.
@@ -69,14 +71,16 @@ author, and a machinery comparison leaves out cases marked as assertion gaps
    content-fidelity reference, a file holding that text) and refused for
    eval-authoring, whose judge takes none; there `--item` (required, and
    refused for the other kinds) names the eval case the candidate answers. The
-   reference's sha256, or the item, is the case's **stratum**: separation pairs
-   only cases of one stratum (AC4). The label states whether the candidate
-   meets the eval's goal given that reference; `--basis` is its one-sentence
-   answer key. `--source` names an incident, a ledger run, or `control` (an
-   accepted, stable state — the over-flagging control). `--assertion-gap` marks
-   the case as one where the eval's assertion does not ask what the label
-   answers (for example, an `ignore` entry excludes the defect a `fail` label
-   rests on), and stores the current assertion fingerprint with it. A missing
+   reference's sha256 is the case's **stratum**, and an eval-authoring set is
+   one stratum (its judge has no reference and absolute anchors, ADR-0053
+   constraint 3): separation pairs only cases of one stratum (AC4). The label
+   states whether the candidate meets the eval's goal given that reference;
+   `--basis` is its one-sentence answer key. `--source` names an incident, a
+   ledger run, or `control` (an accepted, stable state — the over-flagging
+   control). `--assertion-gap` marks the case as one where the eval's
+   assertion does not ask what the label answers (for example, an `ignore`
+   entry excludes the defect a `fail` label rests on), and stores the current
+   assertion fingerprint with it. A missing
    candidate, reference or item, a missing basis or `labeled_by`, an unknown
    label or split, or a duplicate id is an `EnvError` with nothing written.
    Adding cases to a frozen eval leaves `validate_freeze` passing.
@@ -134,18 +138,34 @@ author, and a machinery comparison leaves out cases marked as assertion gaps
    and, for `cli` transport, the `claude --version` the re-score saw. The
    output names the newest earlier test-split record on the same set hash, if
    any, and says which half differs from it: `no change`; `machinery change`
-   (like-for-like; a judge-code-only or CLI-version-only difference counts as
-   one); or `assertion change` whenever the assertion half differs, whatever
-   the machinery, printed as not like-for-like (agreement with the labels, not
-   a judge comparison). A threshold difference alone is `no change`, noted as
-   moving the verdict numbers only. A `machinery change` output prints both
-   records' separation, computed without assertion-gap cases whose mark
-   matches the current assertion fingerprint, beside the ledger's repeat-pair
-   separation difference (AC9), if any, as the noise reference, and lists each
-   re-ordered case — one whose share of correctly ordered pairs (AC4) differs
-   between the two records — with its label and both scores. It lists
-   any such gap case whose share rose as a possible departure from the
-   assertion. The verdict numbers are never compared across records.
+   (like-for-like on what servo runs, ADR-0053 constraint 3; a
+   judge-code-only or CLI-version-only difference counts as one); or
+   `assertion change` whenever the assertion half differs, whatever the
+   machinery, printed as not like-for-like (agreement with the labels, not a
+   judge comparison). A threshold difference alone is `no change`. A
+   `machinery change` output prints, for both records, separation and the
+   agreement numbers (pass-miss at both stages and control over-flag, AC7)
+   re-read from each record's per-case samples at the config's threshold, and
+   two **signed deltas**, each the mean new-minus-old per-case score over the
+   counted test cases scored in both: **Δfail** over human-`fail` cases and
+   **Δpass** over human-`pass` cases (controls included). All leave out
+   assertion-gap cases whose mark matches the current assertion fingerprint.
+   Separation, Δfail and Δpass each have a harmful direction (separation
+   falls, Δfail rises, Δpass falls), and each is marked `worse` when more than
+   1 − α/3 of a seeded bootstrap's resamples move it that way. A resample
+   redraws the paired cases with replacement within each stratum and label,
+   keeps each drawn case's per-case scores from both records, and recomputes
+   the three; it does not also redraw samples, whose noise each per-case
+   score already carries. A change with no effect is then marked on some
+   signal at most about α of the time — an estimate (ADR-0053 constraint 3).
+   α (0.05), the resample count (2,000) and the seed are provisional
+   constants beside the audit thresholds (`eval_authoring.py:1479-1481`). The
+   output prints `no worse` only when separation and both deltas are `ok`
+   (AC10) and none is marked; the agreement numbers are printed as agreement at
+   the authored bar, never marked. It lists each re-ordered case — one whose
+   share of correctly ordered pairs (AC4) differs between the two records —
+   with its label and both scores, and any such gap case whose share rose as a
+   possible departure from the assertion.
 6. **Non-author labels on request.** `--author <id>` names the author of the
    change being measured. The metrics then count only test cases whose
    `labeled_by` differs from it; the author's cases are left out and counted,
@@ -153,50 +173,65 @@ author, and a machinery comparison leaves out cases marked as assertion gaps
    stores `author`. Without `--author` all labels count and `author` is `null`;
    when the output reports an `assertion change` without `--author`, it says the
    record cannot serve as evidence for that change (048-02).
-7. **Controls and stages.** The record adds two verdict numbers at the
-   config's threshold: a control over-flag rate (control cases below it ÷
-   control cases) and the pass-miss rate at two stages: per sample (each raw
+7. **Controls and stages.** The record adds two agreement numbers at the
+   config's (authored) threshold: a control over-flag rate (control cases
+   below it ÷ control cases) and the pass-miss rate at two stages: per sample (each raw
    judge call) and per case (the aggregated lower bound) — so an author can
    see whether aggregation or the judge itself catches a fail.
 8. **The record is bound to what it measured.** It is appended to
    `<eval>/ledger.jsonl` as `kind: judge_audit`, `mode: regression`, with the
    working definition's `definition_hash`, both fingerprint halves,
-   `judge_code`, the `threshold` its verdict numbers used, the `cli` version
+   `judge_code`, the `threshold` its agreement numbers used, the `cli` version
    seen (or `null`), the set's content hash, the split, `author`, the counts of
    left-out and retired cases, the ids of assertion-gap cases (current and
    unconfirmed), per-case samples, separation (with its pair count) and the
-   verdict numbers with and without current gap cases, and `size` (AC10). It
-   carries no `auto` or `confirmed-only` recommendation. The existing `audit`
-   (no `--regression`) output is byte-identical to today's.
+   agreement numbers with and without current gap cases, each number's
+   `size` (AC10), and, when it was compared with an earlier record (AC5, AC9),
+   that record's `at`, Δfail, Δpass, the marks, α, the resample count and the
+   seed, so the comparison reproduces from the two records. It carries no
+   `auto` or `confirmed-only` recommendation. The
+   existing `audit` (no `--regression`) output is byte-identical to today's.
 9. **Tuning stays apart from test; the first re-score repeats.** `--split
    tuning` scores only tuning cases and records `split: tuning`; such records
    never satisfy 048-02. Moving a case between splits changes the set hash.
    When the ledger holds no earlier `mode: regression`, `split: test` record,
    the re-score runs twice and appends both records (both or neither, AC10),
    the second with `repeat_of` naming the first's `at`, and the output prints
-   both separations and lists the re-ordered cases (AC5) between the two
-   (ADR-0053 kill criterion 2). Later re-scores run once.
+   the AC5 comparison between the two (signals, deltas, marks, re-ordered
+   cases), which the second stores (AC8). The pair has no effect by
+   construction, so any `worse` mark in it is false: the data ADR-0053's
+   second kill criterion reads. Later re-scores run once.
 10. **Honest failure, and too few cases.** An unreachable judge, a malformed
     reply, or a missing or hash-mismatched candidate or reference is an
     `EnvError` (exit 2) and writes no record — never partial metrics. An empty
     test split reports every metric as `n/a` with a stated note, like the
-    existing empty-denominator handling. When the counted test cases (not
-    retired, not left out by `--author`) form fewer than five separation pairs
-    (AC4) — a stratum with one label adds none — the output prints
-    `insufficient` and the pair count beside the metrics, and the record
-    stores `size: insufficient` with the count (else `size: ok`).
+    existing empty-denominator handling. Among the counted test cases (not
+    retired, not left out by `--author`), each number whose denominator is
+    under five — human-`fail` cases for pass-miss, controls for over-flag,
+    separation pairs (AC4; a stratum with one label adds none), human-`fail`
+    cases for Δfail and human-`pass` cases for Δpass (AC5) — prints
+    `insufficient` with its count beside it, and
+    the record stores that number's `size` as `insufficient` with the count
+    (else `ok`).
     Five is a provisional constant beside the audit thresholds
     (`eval_authoring.py:1479-1481`; ADR-0053 constraint 4).
 11. **Advisory, provably.** A regression run changes neither `config.json`,
     `oracle.sh`, nor any gate result (the 008-06 AC4 proof, extended).
 12. **Docs.** `skills/eval-authoring/SKILL.md` documents the regression set,
     what a label means, the splits, relabel and retire, the two fingerprint
-    halves and which comparisons are like-for-like, why separation and not the
-    verdict numbers compares judges (the threshold bars the composite and is
-    raised on purpose) and why its pairs share a stratum, that the re-score
-    runs the eval's copied judge code, assertion gaps, the non-author rule, the
-    minimum and `insufficient`, the record and its cost (`n` × test cases judge
-    calls, twice for a set's first re-score). Surface-tested.
+    halves and which comparisons are like-for-like, that a comparison calls a
+    swap no worse on separation (does the ordering change) and the signed
+    deltas (does the `fail` or `pass` level move the harmful way), each
+    marked only beyond a bootstrap bound with a stated false-`worse` rate
+    that is an estimate, and reports agreement at the authored
+    threshold, which is not the gate's decision (`oracle.sh`'s `THRESHOLD`,
+    on the composite), why separation's pairs share a reference and
+    eval-authoring's pool, that under the SKILL.md ramp the authored bar sits
+    below the goal, that the re-score runs the eval's copied judge code,
+    assertion gaps, the non-author rule, the minimum and `insufficient`, the
+    record and its cost (`n` × test cases judge calls, twice for a set's first
+    re-score).
+    Surface-tested.
 
 **DoD:**
 - [ ] All ACs pass; full test suite green (no regressions).
@@ -205,19 +240,32 @@ author, and a machinery comparison leaves out cases marked as assertion gaps
       a fixture modelled on the 0.7998 field report: a candidate a non-author
       labeled `fail`, beside a control on the same screen, re-scored after the
       author adds `ignore` entries that exclude its divergences, surfaces
-      under `--author` as lost separation,
-      while the same case labeled by the author is left out and counted. Also:
-      a reworded scale anchor in design-eval's copied `score.py` alone reads as
-      an `assertion change`, and a reworded reply-format line alone as a
-      `machinery change`; a fixture judge that scores every case 0.1 lower has
-      the same separation as the original, while its verdict numbers move; a
-      threshold raise alone reads as `no change`; two fixture judges that
-      order every same-stratum pair alike but add a different offset to each
-      reference's scores get equal separation; a set with one case per
-      reference reads `insufficient`; and once the field-report
-      case is marked an assertion gap under the new policy, a fixture judge
-      that ignores the `ignore` entries is not credited for matching its
-      `fail` label.
+      under `--author` as lost separation, with its pass-miss printed as
+      agreement at the authored bar, while the same case labeled by the
+      author is left out and counted. Also: a reworded scale anchor in
+      design-eval's copied `score.py` alone reads as an `assertion change`,
+      and a reworded reply-format line alone as a `machinery change`; a
+      fixture judge that lifts human-`fail` near-misses over the authored bar
+      but keeps them below the control on their screen has the same
+      separation, reads `worse` on Δfail, and prints its higher pass-miss
+      unmarked; a fixture judge that compresses (human-`fail` cases 0.2→0.3,
+      human-`pass` cases 0.9→0.8, order kept) keeps separation and reads
+      `worse` on both Δfail and Δpass; one that only lowers human-`fail`
+      scores is not marked `worse` on any signal; one that scores every case
+      0.05 lower, crossing no bar, keeps separation and reads `worse` on Δpass
+      only (its Δfail falls, the harmless way); over 200 pairs of no-effect
+      records from one stochastic fixture judge (per-sample noise of standard
+      deviation 0.1) on ten human-`fail` cases and ten controls, with fixed
+      seeds so the test is deterministic, the comparison marks `worse` on at
+      most 2α of them, while the same judge with that compression added is
+      marked on most; a threshold raise alone reads as `no change`; two fixture
+      judges that order every same-stratum pair alike but add a different
+      offset to each reference's scores get equal separation; five human-`fail`
+      cases and five controls, one per reference, read `insufficient` on
+      separation only; an eval-authoring set with one candidate per item,
+      labels mixed, forms pairs; and once the field-report case is marked an
+      assertion gap under the new policy, a fixture judge that ignores the
+      `ignore` entries is not credited for matching its `fail` label.
 - [ ] Each new test has been shown to fail when its feature is removed —
       the test is capable of failing, not vacuously green (mutate the
       feature, watch the test go red, restore).
@@ -231,9 +279,10 @@ author, and a machinery comparison leaves out cases marked as assertion gaps
 - [ ] Reconciliation review passed.
 - [ ] `docs/refinement-todo.md` updated if any decisions were
       deferred during implementation; the "Judge-audit → composite gating"
-      entry gains a pointer to regression records' separation as its evidence
-      source, and a note that its verdict thresholds read the eval's bar
-      (ADR-0053 constraint 6).
+      entry gains a pointer to regression records' agreement numbers at the
+      authored bar as its evidence source, with notes that the gate decides at
+      `oracle.sh`'s `THRESHOLD`, not that bar, and that a ramped bar inflates
+      pass-miss (ADR-0053 constraint 6).
 
 ### Close-out (post-DONE)
 
@@ -257,9 +306,9 @@ from the count.
 
 **Anti-horizontal-phasing check:** After this slice, an author about to switch an
 eval's judge model can re-score the old and new definitions on the same frozen,
-labeled candidates and references and see whether the new one still scores
-what a human failed below what a human accepted against the same reference,
-case by case — evidence
+labeled candidates and references and see whether the new one raises what a
+human failed or lowers what a human accepted, and still scores the first below
+the second against the same reference, case by case — evidence
 today's audit cannot produce. The same holds for a servo upgrade re-copied into
 the eval. An author about to narrow a policy can see whether it now scores
 something someone else failed as well as accepted work.

@@ -19,8 +19,8 @@ arch_review: true
 **Goal:** Unattended scoring refuses when the working tree's `oracle.sh` differs
 from its anchor copies (045-01's layers), compared region by region (ADR-0054
 constraint 5), so a run cannot change the threshold default, the component
-weights or list, or the spliced score functions (including the
-`--enforce-freeze` flag 045-01 relies on) that judge it, while an oracle
+weights or list, or the spliced score functions (including the engine each
+spec-oracle block runs) that judge it, while an oracle
 installed and approved on a branch still scores under a loop. Attended
 `gate.py` runs are unchanged: the developer owns `oracle.sh`
 (`docs/product-vision.md:176`).
@@ -43,8 +43,8 @@ driver check already compares the file with SEED blocks, COMPONENTS entries
 and blank lines left out (`oracle_overlay.py:342-356`).
 
 **DoR:**
-- ⬜ 045-01 DONE (the anchor resolver exists and is loadable from `gate.py`'s
-  portable closure).
+- ⬜ 045-01 DONE (the resolver, `--freeze-anchor base` and the unattended
+  callers that pass it exist).
 - ⬜ [ADR-0054](../../decisions/adr-0054-base-anchored-freeze.md) Accepted
   (constraint 5: anchoring applies to unattended scoring only).
 
@@ -69,6 +69,11 @@ and blank lines left out (`oracle_overlay.py:342-356`).
    For each commit that anchors a region, the working tree's `oracle.sh` and
    that commit's copy must hold the same non-blank lines in the same order
    once the component regions anchored at other commits are removed from both.
+   A spec-oracle block's referenced engine path (045-01 AC9) compares as a
+   fixed placeholder when the working tree's names servo's own `checks.py`
+   (the spec-oracle sibling of the running `gate.py`; a vendored gate has
+   none) or the same path as the anchor copy; any other path is a
+   difference, so a run cannot point a block at a script of its own.
    Otherwise the gate exits 2 with `status: env_error`, `reason:
    oracle_modified_vs_base`, without running the oracle; the payload's
    `freeze_anchor` names the commit and source compared with and adds
@@ -78,32 +83,17 @@ and blank lines left out (`oracle_overlay.py:342-356`).
    `oracle.sh` lacks its block is refused there: commit the install with the
    approval.
 2. **Matching oracle scores as today, with the anchor recorded.** When every
-   region matches, the oracle runs unchanged and the JSON payload (v1 and v2)
-   adds `freeze_anchor`: the skeleton's anchor, plus `components: {<name>:
-   {ref, source, reason?}}` for each component anchored at another commit.
-   This is an additive field under ADR-0002 clause 2; `schema_version` stays
-   1, and absent means unanchored.
+   region matches, the oracle runs unchanged and the payload's
+   `freeze_anchor` (045-01 AC4; v1 and v2) adds the skeleton's anchor, and
+   `components: {<name>: {ref, source, reason?}}` also names each other
+   component anchored at another commit. `schema_version` stays 1.
 3. **Explicit fallback.** Below layer 2, for the skeleton or any component,
    the payload carries 045-01 AC4's stamp (`source: "start_commit"` with
    `reason`, or `kind: "worktree"` with `reason`) and stderr carries one line
    saying so, as it does for a `merge_base_is_head` stamp; with no copy of
    `oracle.sh` at any layer, the oracle runs as today, worktree-anchored.
-4. **Unattended callers ask for the anchor.** `loop.py`'s `_invoke_gate`
-   (`loop.py:3776`, both drivers: `:4866`, `:5644`), heartbeat's
-   `_run_gate_json` (`skills/heartbeat/heartbeat.py:1707`, which campaign's
-   advisory re-check reuses) and the meta-judge script
-   (`templates/meta-judge.sh.template:55`) pass `--freeze-anchor base`. Only
-   the loop drivers also carry `SERVO_FREEZE_START` (045-01 AC1); heartbeat,
-   campaign and the meta-judge have no start commit and resolve the configured
-   base, the merge-base of `HEAD` (stamped `merge_base_is_head` when it is
-   `HEAD`), then the worktree. The goal driver's in-transcript gate runs,
-   issued by the agent (`loop.py:5111`), are not the verdict and are
-   unchanged; its final gate runs servo's own `gate.py` (`GATE_PATH`,
-   `loop.py:411`), as the loop driver's does, instead of the untracked copy it
-   vendors into the target at run start (`:5409`, `:5644`). `loop.py
-   --freeze-base <ref>`, or an inherited `SERVO_FREEZE_BASE`, is resolved to a
-   commit at run start; the loop exports that sha to the gate and records
-   `freeze_anchor` in `state.json` (additive under ADR-0004).
+4. **Unattended callers get the region check.** The callers 045-01 AC8 lists
+   run it through the same `--freeze-anchor base`, with the same anchors.
    Fixture: a loop whose runner lowers the `THRESHOLD` default in `oracle.sh`
    halts on an `oracle_modified_vs_base` env-error instead of recording a pass,
    once with `oracle.sh` at the merge-base, once only at the start commit, once
@@ -114,14 +104,19 @@ and blank lines left out (`oracle_overlay.py:342-356`).
    the branch. A loop run scores, with
    that component under `freeze_anchor.components` at `start_commit`, and
    045-01 AC2's branch fixture still ends at 045-01's refusal. A runner that
-   edits that block (dropping `--enforce-freeze`), moves its COMPONENTS entry
-   out of the array, or adds a block halts on `oracle_modified_vs_base` naming
-   the region. On the same branch, heartbeat and the meta-judge refuse with the
+   edits that block (dropping `--enforce-freeze`, or pointing its engine at
+   another script), moves its COMPONENTS entry out of the array, or adds a
+   block halts on `oracle_modified_vs_base` naming the region; a reinstall by a
+   plugin copy at another path, scored by that copy's `gate.py`, does not. On the same branch, heartbeat and the meta-judge refuse with the
    component's region (no start commit; ADR-0054 Open questions); heartbeat
    copies the target's live `oracle.sh` into its dispatch worktree
    (`skills/heartbeat/heartbeat.py:1853-1856`), so it also refuses an
    uncommitted oracle edit. In the meta-judge, the refusal fails open like
-   every gate env-error there (`skills/oracle-hook/SKILL.md:71`).
+   every gate env-error there (`skills/oracle-hook/SKILL.md:71`). Stale-local
+   fixture: a skeleton change and a new component landed on `origin/main`
+   while local `main` lags; on a branch cut from `origin/main`, a loop run,
+   heartbeat and the meta-judge score with no `oracle_modified_vs_base`
+   (045-01 AC1's two-ref layer 2).
 5. **Attended default unchanged.** `gate.py <target>` without the flag produces
    the same payload and exit code as today and makes no git call.
 6. **Threshold source is visible.** When anchored, the payload records
