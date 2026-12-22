@@ -32,19 +32,16 @@ at `3e92dfc`):
 
 - **An advisory judge-trust audit exists.** Spec 008-06's
   `eval_authoring.py audit` (`skills/eval-authoring/eval_authoring.py:1698-1777`)
-  takes the judged case scores from the *latest scoring run* in the eval's
-  ledger, or a `--scores` file (`:1493-1560`), joins them with an ad-hoc
-  `--labels` file, and computes fail-precision, pass-miss-rate and, above a
-  20-label floor, score-vs-human drift (`:1617-1681`). It recommends `auto` or
-  `confirmed-only` against thresholds the code calls "starting numbers, not
-  derived ones" (`:1473-1484`), appends a `kind: judge_audit` ledger record, and
-  provably changes nothing else (008-06 AC4).
+  joins the judged case scores of the *latest scoring run*, or a `--scores`
+  file (`:1493-1560`), with an ad-hoc `--labels` file and computes
+  fail-precision, pass-miss-rate and, above a 20-label floor, score-vs-human
+  drift (`:1617-1681`). It recommends `auto` or `confirmed-only` against
+  thresholds the code calls "starting numbers, not derived ones"
+  (`:1473-1484`), appends a `kind: judge_audit` record, and provably changes
+  nothing else (008-06 AC4).
 - **That audit measures a run, not a definition.** It never calls the judge, its
   labels are not frozen, and its record carries no definition hash
-  (`:1751-1772`), so nobody can tell which judge definition it measured. It also
-  only reads ledgers whose runs carry a `cases` list (`:1545-1546`);
-  design-eval's ledger records `screens` (`skills/design-eval/score.py:1267`), so
-  design-eval needs `--scores`.
+  (`:1751-1772`), so nobody can tell which judge definition it measured.
 - **A judge-config change forces re-freeze, not re-audit.** The judge block is
   part of `definition_hash` (`skills/_common/fidelity_eval.py:245-259`) and the
   rubric is in the frozen `hashes`, so changing either makes the eval refuse as
@@ -52,27 +49,24 @@ at `3e92dfc`):
   (`eval_authoring.py:1290-1320`, `skills/design-eval/design_eval.py:237-296`,
   `skills/content-fidelity/content_fidelity.py:115-142`) consults an audit.
 - **Part of each judge is code that no hash covers** (probed 2026-12-21 at
-  `f7733b6`). Fixed prompt text lives in each kind's `score.py`: design-eval's
-  opening instruction and its 1.0/0.5/0.0 scale anchors
-  (`skills/design-eval/score.py:664-681`), and the text wrapped around
-  content-fidelity's and eval-authoring's rubric
-  (`skills/content-fidelity/score.py:202-209`,
-  `skills/eval-authoring/score.py:290-299`). So do design-eval's `cli` tool
-  flags (`--allowedTools Read`, `design-eval/score.py:805-806`) and reply parsing
-  (`eval-authoring/score.py:302-320`). That code is copied into the eval: by
-  `init` for design-eval and content-fidelity (`design_eval.py:114-122`,
-  `content_fidelity.py:101-107`), by `install` for eval-authoring
-  (`eval_authoring.py:1377-1380`). `oracle.sh` runs the copy
-  (`design_eval.py:56`, `eval_authoring.py:1333`). Running `init` again with no
-  arguments re-copies it and leaves `config.json` alone
-  (`design_eval.py:95-126`). Neither `definition_hash` nor `artifact_hashes`
-  covers the copies (`fidelity_eval.py:245-272`), and `validate_freeze` never
-  reads them (`:275-299`). So a servo upgrade that rewords the scale anchors
-  reaches an eval on its next re-copy and stales nothing. The external CLI is
-  pinned for one transport only: copilot's judge block carries
-  `runtime_version` and a mismatch is refused
-  (`skills/_common/copilot_eval.py:111-115`, `:138-143`); the `cli` transport
-  runs whatever `claude` it finds (`design-eval/score.py:785-787`, `:803-806`).
+  `f7733b6`). Each kind's `score.py` holds fixed prompt text (design-eval's
+  opening instruction and 1.0/0.5/0.0 scale anchors,
+  `skills/design-eval/score.py:664-681`; the text around content-fidelity's
+  and eval-authoring's rubric, `skills/content-fidelity/score.py:202-209`,
+  `skills/eval-authoring/score.py:290-299`), tool flags (`--allowedTools Read`,
+  `design-eval/score.py:805-806`) and reply parsing
+  (`eval-authoring/score.py:302-320`). `init` copies it into the eval for
+  design-eval and content-fidelity (`design_eval.py:114-122`,
+  `content_fidelity.py:101-107`), `install` for eval-authoring
+  (`eval_authoring.py:1377-1380`), and `oracle.sh` runs the copy
+  (`design_eval.py:56`, `eval_authoring.py:1333`). Re-running `init` re-copies
+  it and leaves `config.json` alone (`design_eval.py:95-126`). Neither hash
+  covers the copies and `validate_freeze` never reads them
+  (`fidelity_eval.py:245-299`), so a servo upgrade that rewords the anchors
+  reaches an eval on its next re-copy and stales nothing. Only copilot pins its
+  CLI (`runtime_version`, refused on mismatch,
+  `skills/_common/copilot_eval.py:111-115`, `:138-143`); `cli` runs whatever
+  `claude` it finds (`design-eval/score.py:785-787`, `:803-806`).
 - **The loop's judge is never evaluated.** `agents/judge.md` has surface tests
   only (`skills/agent-loop/test_loop.py:4285-4340`); a prompt edit, a
   `models.judge` change (spec 038), or an edit to the loop code that builds
@@ -83,16 +77,21 @@ at `3e92dfc`):
   (`skills/design-eval/score.py:762`) gets the screen's `reference` file at
   score time (`:986-989`); content-fidelity's
   `judge(generated, reference, config)` (`skills/content-fidelity/score.py:177`)
-  gets the case's inline text or file (`_reference_text`, `:163-170`, called at
-  `:328-329`). eval-authoring's `judge(candidate, config)`
-  (`skills/eval-authoring/score.py:260`) takes none; its prompt is rubric plus
-  candidate (`:290-299`). A reference edit stales the eval (a reference file is
-  in `hashes`, `fidelity_eval.py:262-272`; inline text is in `definition_hash`),
-  but it is not a judge change. A set that read the definition's reference
-  would be silently retargeted by it.
-- **Audit labels are bare.** A label is `pass`/`fail` with an optional score
-  and no stated basis (`parse_labels`, `eval_authoring.py:1581-1614`); the
-  judge's verdict is `score >= threshold` (`:1487-1490`).
+  gets the case's text or file (`:163-170`, `:328-329`). eval-authoring's
+  `judge(candidate, config)` (`skills/eval-authoring/score.py:260`) takes none.
+  A reference edit stales the eval (`fidelity_eval.py:262-272`; inline text is
+  in `definition_hash`) but is not a judge change; a set that read the
+  definition's reference would be silently retargeted by it.
+- **Audit labels are bare, and the audit reads a composite bar per case.** A
+  label is `pass`/`fail` with an optional score and no basis (`parse_labels`,
+  `eval_authoring.py:1581-1614`); a case's verdict is `score >= threshold`
+  (`:1487-1490`). No judge prompt carries the threshold; every kind compares it
+  with the weighted composite (`design-eval/score.py:996`,
+  `content-fidelity/score.py:335`, `eval-authoring/score.py:621`). design-eval
+  and content-fidelity say to start it below the first frozen composite and
+  raise it as the output improves (`skills/design-eval/SKILL.md:364-365`,
+  `skills/content-fidelity/SKILL.md:168-169`); eval-authoring seeds 0.8
+  (`eval_authoring.py:575`). Probed 2026-12-22 at `00d3a14`.
 
 Two records bound the answer:
 
@@ -107,16 +106,15 @@ Two records bound the answer:
   [ADR-0033](adr-0033-design-eval-structured-scoring-policy.md)). No servo judge
   produced that number. An agent wrote a rubric whose free text excluded the
   divergences, several of which it had flagged itself minutes earlier
-  (`:1223-1227`). With neither `cli` nor `api` transport available and no
-  capture for the target, the scores were made out-of-band and injected through
-  `SERVO_DESIGN_EVAL_FAKE_SCORES` (`:1227-1231`). The record names the root
-  cause as "motivated reasoning by the agent" (`:1231`). So the failure was in
-  the assertion and in who scored it, not in judge machinery. Spec 028 answered
-  it at authoring time: a structured policy, and an independent re-enumeration
-  of the divergence catalogue by a reviewer distinct from the author (028-03).
-  Injected scores now print a loud `FAKE SCORES` advisory (`:1246-1249`).
-  Nothing yet checks, after a later policy edit, that the eval still fails a
-  candidate a human failed against the goal.
+  (`:1223-1227`); with no `cli` or `api` transport and no capture for the
+  target, the scores were made out-of-band and injected through
+  `SERVO_DESIGN_EVAL_FAKE_SCORES` (`:1227-1231`). The record's root cause is
+  "motivated reasoning by the agent" (`:1231`): the failure was in the
+  assertion and in who scored it, not in judge machinery. Spec 028 answered it
+  at authoring time with a structured policy and an independent re-enumeration
+  of the divergence catalogue (028-03); injected scores now print a loud
+  `FAKE SCORES` advisory (`:1246-1249`). Nothing yet checks, after a later
+  policy edit, that the eval still fails a candidate a human failed.
 
 [Spec 039](../specs/039-variance-gated-eval-judging/spec.md) (DRAFT) rests on
 an unmeasured assumption (A1) whose measurement it calls a "judge-audit replay":
@@ -128,18 +126,20 @@ cheap and frontier judges scored on the same cases.
 - **Pros:** no new artifacts; the audit already makes judge trust visible.
 - **Cons:** the audit is unbound to a definition and unrepeatable (labels are not
   frozen, the judge is not re-run), so a model or rubric change ships without
-  evidence it still fails known-bad candidates.
+  evidence it still scores known-bad candidates below accepted ones.
 
 ### Option B: A frozen labeled regression set per eval, re-scored on every judge-definition change; advisory on the composite (chosen)
 - **Pros:** the same frozen cases (candidate, reference, label) score every
   candidate definition, so machinery changes are comparable case by case; the
   post's controls (answer keys, over-flagging controls, tuning/test split,
-  per-stage numbers) fit the existing audit metrics; stays inside the
-  composite-gating deferral; reuses the audit record and the freeze path rather
-  than adding a gate.
+  per-stage numbers) fit the existing audit metrics plus one threshold-free
+  measure; stays inside the composite-gating deferral; reuses the audit record
+  and the freeze path rather than adding a gate.
 - **Cons:** someone must label cases and keep frozen candidates and references;
-  an assertion change needs labels from someone other than its author before it
-  has numbers; each re-score costs `n × |test cases|` judge calls; a freeze-time
+  records make no trust recommendation and are `insufficient` below a minimum
+  size, and for an assertion change only labels from someone other than its
+  author count; each re-score costs
+  `n × |test cases|` judge calls (twice for a set's first); a freeze-time
   freshness check is one more step on re-freeze; the judge code copied into each
   eval must be hashed, since no existing hash covers it.
 
@@ -162,58 +162,84 @@ cheap and frontier judges scored on the same cases.
 
 ## Recommended Decision
 
-**Option B**, with these constraints. Mechanism and thresholds are spec 048's.
+**Option B**, with these constraints. Mechanism and thresholds are spec 048's,
+except the minimum set size (constraint 4).
 
 1. **A regression set is frozen, labeled evidence, kept apart from the eval
    definition.** Each case pairs a *frozen candidate artifact* (the text or
    screenshot the judge scores — never re-gathered, so generator variance cannot
    leak in) with a *frozen copy of the reference* it is judged against (the
    design reference image, or the content-fidelity reference text;
-   eval-authoring's judge takes none), a human label, a provenance (a
-   `judge_audit` record, an incident, or an accepted-state control) and a split
-   (`tuning` or `test`). The set has its own content hash over candidates,
-   references and labels, and sits outside `definition_hash` and the frozen
-   `hashes`, so growing it never stales an eval. Because each case carries its
-   own reference, editing the eval's reference cannot retarget a label: the set
-   keeps asking the question its labels answered. If old references stop being
-   representative, the author retires those cases and adds new ones.
+   eval-authoring's judge takes none, so its case names the eval case it
+   answers), a human label, a provenance (a `judge_audit` record, an incident,
+   or an accepted-state control) and a split (`tuning` or `test`). The set has
+   its own content hash over candidates, references and labels, and sits
+   outside `definition_hash` and the frozen `hashes`, so growing it never
+   stales an eval. Because each case carries its own reference, editing the
+   eval's reference cannot retarget a label: the set keeps asking the question
+   its labels answered; cases on an outdated reference are retired, not edited.
 2. **A label says whether the candidate meets the eval's goal, given the case's
    frozen reference.** It is a person's answer to "should this pass?", not a
-   forecast of what the current rubric, policy or threshold will say. So a
-   definition change never changes a label by itself. Each label carries a
-   one-sentence basis (its answer key) and who gave it (`labeled_by`). A label
-   changes only by an explicit relabel, which keeps the old one; a case that no
-   longer fits the goal is retired, not deleted. Both change the set hash.
+   forecast of what the current rubric, policy or threshold will say. Each
+   label carries a one-sentence basis (its answer key) and who gave it
+   (`labeled_by`). A label changes only by an explicit relabel, which keeps the
+   old one; a case that no longer fits the goal is retired, not deleted. Both
+   record who and why, and change the set hash.
 3. **The judge fingerprint has two halves, and the set measures one cleanly.**
    - *Machinery:* judge model, decoding and transport; samples (`n`, `k`,
      `delta`); and the **judge code**, a hash of the runtime files the eval's
      judge runs from (its copied `score.py` and the helpers copied beside it),
-     which hold the fixed prompt text, tool flags and reply parsing (Context).
-     These change how the question is answered, not the question. Two
+     which hold the transport wrappers, tool flags, reply format and parsing
+     (Context). These change how the question is answered, not the question. Two
      re-scores of one set that differ only here are like-for-like and
      comparable case by case. This is what the set is for. The hash covers
-     whole files, so an edit that misses the judge (a capture fix in
-     design-eval's `score.py`) also counts as a change: it errs toward an extra
-     re-score, never a missed one. For `cli` transport the `claude` version is
-     not pinned (Context). A record stores the version it saw, and two records
-     that saw different versions compare as a machinery change, not as noise.
-     Freeze cannot check it, since nothing pins it, and a CLI upgrade between
-     records still goes unseen at score time.
-   - *Assertion:* threshold; rubric; the kind's prompt-bearing policy fields
-     (design-eval `dimensions` and `ignore`, from which the judge instruction is
-     assembled, `design-eval/score.py:657-682`). These change what the eval
-     asserts. A record after an assertion change says how the new definition
-     agrees with the labels; it is not like-for-like with records under the old
-     assertion fields, so it cannot say on its own that the judge got better or
-     worse. (A threshold-only change leaves per-sample scores comparable; only
-     verdicts move.) If the change reflects a real change in the goal, the
-     affected cases are relabeled or retired; otherwise the labels stand and any
-     new pass-miss is the change's real cost. Either way, **the labels such a
-     record counts must be owned by someone other than the change's author**:
-     cases labeled by the author are left out and counted, and with none left
-     the metrics are `n/a`. An author who narrows a policy to pass a candidate
-     cannot also supply the labels that say it should pass — the field case's
-     shape.
+     whole files, so it errs toward an extra re-score, never a missed one
+     (Assumptions). For `cli` transport the `claude` version is unpinned
+     (Context); a record stores the version it saw, so two records that saw
+     different versions compare as a machinery change, not noise. An upgrade
+     between records goes unseen.
+   - *Assertion:* rubric; prompt-bearing policy fields; and the score
+     semantics, which ADR-0005 clause 2 freezes as part of the definition
+     ("what `0.0` and `1.0` mean", `adr-0005-eval-oracle-component.md:104`).
+     content-fidelity and eval-authoring keep their scale anchors in the
+     rubric (`content-fidelity/templates/config.example.json:7`,
+     `eval_authoring.py:577-581`); design-eval appends fixed anchors in code to
+     the instruction it builds from `dimensions` and `ignore`
+     (`_scoring_prompt`, `design-eval/score.py:657-682`), so its assertion half
+     hashes the instruction the eval's copy assembles. An anchor reword thus
+     changes both halves and reads as an assertion change. These change what
+     the eval asserts, so a record after one says how the new definition
+     agrees with the labels, not whether the judge got better or worse. If
+     the change reflects a real change in the goal, the affected cases are
+     relabeled or retired; otherwise the labels stand and any lost separation
+     is the change's real cost. Either way, **the labels such a record counts
+     must be owned by someone other than the change's author**: cases labeled
+     by the author are left out and counted, and too few left gives
+     `insufficient` (constraint 4). An author who narrows a policy to pass a
+     candidate cannot count their own labels that say it should pass — the
+     field case's shape. They can still retire or relabel the cases that say
+     it should fail; the freeze stamp lists that (constraint 5), never stops it.
+   - *The threshold is in neither half, and the set's signal ignores it.* It
+     never reaches the judge, bars the composite rather than a case, and
+     starts low on purpose (Context), so per-case `score >= threshold`
+     verdicts against goal labels measure the bar's placement and the judge's
+     calibration, not whether the judge is right: under an early bar most
+     intermediate candidates are goal-`fail` yet rightly score above it, and a
+     judge that scores everything lower looks better. Nor is a score known to
+     mean the same on two references: ADR-0005 clause 2 fixes only what `0.0`
+     and `1.0` mean, and design-eval's anchors are relative to the reference
+     (`design-eval/score.py:680`). So the like-for-like signal is
+     **separation**: over *pairs* of one counted human-`fail` and one counted
+     human-`pass` test case (controls included) that share a frozen reference
+     (for eval-authoring, an eval case), the share in which the `fail` case
+     scores lower, ties counting half, with the pair count. Any shift in one
+     reference's scores leaves it unchanged. A machinery comparison reports
+     both records' separation and lists the **re-ordered** cases (whose share
+     of correctly ordered pairs changed) with both scores. The verdict
+     numbers (fail-precision, pass-miss-rate, control over-flag rate) stay as
+     the bar's cost, for continuity with the 008-06 audit, and never decide
+     which judge is better. A threshold change is an assertion change for
+     them only: no re-score (constraint 5), no unconfirmed gap mark.
    - *Assertion gaps.* A machinery comparison says which judge agrees more
      with the goal labels, not which follows the assertion better. Where the
      assertion does not ask what a label answers — an `ignore` entry excludes
@@ -223,30 +249,38 @@ cheap and frontier judges scored on the same cases.
      one sentence, tied to the assertion fingerprint it was judged under, set
      or cleared like a label. Headline metrics still count it (the label
      stands; the gap is the assertion's cost). A machinery comparison leaves
-     it out, and lists any gap case whose verdict moved toward its label as a
-     possible departure from the assertion. Under another assertion
-     fingerprint the mark is unconfirmed and the case counts as usual. Every
-     machinery comparison also lists its flipped cases, so an unmarked gap can
-     be found by reading them. Incident-sourced cases are the likeliest gaps;
-     the field case was one.
+     it out of separation, and lists any gap case the new judge orders more in
+     line with its label as a possible departure from the assertion. Under
+     another assertion fingerprint the mark is unconfirmed and the case counts
+     as usual. An unmarked gap can be found by reading the re-ordered cases.
+     Incident-sourced cases are the likeliest gaps; the field case was one.
 4. **Re-scoring runs the eval's own judge over the set**: the judge code copied
    into the eval, which is what scores it at gate time, not servo's current
-   code. A record made on servo's code would measure a judge the eval does not
-   run, and its judge-code hash would name the wrong files. To measure newer
-   servo code, the author re-copies it (`init` again, or `install` for
-   eval-authoring) and re-scores; the hash change shows as a machinery change.
-   An eval-authoring eval not yet installed has no copy, so the re-score runs
+   code. Newer servo code is measured by re-copying it (`init` again, or
+   `install` for eval-authoring) and re-scoring, as a machinery change. An
+   eval-authoring eval not yet installed has no copy, so the re-score runs
    servo's own code and the record says so. A copy whose `judge()` the
    re-scorer cannot drive is an error, never a fall-back to servo's code. The
    re-score uses the definition as written (frozen or not), on each case's
    frozen candidate and frozen reference — never the definition's current
-   reference, and never through the fake-score hooks. It reports the existing
-   audit metrics on the **test** split plus a control over-flag rate and the
-   pass-miss rate per stage (single samples vs the aggregated lower bound), and
-   appends a `judge_audit` record that names the definition hash, both
-   fingerprint halves (judge code included), the `claude` version it saw under
-   `cli` transport, the set hash, its gap cases and any author whose labels it
-   left out.
+   reference, and never through the fake-score hooks. It reports separation and
+   the verdict numbers (constraint 3) on the **test** split, with pass-miss per
+   stage (single samples vs the aggregated lower bound), and appends a
+   `judge_audit` record naming the definition hash, both fingerprint halves,
+   the threshold, the `claude` version seen under `cli`, the set hash, per-case
+   samples, gap cases and any author left out. It makes no `auto` or
+   `confirmed-only` recommendation, since those read the verdict numbers.
+   **Below a minimum it is `insufficient`:** under five pairs (constraint 3)
+   among the counted test cases the record says so beside its numbers. Pairs
+   count, not cases, so a set with one case per reference stays
+   `insufficient` until someone adds a candidate with the other label — the
+   likely state of content-fidelity sets, whose runs keep no candidate text
+   (`content-fidelity/score.py:353-355`), and of run-seeded eval-authoring
+   sets (048-01 AC2). At five, one pair flipping moves separation by 0.20, the
+   audit's pass-miss bar (`eval_authoring.py:1481`), and a case in several
+   pairs more: the floor is provisional and does not make small differences
+   meaningful. A set's first test-split re-score runs twice, so every set
+   measures its own noise (kill criterion 2).
 5. **Freshness, not a pass mark, at re-freeze.** When an eval has a regression
    set and either fingerprint half changes since its last approval, freeze needs
    a regression record for the new fingerprint against the current set — one
@@ -255,51 +289,58 @@ cheap and frontier judges scored on the same cases.
    `self_approved` pattern of design-eval 028-02). A first approval counts as
    an assertion change: the author is setting what the eval asserts, as in the
    field case. The stamp says which half changed, and an assertion stamp says
-   its numbers are not like-for-like with the last. The metrics are shown and
-   stamped; they never block. An eval without a set freezes exactly as today.
-   Judge code can change without a re-freeze: a re-copy stales nothing
-   (Context). So, for an eval with a set, the re-copy (`init` again, or
-   `install`) compares the new copy's hash with the last approval's stamp and,
-   when they differ, says that the stamp no longer describes the judge that
-   scores the eval and names the re-score command. It only reports. Making a
-   re-copy stale the eval would change the freeze contract and score time,
-   which constraint 6 rules out.
+   its numbers are not like-for-like with the last. The stamp also lists each
+   case retired or relabeled since the last stamp, with who and why. The
+   metrics are shown and stamped, as `insufficient` below the minimum; they
+   never block. The stamp's verdict numbers are re-read from the record's
+   per-case samples at the threshold being frozen, so a raised or lowered bar
+   needs no re-score and shows its cost there. An eval without a set freezes
+   exactly as today. A re-copy of judge code stales nothing (Context), so for
+   an eval with a set the re-copy compares the new copy's hash with the last
+   stamp and, when they differ, says the stamp no longer describes the judge
+   and names the re-score command. It only reports (constraint 6).
 6. **Score time is untouched.** No composite, `oracle.sh` or `gate.py` change; the
-   composite-gating deferral stands. The regression records are the evidence its
-   trigger asks for.
+   composite-gating deferral stands. Its trigger is written in verdict numbers
+   (`docs/refinement-todo.md:846`), which under a bar set below the goal
+   measure the bar (constraint 3). Regression records offer separation as
+   that evidence; a high pass-miss alone is not an untrustworthy judge.
 7. **The loop's judge gets the same treatment, advisory.** `agents/judge.md` is
-   scored against labeled cases — defects with one-sentence answer keys, plus
-   clean controls — with recall per stage (the finding in `reasoning`, then the
-   verdict). A change to the prompt, its tools, `models.judge`, or the loop
-   code that builds the judge's prompt and parses its verdict leaves the last
-   result marked stale until re-run. ADR-0005 clause 1's distinction holds:
-   the loop judge is measured, not made an oracle component.
+   scored against labeled cases — defects with one-sentence answer keys and
+   clean controls, at least five of each — with recall per stage (the finding
+   in `reasoning`, then the verdict). A change to the prompt, its tools,
+   `models.judge`, or the loop code that builds the judge's prompt and parses
+   its verdict leaves the last result marked stale until re-run. ADR-0005
+   clause 1's distinction holds: the loop judge is measured, not made an
+   oracle component.
 
 **Relationship to existing ADRs — none superseded.**
 - **[ADR-0005](adr-0005-eval-oracle-component.md):** clause 2 (freeze) gains an
   approval-time freshness check, not a new definition field, and judge code
-  stays outside the freeze hashes; clause 7 (ledger) gains regression records.
+  stays outside the freeze hashes (open question). Its score semantics are
+  assertion (constraint 3). Clause 7 (ledger) gains regression records.
   Clauses 1 and 3–6 unchanged.
 - **[ADR-0027](adr-0027-goal-to-eval-assisted-authoring.md):** its frame-critique
   produced the deferral this ADR leaves in place.
 - **ADR-0033:** design-eval's `dimensions` and `ignore` build the judge
-  instruction, so they belong in the assertion half of its fingerprint. A
+  instruction, so that instruction is the assertion half of its fingerprint. A
   regression set is the measurement-time complement to 028-03's authoring-time
   re-enumeration, and borrows its rule: the party who checks is not the author
   (`design_eval.py:161-186`).
-- **[ADR-0036](adr-0036-frozen-evals-satisfy-suitability-signal.md):** unchanged;
-  whether `reviewed` provenance should also require a fresh regression record is
-  an open question.
+- **[ADR-0036](adr-0036-frozen-evals-satisfy-suitability-signal.md):** unchanged
+  (open question on its `reviewed` provenance).
 - **[ADR-0003](adr-0003-fresh-subagent-roster.md) /
   [ADR-0047](adr-0047-per-node-model-tiering-and-escalation-ladder.md):** the
   roster and per-node models are unchanged; their changes become re-run triggers.
 
 **Spec 039.** 048 does not subsume it. 039-01's DoR replay — cheap and frontier
-judges on the same cases — is two 048-01 re-scores of the same frozen set, one
-per candidate judge definition, compared case by case. The two definitions
-differ only in machinery and run on the same judge code, so the comparison is
-like-for-like. 039 keeps its two-tier judge; it should take 048-01 as a
-dependency when activated.
+judges on the same cases — is two 048-01 re-scores of one frozen set that
+differ only in machinery, on the same judge code, so like-for-like. 039 reads
+their per-case samples, not verdicts, so the threshold plays no part; whether a
+uniform offset between the two scales counts as A1's "disagreement" is 039's
+call. A1 needs no human labels (039 `spec.md:53-56`), but 048-01 admits only
+labeled cases (AC1, AC2), so 039's replay waits until a real eval has a labeled
+set. 039 keeps its two-tier judge and should take 048-01 as a dependency when
+activated.
 
 **jig sibling.** jig [ADR-0071](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0071-reviewer-recall-eval.md) /
 [spec 126](https://github.com/ramboz/jig/blob/main/docs/specs/126-reviewer-recall-eval/spec.md)
@@ -310,90 +351,81 @@ subject; servo shares no code with it.
 
 **Becomes easier:**
 - A judge model, decoding or judge-code change arrives with like-for-like
-  numbers: did it start passing a known-bad candidate, or failing an accepted
-  one? A rubric, policy or threshold change arrives with numbers against
-  labels its author did not write, marked as not like-for-like.
+  numbers: does it still score known-bad candidates below accepted ones of the
+  same reference? A rubric or policy change arrives with numbers against labels
+  its author did not write, marked as not like-for-like. A threshold raise
+  needs no re-score.
 - The composite-gating deferral can be decided on recorded evidence when its
   trigger fires, rather than on the first ad-hoc audit.
-- Spec 039's A1 becomes measurable without a separate replay tool.
 - A loop-judge prompt or loop-code edit stops shipping blind.
 
 **Becomes harder:**
-- Authors must label cases, with a basis, and keep candidate artifacts
-  (screenshots, generated text) and their references under the eval directory.
-- An assertion change has no numbers until someone other than its author has
-  labeled test cases.
+- Authors must label cases, with a basis, mark the assertion gaps they see,
+  and keep candidate artifacts and their references under the eval directory.
+- Regression records give no trust recommendation, and a set is
+  `insufficient` until its test split has five same-reference pairs
+  (constraint 4); for an assertion change only non-author labels count.
 - Re-scoring spends model calls; re-freeze gains a step for evals that have a set.
 - Both fingerprint halves must be defined per eval kind and kept current as kinds
   add prompt-bearing fields or judge runtime files.
-- Re-copying judge code into an eval with a set reports its regression
-  evidence out of date, including after edits that miss the judge.
-- A labeler who sees that the assertion does not ask what their label answers
-  must mark the gap, or machinery comparisons can favour a judge that ignores
-  the assertion.
 
 ## Assumptions
 
-- **Labels can be had.** At least some real evals will accumulate enough labeled
-  cases (the drift floor is 20, `eval_authoring.py:1479`) for the metrics to be
-  more than `n/a`. Unverified; no real eval has run an audit end to end
-  (the thresholds are "expected to be re-tuned once a real judge audit has run",
-  `:1474-1478`).
+- **Labels can be had.** Real evals will reach the minimum of five
+  same-reference pairs (constraint 4), and for assertion changes someone other
+  than the author will label them. Unverified: no real eval has run an audit
+  end to end (`eval_authoring.py:1475-1478`). Kill criterion 1 bounds the wait;
+  kill criterion 4 watches the non-author side.
 - **Re-score noise is smaller than the change it must detect.** A judge is
   stochastic; two re-scores of one definition differ. The `n`-sample lower bound
-  damps this, but by how much on a regression set is unmeasured.
+  and the minimum damp this; by how much, and whether five is enough, is
+  unmeasured. Each set's first record is a repeat pair (constraint 4), which
+  kill criterion 2 reads.
+- **Scores order candidates within a reference.** Separation reads only how a
+  judge orders one frozen reference's candidates (constraint 3): offsets per
+  reference cancel (048-01's DoD fixture checks this), and calibration across
+  references, which the composite mixes, goes unmeasured.
 - **Frozen candidates stay representative** of what the loop produces later.
-- **Each eval kind exposes a per-candidate judge call** a re-scorer can drive:
-  `judge()` exists in design-eval (`score.py:762`), content-fidelity
-  (`score.py:177`) and eval-authoring (`score.py:260`), each with a different
-  signature. Verified to exist in servo's tree. The first two take the
-  reference as an argument, so a re-scorer can pass the case's frozen copy
-  instead of the definition's (Context). But the re-scorer drives the eval's
-  copy (constraint 4), which may be older than servo's tree; whether every copy
-  servo has shipped keeps these signatures is unverified. This checkout is a
-  shallow clone (`git rev-parse --is-shallow-repository` is `true` at
-  `f7733b6`), so its history cannot say. 048-01's DoR checks it against
-  servo's full history. The adapter shape is spec 048's.
+- **Each eval's copy keeps a drivable judge call.** The re-scorer drives the
+  eval's copy (constraint 4), which may be older than servo's tree, where each
+  kind's `judge()` has its own signature (Context) and design-eval's
+  instruction comes from `_scoring_prompt` (constraint 3). Whether every
+  shipped copy kept them is unverified on this shallow clone (at `f7733b6`);
+  048-01's DoR checks servo's full history.
 - **Whole-file hashing is precise enough.** The copied runtime is all the judge
-  code that runs in servo's process; the external `claude` CLI is not (a stated
-  gap), nor is the model behind an `api` id. A whole-file hash also flags edits
-  that miss the judge. If those files change often, most machinery stamps will
-  be code-only and re-freezes will need a re-score or an acknowledgement.
-  Unmeasured, for the same shallow-clone reason. 048-01's DoR lists per kind
-  the files the judge path loads and counts how often servo changed them; kill
-  criterion 3 watches the friction.
-- **The loop judge's code is a few functions.** 048-03 hashes the source of the
-  loop functions that build the judge's prompt, invoke it and parse its
-  verdict, not all of `loop.py` (6,777 lines at `f7733b6`), which changes for
-  unrelated reasons. A helper they call that the list misses would change the
-  judge unseen; 048-03's DoR lists them.
-- **Distinct identities are declared, not proven.** `labeled_by` and the
-  change's author are ids the caller supplies, as in 028-03's
-  `record-reenumeration`, which checks the two differ but cannot verify either
-  (`design_eval.py:161-186`). The non-author rule puts a self-label on the
-  record and out of the numbers; it cannot stop someone declaring a second name.
-- **Someone other than the author will label.** Unverified. For an eval with
-  one author, the assertion side has no numbers until a second person labels.
+  code in servo's process; the `claude` CLI and the model behind an `api` id
+  are not (stated gaps). A whole-file hash also flags edits that miss the
+  judge (a capture fix in design-eval's `score.py`), so if those files change
+  often most machinery stamps will be code-only. 048-01's DoR counts how often
+  servo changed them; kill criterion 3 watches the friction.
+- **The loop judge's code is a few functions.** 048-03 hashes the loop
+  functions that build the judge's prompt, invoke it and parse its verdict,
+  not all of `loop.py` (6,777 lines at `f7733b6`); a helper they call that the
+  list misses would change the judge unseen. 048-03's DoR lists them.
+- **Distinct identities are declared, not proven.** `labeled_by`, a retirer and
+  the change's author are caller-supplied ids, as in 028-03's
+  `record-reenumeration`, which checks they differ but cannot verify either
+  (`design_eval.py:161-186`). A self-label is recorded and left out of the
+  numbers; nothing stops someone declaring a second name.
 - **Assertion gaps get marked.** Unverified. A gap nobody marks still rewards a
-  judge that ignores the assertion; the flipped-case list is the only fallback.
-  048-01's fixture shows the mark works; whether people set it is watched by
-  the flipped-case kill criterion.
+  judge that ignores the assertion; the re-ordered list is the only fallback.
+  048-01's fixture shows the mark works; kill criterion 5 watches its use.
 
 ## Kill criteria
 
-- After a reasonable period, no real eval holds a regression set large enough
-  for non-`n/a` metrics. The machinery measures nothing; retire it to the
+- Six months after 048-01 is DONE, no real eval's test split has reached the
+  minimum (constraint 4). The machinery measures nothing; retire it to the
   existing advisory audit.
-- Re-scoring the *same* definition on the same judge code twice moves the
-  metrics as much as the definition changes do. The numbers cannot tell a
-  better judge from a worse one.
+- On real sets, the two runs of a first-record repeat pair differ (re-ordered
+  cases, separation) about as much as the machinery changes later compared on
+  those sets. The numbers cannot tell a better judge from a worse one.
 - Most re-freezes take the unaudited acknowledgement. The check is friction
   without information; drop it and keep the on-demand re-score.
-- Records on assertion changes are mostly `n/a` because no non-author labels
-  exist. The assertion side measures nothing; keep the set for machinery
-  changes only and say so.
-- Reading the flipped cases of real machinery comparisons often finds an
-  unmarked assertion gap behind a flip. Marking does not happen in practice;
+- Records on assertion changes are mostly `insufficient` for lack of
+  non-author labels. The assertion side measures nothing; keep the set for
+  machinery changes only and say so.
+- Reading the re-ordered cases of real machinery comparisons often finds an
+  unmarked assertion gap behind a move. Marking does not happen in practice;
   machinery records then say only which judge agrees more with the labels, and
   stop claiming which judge is better.
 
@@ -403,11 +435,10 @@ subject; servo shares no code with it.
   028-03, or either)?
 
   **Resolved (owner, 2026-12-21):** the minimum size is left to spec 048.
-  Ownership is partly answered by this revision's non-author rule
-  (constraint 3): a record on an assertion change counts only labels owned by
-  someone other than the change's author. That supersedes "author or either"
-  for assertion changes. The revision sets no rule for machinery changes; who
-  should own those labels is still open.
+  Superseded in part: 048 set none, so constraint 4 sets five same-reference
+  `fail`/`pass` pairs. For assertion changes, constraint 3's non-author rule
+  supersedes "author or either"; who should own labels for machinery changes is
+  still open.
 - Should ADR-0036's `reviewed` provenance require a fresh regression record?
 - Who pays for loop-judge re-runs, and should servo's CI ever require one?
   (R-002 asks the same of jig ADR-0071.)
@@ -429,4 +460,9 @@ subject; servo shares no code with it.
   revision only records the version a re-score saw (constraint 3).
 - Should the copied judge code join the frozen `hashes`, so that a re-copy
   stales the eval? This revision only reports it (constraint 5), to keep score
-  time untouched.
+  time untouched. design-eval's code-owned anchors are the sharpest case:
+  ADR-0005 clause 2 already counts score semantics as frozen.
+- Should the composite-gating trigger be restated on separation, with a bar of
+  its own? Its verdict thresholds read the eval's bar (constraint 6).
+- Should content-fidelity runs keep the text they judged, as design-eval keeps
+  each shot, so that seeding from runs yields pairs (constraint 4)?

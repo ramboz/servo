@@ -38,15 +38,21 @@ composite, inside the refinement-todo deferral "Judge-audit → composite gating
 
 The judge fingerprint has two halves (ADR-0053 constraint 3). **Machinery**
 (judge model, decoding, transport; samples; and the judge code copied into the
-eval, which holds fixed prompt text, tool flags and reply parsing) is what the
+eval, which holds transport wrappers, tool flags and reply parsing) is what the
 set measures cleanly: same cases, same references, same labels, only the judge
-differs. **Assertion** (threshold; rubric; prompt-bearing policy fields such as
-design-eval's `dimensions` and `ignore`) changes what the eval asserts, so a
-record after one is not like-for-like with earlier records, and it counts only
-labels owned by someone other than the change's author. A case where the
-assertion does not ask what its label answers can be marked an **assertion
-gap**, so a machinery comparison does not credit a judge for ignoring the
-assertion.
+differs. **Assertion** (rubric; prompt-bearing policy fields; the score
+semantics — for design-eval, the instruction its copy assembles from
+`dimensions` and `ignore` plus code-owned scale anchors) changes what the eval
+asserts, so a record after one is not like-for-like with earlier records, and
+it counts only labels owned by someone other than the change's author. The
+**threshold** is in neither half: it bars the composite and is raised on
+purpose, so the like-for-like signal is threshold-free **separation** (does the
+judge score a human-`fail` case below a human-`pass` one judged against the
+same frozen reference; pairs never cross references), and the per-case
+`score >= threshold` verdict numbers are reported as the bar's cost, never as
+the comparison. A case where the assertion does not ask what its label answers
+can be marked an **assertion gap**, so a machinery comparison does not credit a
+judge for ignoring the assertion.
 
 Current state (probed 2026-11-21, working tree at `3e92dfc`):
 
@@ -84,6 +90,16 @@ Current state (probed 2026-11-21, working tree at `3e92dfc`):
   (`fidelity_eval.py:245-299`). copilot pins its CLI's `runtime_version`
   (`_common/copilot_eval.py:111-115`, `:138-143`); `cli` does not pin
   `claude`. Probed 2026-12-21 at `f7733b6`.
+- The threshold never reaches a judge prompt and gates the weighted composite
+  (`design-eval/score.py:996`, `content-fidelity/score.py:335`,
+  `eval-authoring/score.py:621`); design-eval and content-fidelity say to
+  start it below the first frozen composite and raise it
+  (`skills/design-eval/SKILL.md:364-365`,
+  `skills/content-fidelity/SKILL.md:168-169`). content-fidelity and
+  eval-authoring keep scale anchors in the rubric
+  (`content-fidelity/templates/config.example.json:7`,
+  `eval_authoring.py:577-581`); design-eval's are code
+  (`design-eval/score.py:679-681`). Probed 2026-12-22 at `00d3a14`.
 
 **Relationship to spec 039 (DRAFT).** 048 does not subsume
 [spec 039](../039-variance-gated-eval-judging/spec.md). 039's assumption A1 is
@@ -92,7 +108,10 @@ is the measurement", and 039-01's DoR asks for "a judge-audit replay of at least
 one real eval (cheap vs frontier on the same cases)". That replay is two 048-01
 re-scores of one frozen set, one per candidate judge definition; the two differ
 only in machinery and run on the same judge code, so they compare
-like-for-like. 039 keeps its two-tier judge and should list 048-01 as a
+like-for-like; 039 reads their per-case samples, not verdicts, so the
+threshold plays no part. A1 itself needs no human labels, but 048-01 admits only
+labeled cases (AC1, AC2), so 039's replay waits on the same label supply as
+the rest of this spec. 039 keeps its two-tier judge and should list 048-01 as a
 dependency when it activates (not edited here).
 
 **Relationship to spec 028-03.** The 0.7998-vs-0.80 field report
@@ -164,17 +183,26 @@ blocking on metric values; no automatic labeling; no CI-required billed runs
   of `loop.py`; a helper the list misses would change the judge unseen
   (048-03 DoR).
 - **Unverified — assertion gaps get marked.** An unmarked gap still credits a
-  judge that ignores the assertion; the flipped-case list is the fallback
+  judge that ignores the assertion; the re-ordered-case list is the fallback
   (ADR-0053 kill criteria).
-- **Unverified — labels will exist.** No real eval has run an audit end to end
-  (the thresholds are "expected to be re-tuned once a real judge audit has run",
-  `eval_authoring.py:1474-1478`). ADR-0053's first kill criterion watches this.
+- **Unverified — scores order candidates within a reference.** Separation
+  pairs only cases of one stratum (048-01 AC1, AC4), so offsets that differ by
+  reference cancel (048-01's DoD fixture) and calibration across references,
+  which the composite mixes, goes unmeasured (ADR-0053 Assumptions).
+- **Unverified — labels will exist.** Real sets must reach five same-stratum
+  `fail`/`pass` pairs before a re-score's numbers stop reading `insufficient`
+  (048-01 AC10). Content-fidelity runs keep no candidate text (Current state)
+  and eval-authoring imports only the current candidate (048-01 AC2), so those
+  sets likely need hand-added candidates first. No real eval has run an audit
+  end to end (`eval_authoring.py:1475-1478`). ADR-0053's first kill criterion
+  gives it six months.
 - **Unverified — re-score noise is small enough.** Two re-scores of one
-  definition differ; 048-01 reports both to make that visible (AC9).
-- **Unverified — identities are honest.** `labeled_by` and `--author` are
-  declared ids, as in `record-reenumeration`; the non-author rule makes a
-  self-label visible and keeps it out of the numbers, but cannot prove two
-  parties (ADR-0053 Assumptions).
+  definition differ; each set's first re-score runs twice so every set
+  measures it (048-01 AC9).
+- **Unverified — identities are honest.** `labeled_by`, a retirer's `--by` and
+  `--author` are declared ids, as in `record-reenumeration`; the non-author
+  rule makes a self-label visible and keeps it out of the numbers, but cannot
+  prove two parties (ADR-0053 Assumptions).
 
 ## Decomposition
 
@@ -186,16 +214,19 @@ and judge entry points it extends were probed above.
 - **048-01 (Data)** — build a regression set per eval from labeled scoring runs
   and explicit historical cases, each case freezing its candidate, its
   reference and a label with a basis and a `labeled_by`; relabel and retire,
-  never edit in place; `audit --regression` re-scores the set with the current
-  definition and the eval's copied judge code, and records metrics bound to a
-  definition hash, both fingerprint halves (judge code included) and a set
-  hash, leaving out an `--author`'s labels and comparing machinery without
-  marked assertion gaps.
+  both attributed, never edit in place; `audit --regression` re-scores the set
+  with the current definition and the eval's copied judge code, and records
+  metrics bound to a definition hash, both fingerprint halves (judge code
+  included) and a set hash, leaving out an `--author`'s labels and comparing
+  machinery by threshold-free same-reference separation without marked
+  assertion gaps; it makes no trust recommendation, below five same-reference
+  pairs it marks itself `insufficient`, and a set's first re-score runs twice.
 - **048-02 (Rules)** — a re-freeze whose judge fingerprint changed needs a
   matching regression record (one that left out the author's labels, when the
   assertion half changed), or an explicit acknowledgement recorded as
-  unaudited. Metrics are stamped, never blocking. A re-copy of judge code
-  into an eval with a set reports that its stamp is out of date.
+  unaudited. Metrics, and cases retired or relabeled since the last stamp,
+  are stamped, never blocking. A re-copy of judge code into an eval with a
+  set reports that its stamp is out of date.
 - **048-03 (Paths)** — `agents/judge.md` scored against labeled defect cases and
   clean controls, recall per stage, staleness flagged when the prompt, its
   tools, `models.judge` or the loop code that builds and parses it changes.
@@ -207,6 +238,6 @@ iteration. Each is usable on its own.
 
 ## Slices
 
-- [048-01 — regression-set-and-rescore](slice-01-regression-set-and-rescore.md) — frozen labeled set per eval (candidate + reference + label, tuning/test), relabel/retire, assertion-gap marks, `audit --regression` on the eval's copied judge code, per-stage and control metrics, records bound to definition + both fingerprint halves (judge code included) + set, non-author labels on request.
-- [048-02 — refreeze-needs-fresh-regression](slice-02-refreeze-needs-fresh-regression.md) — judge-fingerprint change at re-freeze requires a matching regression record (non-author labels for an assertion change) or a recorded unaudited acknowledgement; a judge-code re-copy reports a stale stamp; advisory on the composite.
+- [048-01 — regression-set-and-rescore](slice-01-regression-set-and-rescore.md) — frozen labeled set per eval (candidate + reference + label, tuning/test), attributed relabel/retire, assertion-gap marks, `audit --regression` on the eval's copied judge code, same-reference separation plus per-stage and control metrics, records bound to definition + both fingerprint halves (judge code included) + set, non-author labels on request.
+- [048-02 — refreeze-needs-fresh-regression](slice-02-refreeze-needs-fresh-regression.md) — judge-fingerprint change at re-freeze requires a matching regression record (non-author labels for an assertion change) or a recorded unaudited acknowledgement; the stamp lists cases retired or relabeled since the last one; a judge-code re-copy reports a stale stamp; advisory on the composite.
 - [048-03 — loop-judge-recall](slice-03-loop-judge-recall.md) — `agents/judge.md` evaluated against labeled cases with per-stage recall and over-flagging controls; stale when its prompt, tools, model or loop code changes.

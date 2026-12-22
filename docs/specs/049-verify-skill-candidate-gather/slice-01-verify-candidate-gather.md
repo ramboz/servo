@@ -26,12 +26,14 @@ reuse in 049-02 — while every case and eval without it behaves exactly as toda
   Accepted and jig spec 128-01 DONE, so the declaration format (top-level
   `verify-command:` or `metadata.verify-command`, decided by 128-01's host probe)
   is fixed. This slice is written to ADR-0073 point 3 as revised: one command,
-  no arguments, exit `0` pass / `1` the check failed / any other non-zero could
-  not run (jig ADR-0068's custom-command contract). Cross-repo
-  dependencies cannot be expressed in `dependencies:` (the validator accepts
-  only local `NNN-MM` / `adr-NNNN` tokens), so this item is checked by hand.
+  no arguments, and a result line on stdout, not the exit status (`verify: pass`
+  with exit `0` passes, `verify: fail` is a failed check, anything else, exit
+  `1` included, could not run). Cross-repo dependencies cannot be expressed in
+  `dependencies:` (the validator accepts only local `NNN-MM` / `adr-NNNN`
+  tokens), so this item is checked by hand.
 - ⬜ The spec's contract assumptions re-checked against the accepted jig
-  contract, including the unverified headless / non-interactive run. If the
+  contract, including the unattended run and the wrapped-runner residual
+  (ADR-0073 point 3). If the
   accepted point 3 differs from the text this slice cites, re-narrow here
   before READY.
 - ✅ Re-probed: `_gather_candidate` and its call site
@@ -50,19 +52,29 @@ reuse in 049-02 — while every case and eval without it behaves exactly as toda
 2. **Verify-sourced live gather.** For a case with `source: {"type": "verify"}`,
    a live `score()` runs the command from the target root with no arguments
    (ADR-0073 point 3: a consumer passes none) once per case per run, takes its
-   stdout as the candidate, and judges it `n` times — content-fidelity's
+   stdout as the candidate with the result line (AC3) removed, and judges it `n` times — content-fidelity's
    gather-once rule — with a 180-second timeout. A verify-sourced case carries
    no `input` (`validate_case` requires one only for other cases,
    `eval-authoring/eval_authoring.py:897`); one that does is refused at freeze —
    the input would be pinned but never passed, and must not be silently ignored.
-3. **Exit codes, honestly.** Exit `0` with non-empty stdout is a gathered
-   candidate. Exit `1` means the app's own check failed (ADR-0073 point 3): a
+3. **Results, honestly.** The result is the last stdout line starting
+   `verify:` (ADR-0073 point 3). `verify: pass` with exit `0` is a gathered
+   candidate. `verify: fail` means the app's own check ran and failed: a
    scored fail outcome for that case (0.0, no judge call), not an `EnvError`,
-   with the exit code recorded on the ledger row. No `verify` skill, no or an
-   empty `verify-command:` (ADR-0073's `not-run`), a command that cannot start,
-   any other exit code, a timeout, or empty stdout on exit `0` is an `EnvError`
-   (rc 2) naming the case and cause — never a placeholder candidate and never a
-   0.0 score.
+   with the result line, the exit code and a bounded tail of the run's
+   stdout and stderr (last 4 KiB each) recorded on the ledger row. Accepted
+   residual (ADR-0073 point 3): a script that wraps a test runner checks
+   what it can first and exits with no result line if that fails (an
+   `EnvError` here), but a crash inside the runner after that check still
+   prints `verify: fail` and scores 0.0 — never a pass, and the kept tail
+   shows it. Fixture: a script wrapping `python3 -m unittest` gives an
+   `EnvError` when its pre-check fails, 0.0 with the tail kept for a failing
+   test, and 0.0 with the tail kept for an import crash inside the runner. No `verify`
+   skill, no or an empty `verify-command:` (ADR-0073's `not-run`), a command
+   that cannot start, a timeout, or any other run (exit `1` with no result
+   line, as from a crash or an app that never booted, included) is an
+   `EnvError` (rc 2) naming the case and cause — never a placeholder
+   candidate and never a 0.0 score.
 4. **Today's behaviour otherwise.** A case without `source` raises today's
    "candidate-gather is not yet implemented" `EnvError` unchanged; the fake-score
    hooks and the native `candidate_file` path are unchanged; a verify source on a

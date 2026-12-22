@@ -77,7 +77,7 @@ so it needs a short servo ADR before it is built.
 **Deferred: design-eval's served app.** Having design-eval's web provider start
 the app, discover `app_url` from the contract, and stop the app on every exit
 path was 049-02's second half. jig ADR-0073 point 3 defines one argument-free
-command that exits pass / fail / environment error; it has no served-app
+command that reports pass / fail / could not run; it has no served-app
 lifecycle and no URL. **Resolution trigger:** jig ADR-0073 (or a later revision)
 grows a served-app/URL contract, **and** a short servo ADR on the oracle owning a
 served app's lifetime at score time (start, bounded readiness, stop on every exit
@@ -97,15 +97,18 @@ verify contract itself (jig's).
 - **Cited — the jig contract's shape (load-bearing; ADR-0073 still Proposed).**
   jig ADR-0073 point 3: the verify skill's frontmatter may declare one
   `verify-command:` — one command line, split like `.jig/test-command`, run from
-  the repository root; exit `0` = pass, `1` = fail, `2` = environment error;
-  stdout and stderr are the evidence; absent or empty means `not-run`, never
-  pass. "A consumer must not pass extra arguments" — so 049 has no named
-  scenario, no per-case input (an `{input}` placeholder is only an ADR-0073 open
-  question), and no served app or URL. ADR-0073's own assumption, "servo 049 can
-  work with a whole-app command", is what 049-01 tests. **Unverified:** that the
-  command runs headless and non-interactively (no agent at score time —
-  ADR-0032 §7); ADR-0073 does not say. 049-01's DoR re-checks this against the
-  accepted text.
+  the repository root; the last stdout line starting `verify:` decides —
+  `verify: pass` with exit `0` = pass, `verify: fail` = fail, anything else
+  (exit `1` included) = environment error; stdout and stderr are the
+  evidence; absent or empty means `not-run`, never pass. "A consumer must not
+  pass extra arguments" — so 049 has no named scenario, no per-case input (an
+  `{input}` placeholder is only an ADR-0073 open question), and no served app
+  or URL. ADR-0073's own assumption, "servo 049 can work with a whole-app
+  command", is what 049-01 tests. **Cited:** the command runs unattended —
+  it boots and tears down what it needs, uses no prompt, agent or MCP tool,
+  and exits on its own (jig ADR-0073 point 3, which cites ADR-0032 §7's "no
+  agent at score time"). 049-01's DoR re-checks this against the accepted
+  text.
 - **Cited — where the declaration lives.** jig ADR-0073 point 1 settles it: one
   host-neutral project skill, `.claude/skills/verify/SKILL.md` or
   `.agents/skills/verify/SKILL.md` (a second host links to the first); machine

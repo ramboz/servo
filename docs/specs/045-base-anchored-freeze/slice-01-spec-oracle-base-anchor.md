@@ -43,7 +43,8 @@ tree as it does today and says so.
    1. `SERVO_FREEZE_BASE` when set; it must resolve to a commit, otherwise rc=2
       with reason `freeze_base_invalid` (a configured base that does not
       resolve is an error, not a fallback);
-   2. unset, `git merge-base <from> <default>`, where `<from>` is
+   2. unset, the commit in `SERVO_FREEZE_MERGE_BASE` when set, else
+      `git merge-base <from> <default>`, where `<from>` is
       `SERVO_FREEZE_START` when set, else `HEAD`. `<name>` is the target of
       `refs/remotes/origin/HEAD` minus `origin/` when set, else `main`, else
       `master`; `<default>` is `refs/heads/<name>` when it exists, else
@@ -57,10 +58,15 @@ tree as it does today and says so.
    recorded `start_head` (`skills/agent-loop/loop.py:4501`, `:5452`) in the
    environment of every `_invoke_gate` call (`:3776`), from the in-memory state
    on a fresh run and the persisted one on a resume; a run with no `start_head`
-   sets nothing. Fixtures cover each layer, a local `main` ahead of
-   `origin/main` (local wins), a checkout with only `origin/main` (remote
-   used), and a commit made on `main` after the start commit (layer 2 still
-   resolves to the start commit).
+   sets nothing. Right after recording `start_head` they also resolve layer 2
+   once, record it in `state.json` beside it, and pass it the same way as
+   `SERVO_FREEZE_MERGE_BASE` (the commit and `default_ref`, or the reason none
+   resolved, which the stamp then carries). Fixtures cover each layer, a local `main` ahead of `origin/main`
+   (local wins), a checkout with only `origin/main` (remote used), a commit
+   made on `main` after the start commit (layer 2 still resolves to the start
+   commit), and a rollback: during the run, `main` is moved back to an
+   ancestor holding an older, weaker approval and the working tree is made to
+   match it; the gate still anchors at the run-start merge-base and refuses.
 2. **The anchor copy's record is the expected value.** When a layer's commit
    has the overlay's `checks.json`, the freeze compares the working tree's plan
    content hash, `oracle.sh.fragment` and (when vendored) `checks.py` against
@@ -101,7 +107,9 @@ tree as it does today and says so.
    notice line (a refusal still names its anchor, AC2); its rows carry
    `freeze_anchor: {kind: "base", ref: <sha>, source: "configured" | "merge_base"}`
    with no `reason`, and a `merge_base` stamp adds `default_ref` (for example
-   `refs/heads/main`). Fixture: on `main`, with `SERVO_FREEZE_START` unset, an
+   `refs/heads/main`). Every stamp, refusals included, also carries `caller`
+   (`loop`, `heartbeat`, `meta_judge`, `campaign` or `gate`), passed in by the
+   caller; a call that passes none records `gate`. Fixture: on `main`, with `SERVO_FREEZE_START` unset, an
    enforced score stamps `merge_base_is_head` and prints its line; with it set
    to the same commit, it stamps plain `merge_base` and prints nothing.
 5. **Required mode reads the same anchor copy.** For a required-mode plan,
@@ -110,8 +118,12 @@ tree as it does today and says so.
    so a working-tree binding edited after approval is refused
    (`approved binding modified`).
 6. **Read-only and scoped.** Resolution and base reads use only read-only git
-   (`rev-parse`, `merge-base`, `cat-file`, `show`); a test shows refs, `HEAD`
-   and the index unchanged across a scored run. `checks.py` without
+   (`rev-parse`, `merge-base`, `cat-file`, `show`), each with
+   `--no-replace-objects` and `GIT_GRAFT_FILE` set to a path that does not
+   exist; a test shows refs, `HEAD` and the index unchanged across a scored
+   run. Fixtures: a `git replace` of the anchor copy's blob with a relaxed one,
+   and a `.git/info/grafts` line re-parenting the start commit onto a later
+   commit, leave the resolved commit and the copy read unchanged. `checks.py` without
    `--enforce-freeze` makes no git call and its output is byte-identical to
    today's (authoring stays frictionless, `docs/architecture.md:280`).
 7. **Docs tell the truth.** The "Spec-oracle freeze & approval" threat model in
@@ -120,9 +132,11 @@ tree as it does today and says so.
    `merge_base_is_head` stamp, the commit-before-run workflow (local default
    branch; push and fetch where only `origin/<name>` exists), and the residuals
    (the `oracle.sh` bypass until 045-02 lands; untracked `.servo/` copies; a
-   resumed run's `start_head` read from `state.json`, which steers layers 2
-   and 3). The `agents/runner.md:96` bullet says edits are judged
-   against the committed copy.
+   resumed run's `start_head` and layer-2 commit read from `state.json`; for
+   callers with no start commit, a default ref moved back to an older
+   ancestor; a direct write under `.git/`, such as an overwritten object
+   file). The `agents/runner.md:96` bullet says edits are judged against the
+   committed copy.
 
 ### Behavioral rules
 
@@ -137,6 +151,7 @@ tree as it does today and says so.
 | BR-7 | enforced score | oracle component | merge-base copy and start-commit copy both exist and differ | merge-base copy is the expected value | the base is authoritative when present; computed from the start commit, it predates the run | AC1, AC2 |
 | BR-8 | enforced score | oracle component | `SERVO_FREEZE_START` set; the runner committed an edit during the run (on any branch, `main` included) | anchor is the start commit or an ancestor; the committed edit is refused like an uncommitted one | no commit made during the run is its own anchor | AC1, AC2 |
 | BR-9 | enforced score | oracle component | no `SERVO_FREEZE_START`; merge-base of `HEAD` and `<default>` is `HEAD` | anchored there + `merge_base_is_head` stamp + one stderr line | a commit made in the scored session would be its own anchor, so it is not a full layer-2 anchor | AC4 |
+| BR-10 | enforced score | oracle component | `SERVO_FREEZE_MERGE_BASE` set; the default ref was moved during the run | layer 2 is the run-start merge-base, not the moved ref's | no ref move during the run picks a weaker ancestor | AC1 |
 
 **DoD:**
 - [ ] All ACs pass; full test suite green (no regressions).
@@ -174,8 +189,8 @@ from the count.
 **Anti-horizontal-phasing check:** After this slice, an overlay approved on the
 default branch can no longer be relaxed and re-hashed by a branch or a loop
 run, and one committed only on the branch can no longer be by a loop run, even
-when the runner commits the edit or the loop runs on `main` itself; the
-refusal names the commit it checked against. The remaining bypass — editing
+when the runner commits the edit, moves `main` back, or the loop runs on `main`
+itself; the refusal names the commit it checked against. The remaining bypass — editing
 the spliced block in `oracle.sh` to drop `--enforce-freeze` — is stated in the
 docs and closed by 045-02.
 

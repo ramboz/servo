@@ -58,23 +58,35 @@ untouched (ADR-0053 constraint 5).
    `author` (048-01 AC6). A record without one is refused with the same
    `EnvError`, naming `--author`.
 4. **Freshness, not a pass mark.** A matching record lets freeze proceed
-   whatever its metrics or recommendation say. Freeze prints the metrics and the
-   recommendation, and stamps `regression_audit` (record timestamp, both
-   fingerprint halves, set hash, `change: machinery|assertion`, `author`,
-   metrics, recommendation) on the config beside the other approval fields —
-   outside `definition_hash`. For an assertion change, freeze prints, and the
-   stamp records, that the numbers are not like-for-like with the previous
-   stamp.
+   whatever its metrics say. Freeze prints them and stamps `regression_audit`
+   (record timestamp, both fingerprint halves, set hash,
+   `change: machinery|assertion`, `author`, separation, `size`, and the
+   verdict numbers re-read from the record's per-case samples at the threshold
+   being frozen, with that threshold — no judge call) on the config beside the
+   other approval fields — outside `definition_hash`. For an assertion change,
+   freeze prints, and the stamp records, that the numbers are not
+   like-for-like with the previous stamp. For a record below 048-01's minimum
+   (048-01 AC10), freeze prints that the set is too small to read, and the
+   stamp records `size: insufficient` with the pair count. The stamp carries
+   its own `stamped_at`; freeze also prints, and the stamp lists, every case
+   retired or relabeled since the last stamp's `stamped_at` (all of them when
+   there is none), with who did it and the reason or basis (048-01 AC3). A
+   stamp kept as it was (AC6) keeps its `stamped_at`, so a change made before
+   such a re-freeze shows on the next new stamp. The list never refuses a
+   freeze.
 5. **Explicit acknowledgement.** `--acknowledge-no-regression` (or its
    environment-variable twin, mirroring design-eval's
    `SERVO_DESIGN_EVAL_ACK_EXCLUSIONS`) lets freeze proceed and stamps
    `regression_audit: {"status": "unaudited", ...}` with both fingerprint
-   halves, so the next freeze can compare against it. It is never silently
-   upgraded to audited.
+   halves, so the next freeze can compare against it, and AC4's `stamped_at`
+   and list of retired and relabeled cases. It is never silently upgraded to
+   audited.
 6. **Only judge changes trigger it.** A re-freeze that leaves both fingerprint
    halves unchanged, judge code included (for example, only the eval's dataset
    cases or a reference changed — the set carries its own references), needs no
    new record and keeps the last `regression_audit` stamp as it was. A
+   threshold-only change (raised or lowered) is the same, except that the
+   stamp's verdict numbers are re-read at the new threshold (AC4). A
    re-freeze after a judge-code-only change needs a record like any machinery
    change.
 7. **A re-copy reports a judge-code change.** For an eval with a regression
@@ -92,7 +104,8 @@ untouched (ADR-0053 constraint 5).
 9. **Docs.** The eval-authoring, design-eval and content-fidelity `SKILL.md`
    freeze sections describe the check, the two fingerprint halves (judge code
    included), the non-author rule for assertion changes, the acknowledgement,
-   the re-copy report, and that it does not gate on the numbers.
+   the re-copy report, that a threshold change needs no new record, and that
+   it does not gate on the numbers.
    Surface-tested.
 
 **DoD:**
@@ -137,7 +150,8 @@ from the count.
 eval to a new judge model cannot be approved without either the new model's
 numbers on the frozen set or a recorded statement that nobody checked — and the
 approved config says which. Narrowing its policy cannot be approved on its
-author's own labels. A servo upgrade re-copied into it says its last numbers no
+author's own labels, and retiring the cases against it shows on the approval.
+A servo upgrade re-copied into it says its last numbers no
 longer describe its judge.
 
 ### Deviation log (after reconciliation)

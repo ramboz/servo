@@ -35,8 +35,8 @@ served app" for its resolution trigger.
 1. **content-fidelity `verify` source.** A case may declare
    `source: {"type": "verify"}`. It is gathered through the 049-01 resolver with
    `gather_text`'s existing once-per-case, 180-second semantics
-   (`skills/content-fidelity/score.py:125-161`) and 049-01 AC3's exit-code
-   handling (exit `1` a scored fail, any other non-zero exit an `EnvError`), and
+   (`skills/content-fidelity/score.py:125-161`) and 049-01 AC3's result
+   handling (`verify: fail` a scored fail, anything but a pass an `EnvError`), and
    pinned by value like any `source` (`:66`), so switching a case to `verify`
    re-freezes that eval exactly as switching `file` to `command` does today.
    Evals that do not use it are unchanged.

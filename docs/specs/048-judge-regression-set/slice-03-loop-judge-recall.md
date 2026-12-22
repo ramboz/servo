@@ -47,7 +47,8 @@ stale.
    source: a captured run log or authored). The set lands with at least six
    defect cases — including a fix the oracle still scores low, a fix that breaks
    an unrelated required item, and a violated runner assumption (spec 021) — and
-   at least three controls that are correct changes.
+   at least five controls that are correct changes (ADR-0053 constraint 7's
+   minimum of five of each).
 2. **The loop's own prompt and parser.** `judge_eval.py run` builds each prompt
    with `_assemble_iteration_prompt` (`skills/agent-loop/loop.py:676`), invokes
    the `judge` agent the way the loop does with the configured `models.judge`
