@@ -104,11 +104,10 @@ host does not trust it.
     `--plugin-dir` fired its Stop hook there too (probes 5-6); a project-enabled one was
     not probed.
 - **Copilot (CLI 1.0.107 or later; bug 020):** in a `-p` run, what no rule allows is denied.
-  - **Allowed:** `--allow-tool 'write(<path>)'` for each `allow` glob; `shell(<command>)` for the
-    same commands and git subcommands, except `git diff` and `git log` (`--output=` writes a
-    file). A `shell(...)` rule that matches may allow extra arguments too. **Not every command
-    rule matches:** in a first live run, Copilot refused `python3 -m pytest` although a rule named
-    it. Do not count on a test command there before you have seen it run.
+  - **Allowed:** `--allow-tool 'write(<path>)'` for each `allow` glob; `shell(<command>)` for
+    `./oracle.sh`, the test commands that Copilot can match (bug 021, below), `git add`, `commit`,
+    `status`, `rev-parse` and `ls-files`, `ls`, `pwd` and `mkdir`. Each allows any arguments. No
+    rule is given for `git diff` and `git log` (`--output=` writes a file), or for jig (bug 022).
   - **Denied:** `--deny-tool 'write(<path>)'` for the `deny` globs and the same protected files
     as on Claude, any path with `..` in it, and `shell(git push)`.
   - Each path is absolute, under the target's real path, since Copilot matches a relative one in
@@ -166,9 +165,9 @@ for that limit (`hook_timeout_too_short`), hook files from an older servo
 (`stale_stop_hook`), an oracle that no longer works or already passes (`launch` runs it once
 more; a judged component makes its model calls again), `--bg`, Codex (unless
 `--allow-codex`), `spend_ceiling_exhausted`, `spend_ceiling_changed`, `bad_spend_ceiling`
-and `repeat_failure`. For Claude also `no_launch_policy`, `project_allows_edits` and
-`no_timeout_command`; for Copilot `copilot_version` and `copilot_path_rule`;
-`bad_launch_policy` for Claude and Copilot; `launch_policy_changed` for
+and `repeat_failure`. For Claude also `no_launch_policy`, `project_allows_edits`,
+`no_timeout_command` and `jig_changed`; for Copilot `copilot_version`, `copilot_path_rule` and
+`copilot_command`; `bad_launch_policy` for Claude and Copilot; `launch_policy_changed` for
 every host (see "What a worker may run").
 
 Claude: `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id> SERVO_APPROVED_PINS=<hashes> timeout …
@@ -190,7 +189,7 @@ is none) and adds the project's test commands:
 
 - *Commands:* each one is granted as written: exactly on Claude, with no extra arguments
   since extra flags could run other code (`make test --eval=…`), so list each variant it
-  needs; on Copilot as `shell(<command>)`, whose rules may match by prefix. It must be
+  needs; on Copilot see the next point. It must be
   plain words that start with a known test runner (`TEST_RUNNERS` in `ready.py`: `pytest`,
   `python3 -m pytest`, `npm test`, `go test`, `cargo test`, `make test`, …), an allowlist,
   since a list of refused programs kept missing ones that run code from stdin
@@ -201,11 +200,29 @@ is none) and adds the project's test commands:
   `python3`, as `init` wrote before 2026-12-20, is refused (`bad_launch_policy`). Claude
   needs the file; Copilot reads it when there is one and needs no `timeout_minutes`; Codex
   is granted no command. `check` pins it.
-- *jig:* optional, for a target that enables jig. `"jig": "/abs/path/to/jig/plugin/bin/jig"`
-  grants jig's checker (bug 016), as the path and as `python3 <path>`: `check --turn` and
+- *Commands on Copilot (bug 021):* Copilot compares a rule with a command's name, or with that and
+  one subcommand of the tools it knows. So it can be granted only `pytest`, `py.test`, `jest`,
+  `vitest`, `rspec`, `ctest`, and the `test` of `npm`, `yarn`, `pnpm`, `go`, `cargo`, `mvn`,
+  `gradle`, `dotnet`, `swift` and `mix`, each with any arguments. Any other command in the policy is
+  refused (`copilot_command`) with what to write instead, unless that is in the policy too: for a
+  target used on both hosts, list `python3 -m pytest` for Claude and `pytest` for Copilot.
+  (`python3 -m pytest` also puts the folder on Python's path; for `pytest`, set `pythonpath` in
+  pytest's configuration.) `make test`, `bun test` and `python3 -m unittest` have no such form: a
+  Copilot worker runs those tests with `./oracle.sh`. servo never grants a bare `python3` or `make`,
+  which would allow any code.
+- *jig:* optional, for a target that enables jig. `"jig": "installed"` grants jig's checker (bugs
+  016, 022) from the plugin that Claude has installed, so a repository shared between machines can
+  commit it; `"jig": "/abs/path/to/jig/plugin/bin/jig"` names one yourself. For `installed`, servo
+  runs `claude plugin list --json` in the target. It takes the jig plugin that the project's
+  `.claude/settings.json` enables, installed for the user or for this very folder. None, or two
+  different ones, is refused (`bad_launch_policy`). `check` pins the path it found, and `launch`
+  refuses another (`jig_changed`), so after a jig update run `check` and `approve` again.
+  It is granted as the path and as `python3 <path>`: `check --turn` and
   `status` exactly, `tag` with arguments, and `teeth -- <command>` for each `allowed_commands`
   entry, exactly. Never `base` or `adopt`, which move what jig compares against. On Copilot
-  these are `shell(...)` rules, which may match by prefix. The worker reads its tree with the
+  none is granted: a rule for one jig command never matches, and one for the path alone would
+  allow `jig base`. There, when the goal is a jig slice or the policy names jig, the worker is told
+  to go on without jig's commands. The worker reads its tree with the
   granted `git rev-parse` and amends trailers with `git -c trailer.ifexists=replace commit
   --amend --no-edit --trailer`, the form jig's `review` skill uses, so a second review replaces
   the stale `Jig-Review` line (bug 017); the note says so. On Claude that one `-c` is granted,
@@ -219,15 +236,15 @@ is none) and adds the project's test commands:
     trusts the tests the worker writes.
   - `teeth` passes only when its command names the changed test file (else
     `TEETH_VACUOUS`). On Claude the rule is exact, so a worker fixing a bug (jig's `fix`)
-    can prove teeth only if `allowed_commands` lists that exact variant; Copilot's prefix rule allows it. A
+    can prove teeth only if `allowed_commands` lists that exact variant. A
     spec slice needs a review, not teeth.
-  - Copilot is not granted the `git -c` form: whether it reads such a rule as a prefix of the
-    whole command, or as `git -c` alone, which would grant every setting, is not checked (bug
-    017). A Copilot worker amends without `-c`.
+  - Copilot is not granted the `git -c` form either: its rules cannot name one setting. A
+    Copilot worker amends without `-c`.
   - To let the worker mark its slice `done`, add the slice's file to the perimeter's `allow`.
-  - `check` pins the text of `launch.json`, not the file it names: retargeting a link, or
-    replacing jig, after approval is not caught. Name the plugin's own `bin/jig`, the one the
-    host loads: jig's session text names that path, and a different one is not granted.
+  - `check` pins the path of the checker, after links are followed, not what is in the file:
+    jig replaced in the same place after approval is not caught. If you name a path yourself,
+    name the plugin's own `bin/jig`, the one the host loads: jig's session text names that path,
+    and a different one is not granted. `installed` does that for you.
 - *Permissions:* edits are the approved mutation perimeter's grant, above (bug 008). It
   supersedes spec 052-01's `acceptEdits`. A perimeter that names `commands` is refused.
 - *Time limit:* after `timeout_minutes` (a week at most) the run is interrupted, and killed 60 seconds later if

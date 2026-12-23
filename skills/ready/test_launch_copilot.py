@@ -244,7 +244,7 @@ def test_the_copilot_worker_is_told_its_limits(target, tmp_path):
     approved(target, tmp_path)
     argv = argv_of(launch(target, "copilot", *CREDITS))
     note = note_of(argv)
-    for part in ("unattended", "`src/**`", "`src/vendor/**`", "`python3 -m pytest`",
+    for part in ("unattended", "`src/**`", "`src/vendor/**`", "`pytest`",
                  "`./oracle.sh`", "`git commit`", "`>`", "`git push`", "no tool that edits files",
                  "commit what you have"):
         assert part in note, part
@@ -268,3 +268,60 @@ def test_the_perimeter_is_the_same_on_both_hosts(target, tmp_path):
         anchored = glob if "/" in glob else f"**/{glob}"
         assert f"{target.resolve()}/{anchored}" in denied, glob
     assert len(rules(copilot, "--allow-tool")) == len(PERIMETER["allow"])
+
+
+# ---------------------------------------------------------------- bug 021: the test commands
+
+def with_commands(target, *commands):
+    (target / ".servo/launch.json").write_text(json.dumps(
+        {"allowed_commands": list(commands), "timeout_minutes": 2}))
+    commit(target)
+
+
+@pytest.mark.parametrize("command,instead", [
+    ("python3 -m pytest", "`pytest`"), ("python3 -m pytest -q tests/test_a.py", "`pytest`"),
+    ("python -m pytest", "`pytest`"), ("pytest -q", "`pytest`"), ("go test ./...", "`go test`"),
+    ("npm run test", "`npm test`"), ("cargo test --all", "`cargo test`"),
+    ("make test", "./oracle.sh"), ("make check", "./oracle.sh"), ("bun test", "./oracle.sh"),
+    ("python3 -m unittest", "./oracle.sh")])
+def test_a_command_copilot_cannot_match_is_refused(target, tmp_path, command, instead):
+    """Copilot compares a rule with a command's name, and one subcommand of some tools: a live
+    worker was refused `python3 -m pytest` that a rule named word for word."""
+    with_commands(target, command)
+    proc = check(target, tmp_path, extra=(*CREDITS, "--host", "copilot"))
+    assert "`launch` for copilot will refuse (copilot_command)" in proc.stderr, proc.stderr
+    assert run("approve", "--target", str(target), "--goal", "g").returncode == 0
+    said = refused(launch(target, "copilot", *CREDITS), target, "copilot_command")
+    assert repr(command) in said and instead in said
+    assert launch(target, "claude", "--budget-usd", "1").returncode == 0
+
+
+@pytest.mark.parametrize("command", [
+    "pytest", "py.test", "npm test", "yarn test", "pnpm test", "jest", "vitest", "go test",
+    "cargo test", "mvn test", "gradle test", "dotnet test", "swift test", "mix test", "rspec",
+    "ctest"])
+def test_a_command_copilot_matches_is_granted(target, tmp_path, command):
+    with_commands(target, command)
+    approved(target, tmp_path)
+    argv = argv_of(launch(target, "copilot", *CREDITS))
+    assert f"shell({command})" in argv and f"`{command}`" in note_of(argv)
+
+
+def test_a_policy_may_name_both_hosts_forms(target, tmp_path):
+    """One committed file for both: Claude's exact variants beside the form Copilot matches."""
+    with_commands(target, "python3 -m pytest", "python3 -m pytest -q tests", "pytest")
+    approved(target, tmp_path)
+    argv = argv_of(launch(target, "copilot", *CREDITS))
+    assert "shell(pytest)" in argv and "python3" not in " ".join(argv)
+    claude = flag_value(argv_of(launch(target, "claude", "--budget-usd", "1")), "--settings")
+    assert "Bash(python3 -m pytest -q tests)" in claude and "Bash(pytest)" in claude
+
+
+def test_every_command_rule_is_one_copilot_can_match(target, tmp_path):
+    """A name, or a name and one subcommand; never an interpreter, which would allow any code."""
+    approved(target, tmp_path)
+    argv = argv_of(launch(target, "copilot", *CREDITS))
+    shells = [a[len("shell("):-1] for a in argv if a.startswith("shell(")]
+    assert "pytest" in shells and "./oracle.sh" in shells
+    assert all(len(s.split()) <= (2 if s.startswith("git ") else 1) for s in shells), shells
+    assert "any arguments" in note_of(argv)
