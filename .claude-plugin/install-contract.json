@@ -21,6 +21,7 @@
     "templates": [
       "oracle.sh.template",
       "stop-hook.sh",
+      "patch-hook.sh",
       "servo-gate.yml",
       "components/pytest.sh.fragment",
       "components/vitest.sh.fragment",

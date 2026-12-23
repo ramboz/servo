@@ -176,6 +176,20 @@ complete: if a dispatcher of yours adds flags to it, drop them.
   `commands` from the perimeter to `allowed_commands` there. `launch --jig` is gone: name jig's
   checker as `jig` in `.servo/launch.json` instead (bug 016).
 
+### Using an older target with Copilot (after beta.5)
+
+`launch --host copilot` refuses a target without the two hooks of bug 024 (`stale_stop_hook`,
+`copilot_hooks`). Claude runs need none of this.
+
+1. Copy `templates/stop-hook.sh`, `templates/patch-hook.sh` and `skills/ready/ledger.py` from the
+   plugin into `.servo/`. Do this again after a servo update that changes one of them.
+2. Add to `hooks` in `.github/hooks/servo-stop.json`, beside the `agentStop` entry that `init` wrote:
+   ```json
+   "preToolUse": [{"type": "command", "bash": "sh .servo/patch-hook.sh", "cwd": ".",
+                   "matcher": "apply_patch", "timeoutSec": 600}]
+   ```
+3. Commit, then run `ready check` and `approve` again for every goal.
+
 ### Moving a target from beta.1
 
 Updating the plugin does not update a target: its gate, run ledger and Stop hook are
@@ -248,8 +262,7 @@ Use a small repo with tests and a git-clean tree. In a session on that target
 3. **ready check**:
    Write a perimeter file first, e.g. `T/.servo/perimeter.json`. The launched worker
    may edit only its `allow` globs, never the `deny` ones (on Copilot since bug 020, and only
-   with Copilot CLI 1.0.107 or later: `launch` refuses an older one; with a model that has the
-   `create` and `edit` tools, or it can change nothing). It may run only the
+   with Copilot CLI 1.0.107 or later: `launch` refuses an older one). It may run only the
    `allowed_commands` of `.servo/launch.json` (exactly as written on Claude; on Copilot with
    any arguments, and only the forms it can match), plus `./oracle.sh` and git
    add/commit/status/rev-parse/ls-files, plus `git branch --show-current`, `git diff`

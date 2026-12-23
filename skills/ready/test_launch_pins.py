@@ -78,10 +78,9 @@ def test_launch_passes_the_approved_hashes_of_what_decides_the_score(
     argv = argv_of(launch(target, host, *args))
     assert pins_of(argv) == {**{rel: sha(target / rel) for rel in (
         "oracle.sh", f"{COMPONENT}/checks.json", f"{COMPONENT}/checks.py", ".servo/gate.py",
-        ".servo/ledger.py", ".servo/stop-hook.sh", ".servo/install.json",
-        ".claude/settings.json")},
-        ".servo/required-policy.json": None, ".servo/_common/fidelity_eval.py": None,
-        ".github/hooks/servo-stop.json": None}
+        ".servo/ledger.py", ".servo/stop-hook.sh", ".servo/patch-hook.sh",
+        ".servo/install.json", ".claude/settings.json", ".github/hooks/servo-stop.json")},
+        ".servo/required-policy.json": None, ".servo/_common/fidelity_eval.py": None}
 
 
 def test_launch_refuses_a_hook_without_its_ledger(target, tmp_path):

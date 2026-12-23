@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -114,6 +115,13 @@ def _build_reduced(arm_root: Path, target: Path, case: str, env: dict, run) -> N
     (target / "perimeter.json").write_text('{"allow": ["**"]}')
     (target / ".servo/launch.json").write_text(json.dumps({"timeout_minutes": 5}))
     (target / "a.txt").write_text("a\n")
+    for rel in ("templates/stop-hook.sh", "templates/patch-hook.sh", "skills/ready/ledger.py"):
+        shutil.copyfile(arm_root / rel, target / ".servo" / Path(rel).name)
+    (target / ".github/hooks").mkdir(parents=True)  # as `init` registers them (bug 024)
+    (target / ".github/hooks/servo-stop.json").write_text(json.dumps({"version": 1, "hooks": {
+        event: [{"type": "command", "bash": f"sh .servo/{name}", "timeoutSec": 600, **only}]
+        for event, name, only in (("agentStop", "stop-hook.sh", {}), (
+            "preToolUse", "patch-hook.sh", {"matcher": "apply_patch"}))}}))
     _git(["init", "-q"], target)
     _commit(target)
     ready = str(arm_root / "skills/ready/ready.py")
