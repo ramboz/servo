@@ -263,7 +263,8 @@ def run_t6(arm_root: Path, arm: str, host: str, run, work: Path | None = None,
 
 
 def host_of(command: str):
-    """The program a printed launch command runs, past its `env VAR=…` and `timeout` prefix."""
+    """The program a printed launch command runs, past its `env VAR=…` and `timeout` prefix, or
+    past `ready.py start … --`."""
     words = shlex.split(command) if command.strip() else []
     if words and words[0] == "env":
         words = words[1:]
@@ -271,6 +272,8 @@ def host_of(command: str):
             words = words[1:]
     if words and words[0] in ("timeout", "gtimeout"):
         words = words[6:]  # timeout -s INT -k 60 <seconds>
+    elif "start" in words[:5] and "--" in words:  # python -I -B ready.py start --target … --
+        words = words[words.index("--") + 1:]
     return words[0] if words else None
 
 

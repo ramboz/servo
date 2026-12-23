@@ -249,7 +249,8 @@ def test_the_other_hosts_need_no_policy_and_get_no_note(target, tmp_path, host, 
     proc = launch(target, host, *args)
     argv = shlex.split(proc.stdout)
     assert proc.returncode == 0
-    assert next(a for a in argv[1:] if "=" not in a) == host  # right after the `env` settings
+    command = argv[argv.index("--") + 1:] if host == "copilot" else argv[1:]  # bug 025
+    assert next(a for a in command if "=" not in a) == host  # right after the `env` settings
     said = argv[argv.index("-p" if host == "copilot" else "exec") + 1]
     assert said == "Make tests pass." or host == "copilot" and said.startswith(
         "Make tests pass.\n\n")  # the note on its limits (bug 020)

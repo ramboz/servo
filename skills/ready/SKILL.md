@@ -123,9 +123,15 @@ host does not trust it.
   - **Denied:** `--deny-tool 'write(<path>)'` for the `deny` globs and the same protected files
     as on Claude, any path with `..` in it, and `shell(git push)`.
   - Each path is absolute, under the target's real path, since Copilot matches a relative one in
-    any folder. So run the printed command in the target it was made for: in another worktree
-    every edit is denied, and the run cannot pass. hopper starts it in one, so it cannot use a
-    Copilot worker yet.
+    any folder.
+  - **The printed command also works in another worktree of the clone, as hopper starts it (bug
+    025).** It begins with `ready.py start … --`, which makes the rules and the record of the files
+    for the worktree it is started in, and then becomes Copilot. The worktree may be at another
+    commit, but must hold what was approved, with its tracked files clean. Else `start` refuses with the reason
+    that `launch` would give, or `wrong_folder` (not the target, nor the same folder in a worktree
+    of its clone), `approval_changed`, `no_copilot` or `cannot_start`. That costs nothing and gives the
+    reservation back, unless the ledger cannot be written. **A printed command starts once,** in any folder; after that, also after a
+    refusal, it is refused (`run_over`): run `launch` again. Do not run `start` yourself.
   - `allow` is never wider than written: `README.md` is the target's own (Claude also matches it
     in subfolders), and a folder needs `src/**` or `src/`; plain `src` is refused. A `deny` covers what it covers on
     Claude: a name without a slash at any depth, and a folder with what is in it. One with a slash,
@@ -219,7 +225,8 @@ every host (see "What a worker may run").
 
 Claude: `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id> SERVO_APPROVED_PINS=<hashes> timeout …
 claude -p … --max-budget-usd B …`.
-Copilot: the same `env` prefix with more settings (above), `copilot -p … --autopilot --max-autopilot-continues N
+Copilot: the same `env` prefix with more settings (above), then `python ready.py start … -- copilot -p …
+--autopilot --max-autopilot-continues N
 --max-ai-credits C --usage-output-file <ledger dir>/usage/<id>.json`. Any plugin's
 Stop hook can read `PEGBOARD_UNATTENDED=1` to know no human is attending (the names
 are a proposal, kept in `ledger.py`). The Stop hook (`.servo/stop-hook.sh`) is the
