@@ -499,7 +499,7 @@ def verify_copilot_glob(glob: str, deny: bool) -> None:
     elif any(first > last for body in re.findall(r"\[[!^]?(\]?[^\]/]*)\]", glob)
              for first, last in re.findall(r"(?=(.)-(.))", body)):
         why = "has a range that runs backwards, which in Copilot matches nothing"
-    elif "[[:" in glob:
+    elif re.search(r"\[[^\]/]*\[:", glob):
         why = "has a named class, such as `[[:digit:]]`"
     elif "***" in glob:
         why = "has more than two `*` together, which Copilot reads as one"

@@ -139,9 +139,9 @@ host does not trust it.
     not what a granted command writes.
   - **Use a model that has the `create` and `edit` tools.** The command turns `apply_patch` off
     (`--excluded-tools`): when it moves a file, Copilot checks only where the file goes, so a worker
-    could take a failing test or an approved file out of its place. Newer GPT and Codex models
-    (`gpt-5.4`, `gpt-5.5`, `gpt-5.1-codex` and `gpt-5.3-codex` of the 14 tried) have no other edit
-    tool. Such a worker can change nothing, and is told to say so and stop. `launch` cannot see
+    could take a failing test or an approved file out of its place. Some GPT and Codex models
+    (`gpt-6.1-sol`, `gpt-5.4`, `gpt-5.5`, `gpt-5.1-codex` and `gpt-5.3-codex` of the 17 tried) have
+    no other edit tool. Such a worker can change nothing, and is told to say so and stop. `launch` cannot see
     which model will run.
   - `mkdir` may make a folder that a deny names. An `allow` glob
     covers a link inside it that points elsewhere, unless a deny covers where it points. An

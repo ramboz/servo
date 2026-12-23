@@ -132,7 +132,7 @@ def test_the_target_behind_a_link_is_named_by_its_real_path(target, tmp_path):
     ("allow", "src/***"), ("deny", "src/***/gen"), ("deny", "[a-c-e].py"),
     # The third review: `a` sorts after `Z`.
     ("deny", "src/k[a-Z0-9].py"), ("deny", "[!0-9a-Z]*.key"),
-    ("deny", "?[[:alpha:]z-a]"),
+    ("deny", "?[[:alpha:]z-a]"), ("deny", "[a[:digit:]z-b]x"), ("deny", "[^[:alpha:]]x"),
     # A deny that Copilot would silently read as something else (the first review):
     ("deny", "app/\\[id\\]/**"), ("deny", "app/\\(group\\)/**"), ("deny", "src/\\!x.py"),
     ("deny", "x[(]1[)].py"), ("deny", "[a(].py"), ("deny", "[{]x[}].py"), ("deny", "a/b**/c")])
