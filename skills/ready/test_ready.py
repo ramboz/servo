@@ -20,7 +20,8 @@ GOOD = {"verdict": "ready", "dimensions": [
 # A perimeter in the shape `check` accepts (bug 008): what the run may edit. What it may run
 # is in the launch policy (the owner, 2026-12-20).
 PERIMETER = {"allow": ["src/**"], "deny": ["src/vendor/**"]}
-LAUNCH = {"allowed_commands": ["python3 -m pytest"], "timeout_minutes": 1}
+# `pytest` beside it for Copilot, whose rules cannot match the longer form (bug 021).
+LAUNCH = {"allowed_commands": ["python3 -m pytest", "pytest"], "timeout_minutes": 1}
 
 
 # Never the real, paid judge: a test that forgets its stub fails closed instead.
@@ -861,7 +862,7 @@ def test_claude_grant_is_the_perimeter_and_nothing_wider(target, tmp_path):
     commands = {r for r in allow if r.startswith("Bash(")}
     # Exactly as written: extra arguments could add flags (`make test --eval=...`) or
     # `git diff --output=oracle.sh`. Only these git subcommands take arguments.
-    exact = {"python3 -m pytest", "./oracle.sh", "git diff", "git log",
+    exact = {"python3 -m pytest", "pytest", "./oracle.sh", "git diff", "git log",
              "git branch --show-current", "git add", "git commit", "git status",
              "git rev-parse", "git ls-files"}
     with_args = {"git add", "git commit", "git status", "git rev-parse", "git ls-files"}
@@ -887,9 +888,8 @@ def test_copilot_grant_is_scoped_and_denies_push(target, tmp_path):
     denied = [argv[i + 1] for i, a in enumerate(argv) if a == "--deny-tool"]
     assert [d for d in denied if not d.startswith("write(")] == ["shell(git push)"]
     assert not any(a.startswith("--allow-all") for a in argv)
-    granted = ["python3 -m pytest", "./oracle.sh", "git add", "git commit", "git status",
-               "git rev-parse", "git ls-files", "git branch --show-current", "ls", "pwd",
-               "mkdir"]
+    granted = ["pytest", "./oracle.sh", "git add", "git commit", "git status", "git rev-parse",
+               "git ls-files", "ls", "pwd", "mkdir"]
     assert {a for a in allowed if not a.startswith("write")} == {f"shell({c})" for c in granted}
 
 
@@ -930,8 +930,9 @@ def test_check_refuses_a_perimeter_that_grants_nothing_definite(target, tmp_path
                                      "go test ./...", "cargo test", "make test",
                                      "python3 -m pytest -c pytest.ini", "pytest -E x",
                                      "python3 -m unittest", "npm run test"])
-def test_the_launch_policy_names_the_commands_on_both_hosts(target, tmp_path, command):
-    """The owner, 2026-12-20: `.servo/launch.json` is the one place for the commands."""
+def test_the_launch_policy_names_the_commands(target, tmp_path, command):
+    """The owner, 2026-12-20: `.servo/launch.json` is the one place for the commands. For
+    Copilot see test_launch_copilot.py (bug 021)."""
     (target / ".servo/launch.json").write_text(json.dumps({"allowed_commands": [command],
                                                             "timeout_minutes": 2}))
     commit(target)
@@ -939,8 +940,6 @@ def test_the_launch_policy_names_the_commands_on_both_hosts(target, tmp_path, co
     argv = argv_of(launch(target, "claude", "--budget-usd", "1"))
     allow = json.loads(flag_value(argv, "--settings"))["permissions"]["allow"]
     assert f"Bash({command})" in allow and f"`{command}`" in note_of(argv)
-    argv = argv_of(launch(target, "copilot", "--credits", "40"))
-    assert f"shell({command})" in {argv[i + 1] for i, a in enumerate(argv) if a == "--allow-tool"}
 
 
 def test_a_copilot_run_without_a_launch_policy_runs_no_tests(target, tmp_path):
@@ -949,7 +948,7 @@ def test_a_copilot_run_without_a_launch_policy_runs_no_tests(target, tmp_path):
     approved(target, tmp_path)
     argv = argv_of(launch(target, "copilot", "--credits", "40"))
     tools = {argv[i + 1] for i, a in enumerate(argv) if a == "--allow-tool"}
-    assert "shell(./oracle.sh)" in tools and "shell(python3 -m pytest)" not in tools
+    assert "shell(./oracle.sh)" in tools and "shell(pytest)" not in tools
 
 
 @pytest.mark.parametrize("host,cap,policy,noted", [
