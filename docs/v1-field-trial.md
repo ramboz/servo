@@ -242,7 +242,9 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    of `oracle.sh`.
 3. **ready check**:
    Write a perimeter file first, e.g. `T/.servo/perimeter.json`. The launched worker
-   may edit only its `allow` globs, never the `deny` ones. It may run only the
+   may edit only its `allow` globs, never the `deny` ones (on Copilot since bug 020, and only
+   with Copilot CLI 1.0.107 or later: `launch` refuses an older one; with a model that has the
+   `create` and `edit` tools, or it can change nothing). It may run only the
    `allowed_commands` of `.servo/launch.json`, exactly as written, plus `./oracle.sh` and git
    add/commit/status/rev-parse/ls-files and `git branch --show-current`, plus `git diff`
    and `git log` exactly on Claude only; never `git push`. With a `jig` key there, also jig's

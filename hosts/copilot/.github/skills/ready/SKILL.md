@@ -115,16 +115,56 @@ host does not trust it.
     servo's Stop hook, still load (probe, 2026-12-19). jig's plugin loaded with
     `--plugin-dir` fired its Stop hook there too (probes 5-6); a project-enabled one was
     not probed.
-- **Copilot:** `--allow-tool write`, `shell(<command>)` for the same commands, git
-  subcommands except `git diff` and `git log` (its rules may match by prefix, and
-  `--output=` writes a file), and `--deny-tool 'shell(git push)'`. Copilot has no per-path write rule,
-  so nothing holds its edits to the perimeter; the Stop hook does compare the approved files
-  that decide the score. Copilot's `shell(...)` rules may match by prefix, so a granted command
-  may take extra arguments there. Not probed yet.
-- **Limits on both hosts:** if the host's matcher ignores output redirection, any granted
+- **Copilot (CLI 1.0.107 or later; bug 020):** in a `-p` run, what no rule allows is denied.
+  - **Allowed:** `--allow-tool 'write(<path>)'` for each `allow` glob; `shell(<command>)` for the
+    same commands and git subcommands, except `git diff` and `git log` (`--output=` writes a
+    file). A `shell(...)` rule that matches may allow extra arguments too. **Not every command
+    rule matches:** in a first live run, Copilot refused `python3 -m pytest` although a rule named
+    it. Do not count on a test command there before you have seen it run.
+  - **Denied:** `--deny-tool 'write(<path>)'` for the `deny` globs and the same protected files
+    as on Claude, any path with `..` in it, and `shell(git push)`.
+  - Each path is absolute, under the target's real path, since Copilot matches a relative one in
+    any folder. So run the printed command in the target it was made for: in another worktree
+    every edit is denied.
+  - `allow` is never wider than written: `README.md` is the target's own (Claude also matches it
+    in subfolders), and a folder needs `src/**` or `src/`; plain `src` is refused. A `deny` covers what it covers on
+    Claude: a name without a slash at any depth, and a folder with what is in it. One with a slash,
+    also `./x`, starts at the target. Braces are literal.
+  - A glob that no Copilot rule says exactly is refused (`copilot_path_rule`), as is a target
+    folder with a parenthesis or backslash in its path:
+    - a backslash, which Copilot reads as a separator. For a folder named `[id]`, write `[[]id]`;
+    - a parenthesis in `allow`: write `?`, as in `app/?group?/**`. In a deny, servo does that;
+    - `[` together with a parenthesis or a brace;
+    - in a deny, a `**` that is only part of a folder's name (`a/b**/c`);
+    - three or more `*` together, a range followed by `-` (`[a-c-e]`), or one that runs
+      backwards (`[a-Z]`; write `[a-zA-Z]`), or a named class (`[[:digit:]]`);
+    - an `allow` with `//` or a `.` folder (`./src/**`);
+    - an `allow` that ends in `**/`: write `src/*/**` for what is in the subfolders of `src`, or
+      `src/**` for everything in it.
+  - An older Copilot, or one whose version cannot be read, is refused (`copilot_version`): it
+    could read a glob as a plain name, and deny nothing. `launch` asks `copilot --version`, so
+    run it where the command will run. Tests override the binary with `SERVO_READY_COPILOT_BIN`.
+  - The command sets `COPILOT_ALLOW_ALL` and `COPILOT_ASSISTED_APPROVAL` to `false`: either, set
+    in the caller's environment, could approve what no rule allows.
+  - A note after the objective tells the worker these limits, as on Claude.
+  - Limits: the rules bind the edit tools and a command's own redirection (`ls > f` is denied),
+    not what a granted command writes.
+  - **Use a model that has the `create` and `edit` tools.** The command turns `apply_patch` off
+    (`--excluded-tools`): when it moves a file, Copilot checks only where the file goes, so a worker
+    could take a failing test or an approved file out of its place. Some GPT and Codex models
+    (`gpt-6.1-sol`, `gpt-5.4`, `gpt-5.5`, `gpt-5.1-codex` and `gpt-5.3-codex` of the 17 tried) have
+    no other edit tool. Such a worker can change nothing, and is told to say so and stop. `launch` cannot see
+    which model will run.
+  - `mkdir` may make a folder that a deny names. An `allow` glob
+    covers a link inside it that points elsewhere, unless a deny covers where it points. An
+    approval you saved for the repository in Copilot ("don't ask again") may add to the printed
+    rules; the denies still win.
+  - The `write` rules were checked on Copilot's own permission check (1.0.120-2, 1.0.128 and
+    1.0.129, macOS) without a model, not yet in a real run.
+- **Limits on both hosts:** if Claude's matcher ignores output redirection, any granted
   command (a test runner, `./oracle.sh`, a git command) may write its own output to a
-  file. On a case-insensitive filesystem (default macOS), whether a deny such
-  as `Edit(oracle.sh)` also covers `Oracle.sh` depends on the host and was not probed.
+  file there. On a case-insensitive filesystem (default macOS), whether Claude's deny
+  `Edit(oracle.sh)` also covers `Oracle.sh` was not probed; Copilot's does.
   A program a granted interpreter runs (`python3 src/x.py`) is code the worker can write,
   like a `conftest.py`. The Stop hook notices when one of these changes an approved file that
   decides the score, and nothing else.
@@ -139,12 +179,13 @@ for that limit (`hook_timeout_too_short`), hook files from an older servo
 more; a judged component makes its model calls again), `--bg`, Codex (unless
 `--allow-codex`), `spend_ceiling_exhausted`, `spend_ceiling_changed`, `bad_spend_ceiling`
 and `repeat_failure`. For Claude also `no_launch_policy`, `project_allows_edits` and
-`no_timeout_command`; `bad_launch_policy` for Claude and Copilot; `launch_policy_changed` for
+`no_timeout_command`; for Copilot `copilot_version` and `copilot_path_rule`;
+`bad_launch_policy` for Claude and Copilot; `launch_policy_changed` for
 every host (see "What a worker may run").
 
 Claude: `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id> SERVO_APPROVED_PINS=<hashes> timeout …
 claude -p … --max-budget-usd B …`.
-Copilot: the same `env` prefix, `copilot -p … --autopilot --max-autopilot-continues N
+Copilot: the same `env` prefix with two more settings (above), `copilot -p … --autopilot --max-autopilot-continues N
 --max-ai-credits C --usage-output-file <ledger dir>/usage/<id>.json`. Any plugin's
 Stop hook can read `PEGBOARD_UNATTENDED=1` to know no human is attending (the names
 are a proposal, kept in `ledger.py`). The Stop hook (`.servo/stop-hook.sh`) is the

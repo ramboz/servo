@@ -56,7 +56,10 @@ def make_stubs(root: Path) -> dict:
     bindir = root / "bin"
     bindir.mkdir()
     for name in ("claude", "copilot", "codex"):
-        _script(bindir / name, f'#!/bin/sh\necho "{name} $*" >> "{log}"\nexit 1\n')
+        # `launch` asks Copilot for its version (bug 020); anything else is a model call.
+        version = ('[ "$*" = --version ] && echo "GitHub Copilot CLI 1.0.128." && exit 0\n'
+                   if name == "copilot" else "")
+        _script(bindir / name, f'#!/bin/sh\necho "{name} $*" >> "{log}"\n{version}exit 1\n')
     judge = root / "judge-stub"
     _script(judge, "#!/bin/sh\ncat <<'EOF'\n"
             + json.dumps({"result": json.dumps(JUDGE_REPLY)}) + "\nEOF\n")

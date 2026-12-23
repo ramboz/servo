@@ -458,19 +458,150 @@ def grant_note(perimeter: dict, commands: list, jig=None) -> str:
            if jig else ""))
 
 
-def copilot_grant(commands: list, jig=None) -> list:
-    """Copilot has no per-path write rule: `write` is folder-wide (the trusted folder), so
-    nothing holds the edits to the perimeter there. The Stop hook compares the approved files
-    that decide the score (bug 012). Its `shell(...)` rules may match by prefix: the coarser grant
-    the owner chose."""
-    tools = ["write", *(f"shell({c})" for c in [*commands, "./oracle.sh"]),
+COPILOT_BIN_ENV = "SERVO_READY_COPILOT_BIN"
+# The first release whose `copilot help permissions` documents globs in `write(<path>)`.
+COPILOT_PATH_RULES = (1, 0, 107)
+# Set where the command runs, either would approve what no rule allows.
+COPILOT_ENV = {"COPILOT_ALLOW_ALL": "false", "COPILOT_ASSISTED_APPROVAL": "false"}
+
+
+def verify_copilot_version() -> None:
+    """Fail closed: a CLI that reads a glob as a plain name would deny nothing by it."""
+    binary = os.environ.get(COPILOT_BIN_ENV) or "copilot"
+    try:
+        done = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=60)
+        said = done.stdout if done.returncode == 0 else ""
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        said = ""
+    found = re.search(r"Copilot CLI v?(\d+)\.(\d+)\.(\d+)", said)
+    if not found or tuple(map(int, found.groups())) < COPILOT_PATH_RULES:
+        raise Refusal("copilot_version", "Copilot CLI "
+                      f"{'.'.join(map(str, COPILOT_PATH_RULES))} or later is needed to hold the "
+                      f"worker to its perimeter; `{binary} --version` "
+                      + (f"says {'.'.join(found.groups())}" if found else "gave no version"))
+
+
+def _literal(text: str, chars: str) -> str:
+    return re.sub(f"[{re.escape(chars)}]", r"[\g<0>]", text)
+
+
+def verify_copilot_glob(glob: str, deny: bool) -> None:
+    """Refuse a glob that no Copilot rule says exactly: guessing could allow more than it, or
+    deny less."""
+    if "\\" in glob:
+        why = "has a backslash, which Copilot reads as a separator"
+    elif not deny and re.search(r"[()]", glob):
+        why = "has a parenthesis, which no Copilot rule can have"
+    elif "[" in glob and re.search(r"[(){}]", glob):
+        why = "has both `[` and a parenthesis or brace"
+    elif re.search(r"\[[!^]?\]?[^\]/]*-[^\]/]-", glob):
+        why = "has a range followed by `-`, which Copilot reads as another range"
+    elif any(first > last for body in re.findall(r"\[[!^]?(\]?[^\]/]*)\]", glob)
+             for first, last in re.findall(r"(?=(.)-(.))", body)):
+        why = "has a range that runs backwards, which in Copilot matches nothing"
+    elif re.search(r"\[[^\]/]*\[:", glob):
+        why = "has a named class, such as `[[:digit:]]`"
+    elif "***" in glob:
+        why = "has more than two `*` together, which Copilot reads as one"
+    elif not deny and re.search(r"//|(^|/)\.(/|$)", glob):
+        why = "has `//` or a `.` folder, which matches nothing as written"
+    elif not deny and re.search(r"(^|/)\*\*/$", glob):
+        why = "ends in `**/`, which means only what is in subfolders, and on Copilot everything"
+    elif deny and re.search(r"([^/*]\*\*|\*\*[^/*])[^/]*/", glob):
+        why = "has a `**` that is only part of a folder's name"
+    else:
+        return
+    raise Refusal("copilot_path_rule", f"perimeter glob {glob!r} {why}, so it cannot be a Copilot "
+                  "rule. `?` stands for any one character, `[[]id]` for a folder named `[id]`, "
+                  "`src/*/**` for what is in the subfolders of `src`")
+
+
+def copilot_path(target: Path, glob: str) -> str:
+    """A perimeter glob as the path of a Copilot rule: absolute, since a relative one matches
+    by its trailing components, so in any folder. The target's own path is literal, and so
+    are braces, as on Claude."""
+    root = _literal(target.resolve().as_posix().rstrip("/"), "*?[{}")
+    parts = [p for p in glob.split("/") if p not in ("", ".")]
+    if glob.endswith("/"):
+        parts.append("**")
+    return f"{root}/{_literal('/'.join(parts), '{}')}"
+
+
+def copilot_edits(target: Path, perimeter: dict, perimeter_rel=None) -> tuple:
+    """(allowed, denied) paths of the `write` rules. A deny covers what it does on Claude,
+    which reads it as .gitignore does: a name without a slash at any depth, a folder with
+    what is in it. An allow is never wider than written."""
+    if re.search(r"[()\\]", str(target.resolve())):
+        raise Refusal("copilot_path_rule", f"{str(target.resolve())!r} cannot be named in a "
+                      "Copilot rule, which reads no parenthesis in a path, and a backslash as "
+                      "a separator: move the target")
+    allowed = []
+    for glob in perimeter["allow"]:
+        verify_copilot_glob(glob, deny=False)
+        if not glob.endswith("/") and (target / glob).is_dir():
+            raise Refusal("copilot_path_rule", f"perimeter `allow` names the folder {glob!r}, "
+                          f"which on Copilot allows nothing in it: write {glob + '/**'!r}")
+        allowed.append(copilot_path(target, glob))
+    # An allow rule is compared with the path as given: `src/**` allows `src/../README.md`.
+    denied = ["/**/../**"]
+    for glob in [*perimeter["deny"], *protected_paths(target, perimeter_rel)]:
+        verify_copilot_glob(glob, deny=True)
+        name = glob.strip("/")
+        path = copilot_path(target, name if "/" in name else f"**/{name}")
+        path = re.sub(r"[()]", "?", path)  # may deny more than written, never less
+        denied += [path] if path.endswith("/**") else [path, f"{path}/**"]
+    return allowed, list(dict.fromkeys(denied))
+
+
+def verify_copilot_paths(target: Path, perimeter_rel: str) -> None:
+    """For `check`, which reports an invalid perimeter on its own."""
+    with contextlib.suppress(OSError, ValueError):
+        copilot_edits(target, load_perimeter(target / perimeter_rel), perimeter_rel)
+
+
+def copilot_grant(target: Path, perimeter: dict, commands: list, perimeter_rel=None,
+                  jig=None) -> list:
+    """Edits: the perimeter as `write(<path>)` rules, and the denies Claude gets (bug 020);
+    in a `-p` run what no rule allows is denied, and a deny wins. They bind the edit tools and
+    a shell line's own redirections, not what a granted command writes, so the Stop hook's
+    comparison with the approved hashes (bug 012) is still the defence against a rewritten
+    oracle. The `shell(...)` rules may match by prefix: the coarser grant the owner chose."""
+    allowed, denied = copilot_edits(target, perimeter, perimeter_rel)
+    tools = [*(f"write({path})" for path in allowed),
+             *(f"shell({c})" for c in [*commands, "./oracle.sh"]),
              *(f"shell(git {sub})" for sub in GIT_WITH_ARGS), "shell(git branch --show-current)",
              *(f"shell({b})" for b in BUILTINS),
              *(f"shell({c})" for c in [*jig_commands(jig, commands), *jig_tag(jig)])]
-    out = []
+    # Copilot checks only where `apply_patch` moves a file to, so it could take a protected file,
+    # or a failing test, out of its place.
+    out = ["--excluded-tools=apply_patch"]
     for tool in tools:
         out += ["--allow-tool", tool]
-    return out + ["--deny-tool", "shell(git push)"]
+    for tool in [*(f"write({path})" for path in denied), "shell(git push)"]:
+        out += ["--deny-tool", tool]
+    return out
+
+
+def copilot_note(perimeter: dict, commands: list, jig=None) -> str:
+    """What the worker may do, said once, as `grant_note` does on Claude."""
+    granted = [*commands, "./oracle.sh", *(f"git {s}" for s in GIT_WITH_ARGS),
+               "git branch --show-current", *BUILTINS, *jig_commands(jig, commands),
+               *jig_tag(jig)]
+    quoted = lambda words: ", ".join(f"`{w}`" for w in words)  # noqa: E731
+    return (
+        "This run is unattended: nobody can answer a question or approve a tool. "
+        f"You may edit only files matching {quoted(perimeter['allow'])}, relative to the "
+        "folder you start in"
+        + (f", and none matching {quoted(perimeter['deny'])}" if perimeter["deny"] else "")
+        + ". Servo's, the hosts' and git's own files are never editable. If you have no "
+        "tool that edits files, say so and stop at once. Name a file without "
+        f"`..` in its path. You may run only these commands: {quoted(granted)}. rm, mv and cp are "
+        "not granted: write a file's new content with the edit tools instead. Run each command "
+        "plainly and on its own: a line that writes to a file (`>`) or chains another program "
+        "is denied whole. `git push` is not allowed. "
+        "When a step is denied, do the rest, commit what you have and stop."
+        + (" For jig's trailers, read the tree with `git rev-parse HEAD^{tree}` and amend with "
+           "`git commit --amend --no-edit --trailer 'Key: value'`." if jig else ""))
 
 
 def perimeter_rel(target: Path, perimeter) -> str:
@@ -772,7 +903,10 @@ def cmd_check(args) -> int:
             (args.host or "claude", lambda: verify_stop_hook(
                 target, args.host or "claude", ledger.gate_timeout(target))),
             (args.host or "claude", lambda: launch_commands(target, args.host or "claude")),
-            ("claude", lambda: claude and verify_project_rules(target))):
+            ("claude", lambda: claude and verify_project_rules(target)),
+            ("copilot", lambda: args.host == "copilot" and verify_copilot_version()),
+            ("copilot", lambda: args.host == "copilot" and perimeter
+             and verify_copilot_paths(target, perimeter))):
         try:
             verify()
         except Refusal as refusal:
@@ -953,6 +1087,7 @@ def verify_launch(target: Path, args, data: dict) -> None:
                 f"Copilot needs --credits >= {floor} "
                 f"({COPILOT_MIN_CREDITS} minimum + {COPILOT_OVERRUN} soft-cap overrun)",
             )
+        verify_copilot_version()
     elif args.host == "claude":
         if args.budget_usd is None or args.budget_usd <= 0:
             raise Refusal("no_cap", "Claude needs a positive --budget-usd")
@@ -1150,6 +1285,9 @@ def cmd_launch(args) -> int:
         perimeter = load_perimeter(target / data["perimeter"])
     except (OSError, ValueError) as exc:
         raise Refusal("mutation_perimeter_invalid", str(exc)) from exc
+    if args.host == "copilot":
+        # Refuse a path it cannot name before the oracle runs.
+        copilot_edits(target, perimeter, data["perimeter"])
     verify_oracle_now(target, args)  # last of the checks, before any budget is read
     verify_pins(target, args, data)  # the oracle ran the project's tests: they can write files
     book = ledger.ledger_path(target)
@@ -1168,11 +1306,13 @@ def cmd_launch(args) -> int:
         usage_file = str(book.parent / "usage" / f"{run_id}.json")
         # A -p run in an untrusted folder skips the repository's hooks, so the gate
         # would never run; --trust-folder trusts it for this run only (W18).
-        command = ["copilot", "-p", objective, "--trust-folder", "--autopilot",
+        commands, jig = launch_commands(target, args.host), launch_jig(target, args.host)
+        env += [f"{name}={value}" for name, value in COPILOT_ENV.items()]
+        command = ["copilot", "-p", f"{objective}\n\n{copilot_note(perimeter, commands, jig)}",
+                   "--trust-folder", "--autopilot",
                    "--max-autopilot-continues", str(args.max_continues),
                    "--max-ai-credits", f"{cap:g}", "--usage-output-file", usage_file,
-                   *copilot_grant(launch_commands(target, args.host),
-                                  launch_jig(target, args.host))]
+                   *copilot_grant(target, perimeter, commands, data["perimeter"], jig)]
     else:
         command = ["codex", "exec", objective]
     ledger.append(book, {"kind": "launch", "run_id": run_id, "goal": args.goal,

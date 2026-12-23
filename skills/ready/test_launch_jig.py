@@ -75,6 +75,11 @@ def test_launch_grants_jigs_checker_when_the_policy_names_it(target, tmp_path, j
         f"shell({f} {c})" for f in forms
         for c in ("check --turn", "status", "tag", "teeth -- python3 -m pytest")}
     assert tools(argv, "--deny-tool") == tools(plain, "--deny-tool")
+    note = note_of(argv)
+    for part in (f"`{jig_bin} check --turn`", f"`python3 {jig_bin} tag`",
+                 "`git commit --amend --no-edit --trailer 'Key: value'`"):
+        assert part in note, part
+    assert "git -c" not in note  # not granted on Copilot (bug 017)
 
 
 def test_a_jig_worker_may_replace_its_review_trailer(target, tmp_path, jig_bin):
@@ -120,8 +125,8 @@ def test_launch_grants_no_jig_rule_without_the_key(target, tmp_path):
     argv = argv_of(launch(target, "claude", "--budget-usd", "1"))
     assert "jig" not in flag_value(argv, "--settings")
     assert "jig" not in note_of(argv)
-    assert "jig" not in " ".join(tools(argv_of(launch(target, "copilot", "--credits", "40")),
-                                       "--allow-tool"))
+    granted = tools(argv_of(launch(target, "copilot", "--credits", "40")), "--allow-tool")
+    assert not [t for t in granted if t.startswith("shell") and "jig" in t]
 
 
 def test_check_says_early_that_a_bad_jig_will_be_refused(target, tmp_path):

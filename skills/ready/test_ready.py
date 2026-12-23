@@ -6,6 +6,7 @@ import shlex
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -26,9 +27,21 @@ LAUNCH = {"allowed_commands": ["python3 -m pytest"], "timeout_minutes": 1}
 NO_JUDGE = {"SERVO_READY_CLAUDE_BIN": "/nonexistent/servo-test-judge"}
 
 
+def copilot_stub(folder, says="GitHub Copilot CLI 1.0.128.", code=0):
+    """`launch` asks the installed Copilot for its version (bug 020); CI has none."""
+    path = Path(folder) / "copilot-stub"
+    path.write_text(f"#!/bin/sh\necho '{says}'\nexit {code}\n")
+    path.chmod(0o755)
+    return {"SERVO_READY_COPILOT_BIN": str(path)}
+
+
+_STUBS = tempfile.TemporaryDirectory()
+COPILOT = copilot_stub(_STUBS.name)
+
+
 def run(*args, env=None):
     return subprocess.run([sys.executable, str(READY_PY), *args], capture_output=True,
-                          text=True, env={**os.environ, **NO_JUDGE, **(env or {})})
+                          text=True, env={**os.environ, **NO_JUDGE, **COPILOT, **(env or {})})
 
 
 def stub(tmp_path, reply, name="claude-stub", cost=0):
@@ -867,19 +880,17 @@ def test_claude_grant_is_the_perimeter_and_nothing_wider(target, tmp_path):
 
 
 def test_copilot_grant_is_scoped_and_denies_push(target, tmp_path):
+    """What it may edit is in test_launch_copilot.py (bug 020)."""
     approved(target, tmp_path)
     argv = argv_of(launch(target, "copilot", "--credits", "40"))
     allowed = [argv[i + 1] for i, a in enumerate(argv) if a == "--allow-tool"]
     denied = [argv[i + 1] for i, a in enumerate(argv) if a == "--deny-tool"]
-    for tool in ("write", "shell(python3 -m pytest)", "shell(./oracle.sh)",
-                 "shell(git add)", "shell(git commit)"):
-        assert tool in allowed, tool
-    assert denied == ["shell(git push)"]
+    assert [d for d in denied if not d.startswith("write(")] == ["shell(git push)"]
     assert not any(a.startswith("--allow-all") for a in argv)
     granted = ["python3 -m pytest", "./oracle.sh", "git add", "git commit", "git status",
                "git rev-parse", "git ls-files", "git branch --show-current", "ls", "pwd",
                "mkdir"]
-    assert set(allowed) == {"write", *(f"shell({c})" for c in granted)}
+    assert {a for a in allowed if not a.startswith("write")} == {f"shell({c})" for c in granted}
 
 
 def test_launch_has_no_jig_flag(target, tmp_path):
