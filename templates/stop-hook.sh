@@ -59,7 +59,6 @@ for line in log.read_text().splitlines():
         history.append(json.loads(line))
     except ValueError:
         pass
-
 if stop and history and history[-1].get("stop") == stop:
     turn, composite, decision, late, edited = map(
         history[-1].get, ("turn", "composite", "decision", "timeout", "changed"))
@@ -114,5 +113,6 @@ if decision == "block":
         why, fix = (f"{', '.join(edited)} differs from the approved version, so nothing is checked",
                     "that by putting the approved content back")
     print(json.dumps({"decision": "block", "reason":
-                      f"servo gate: {why} (turn {turn}/{N}). Fix {fix}, then stop again."}))
+                      f"servo gate: {why} (turn {turn}/{N}). Fix {fix}, then stop again."
+                      + getattr(ledger, "time_note", str)()}))  # an older ledger adds nothing
 PY

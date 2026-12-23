@@ -89,7 +89,9 @@ host does not trust it.
     subagents (`Agent`/`Task`, for jig's unattended review); the launch policy's
     `allowed_commands` and `./oracle.sh`, exactly; `git add|commit|status|rev-parse|ls-files`
     with arguments; and `git diff`, `git log` and `git branch --show-current` exactly
-    (`--output=` would write a file); and `ls`, `pwd` and `mkdir`. `rm`, `mv` and `cp` are
+    (`--output=` would write a file); and `ls`, `pwd` and `mkdir`; and
+    `python3 -I .servo/ledger.py` exactly, which prints the time left ("Time left", below).
+    `rm`, `mv` and `cp` are
     not granted. A probe (2026-12-20) showed the Edit/Write denies bind them, but the
     `allow` globs do not bound them. `Read`, `Glob` and `Grep` are not limited to the
     folder.
@@ -292,6 +294,19 @@ is none) and adds the project's test commands:
   final check may take (`gate_timeout_seconds`, below). It asks for commits of work that passes
   its tests along the way, and says not to stop early because of the limit (spec 053). The
   approved objective and the fingerprint do not change.
+- *Time left:* `python3 -I .servo/ledger.py`, granted exactly, prints one line for a Claude worker:
+  `10 minutes left`, whole minutes rounded down, or seconds below one minute. When the Stop hook
+  blocks, its reason ends with the same words; what it decides does not depend on them.
+  - Nothing is stored. The command asks `ps` for the `timeout` that it runs under, whose words
+    hold the limit, and for how long the `claude` below it has been running. So the time counts
+    from when the printed command starts, two runs never mix, and what a worker writes in the
+    target cannot move the limit: `timeout` alone enforces it.
+  - Without `ps`, or where a sandbox hides the parent processes, the command prints
+    `The time left is unknown` and exits 0, and the Stop hook leaves the time out.
+  - The command is in the target's own `ledger.py`. A target whose copy is from an older servo
+    still launches: the worker is told its limit, but is given no such command. To add it, copy the
+    plugin's `skills/ready/ledger.py` and `templates/stop-hook.sh` over the copies in `.servo/`,
+    commit, then run `check` and `approve` again.
 - *Dispatchers:* the printed command spans several lines, because the objective does. Give all
   of stdout to a shell. To stop a run early, send TERM or INT, never KILL: `timeout` cannot
   pass KILL on, so Claude would keep running, with no time limit.

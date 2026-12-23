@@ -111,6 +111,11 @@ that launches this target first.
 A finished slice can now be approved again without putting its old status back (bug 014). A
 spec-oracle planned with beta.5 needs beta.5 or later to approve it.
 
+**To let a Claude worker ask how much time it has left** (spec 053, after beta.5), copy
+`skills/ready/ledger.py` and `templates/stop-hook.sh` from the plugin over the copies in `.servo/`,
+commit, then run `ready check` and `approve` again for each open goal. Without this the target still
+launches, and the worker is told only its limit.
+
 ### Moving a target from beta.3 to beta.4 or later
 
 **Do this before the next unattended run.** Until then, `launch` refuses the target and
@@ -255,6 +260,7 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    add/commit/status/rev-parse/ls-files, plus `git branch --show-current`, `git diff`
    and `git log` exactly on Claude only; never `git push`. With a `jig` key there, on Claude also
    jig's `check --turn`, `status`, `tag` and `teeth -- <command>` (see the `ready` skill's limits).
+   A Claude worker may also run the one command that prints its time left.
    `check` pins both files.
    ```json
    {"allow": ["src/**", "tests/**"], "deny": ["tests/fixtures/**"]}
