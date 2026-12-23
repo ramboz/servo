@@ -133,6 +133,33 @@ host does not trust it.
     run it where the command will run. Tests override the binary with `SERVO_READY_COPILOT_BIN`.
   - The command sets `COPILOT_ALLOW_ALL` and `COPILOT_ASSISTED_APPROVAL` to `false`: either, set
     in the caller's environment, could approve what no rule allows.
+  - **The worker has a Copilot home of its own (bug 023),** since Copilot has no flag that leaves
+    out your skills or instructions. The command sets `COPILOT_HOME` to
+    `~/.local/state/servo-v1/copilot` (under `$XDG_STATE_HOME` when that is set), or to
+    `SERVO_READY_COPILOT_HOME`, and turns off the built-in MCP servers. The worker gets the
+    project's own instructions, skills, hooks and MCP servers, and none of yours. Set the home up
+    once; servo never copies a sign-in:
+    ```bash
+    H=~/.local/state/servo-v1/copilot; mkdir -p "$H"
+    COPILOT_HOME="$H" copilot login
+    COPILOT_HOME="$H" copilot plugin marketplace add <source>            # each plugin that the
+    COPILOT_HOME="$H" copilot plugin install <plugin>@<marketplace>      # project enables
+    ```
+  - `launch` refuses (`copilot_home`), and `check` notes it, when that home:
+    - is your own `~/.copilot`, is in the target, or does not exist;
+    - has no sign-in, unless `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` is set: Copilot
+      would then use the account active in `gh`, which may be another one;
+    - has instructions, skills, agents, hooks, extensions, MCP or language servers, or model
+      providers of your own (Copilot's credit cap may not count their use);
+    - has a setting other than plugins, the model and a few harmless ones, or an approval you saved
+      there ("don't ask again", in `permissions-config.json`), which would allow its command in
+      every run;
+    - lacks a plugin that the project's `enabledPlugins` turns on, whose hooks would then not run,
+      or has one on that the project does not name. Projects with different plugins need a home
+      each. A jig slice in a project that does not enable jig's plugin runs without jig's hooks.
+
+    It refuses too when the target has a `settings.local.json` of yours with plugins, hooks or
+    skill folders, or project settings with `disableAllHooks`.
   - A note after the objective tells the worker these limits, as on Claude.
   - Limits: the rules bind the edit tools and a command's own redirection (`ls > f` is denied),
     not what a granted command writes.
@@ -143,9 +170,7 @@ host does not trust it.
     no other edit tool. Such a worker can change nothing, and is told to say so and stop. `launch` cannot see
     which model will run.
   - `mkdir` may make a folder that a deny names. An `allow` glob
-    covers a link inside it that points elsewhere, unless a deny covers where it points. An
-    approval you saved for the repository in Copilot ("don't ask again") may add to the printed
-    rules; the denies still win.
+    covers a link inside it that points elsewhere, unless a deny covers where it points.
   - The `write` rules were checked on Copilot's own permission check (1.0.120-2, 1.0.128 and
     1.0.129, macOS) without a model, not yet in a real run.
 - **Limits on both hosts:** if Claude's matcher ignores output redirection, any granted
@@ -166,13 +191,13 @@ for that limit (`hook_timeout_too_short`), hook files from an older servo
 more; a judged component makes its model calls again), `--bg`, Codex (unless
 `--allow-codex`), `spend_ceiling_exhausted`, `spend_ceiling_changed`, `bad_spend_ceiling`
 and `repeat_failure`. For Claude also `no_launch_policy`, `project_allows_edits`,
-`no_timeout_command` and `jig_changed`; for Copilot `copilot_version`, `copilot_path_rule` and
-`copilot_command`; `bad_launch_policy` for Claude and Copilot; `launch_policy_changed` for
+`no_timeout_command` and `jig_changed`; for Copilot `copilot_version`, `copilot_path_rule`,
+`copilot_command` and `copilot_home`; `bad_launch_policy` for Claude and Copilot; `launch_policy_changed` for
 every host (see "What a worker may run").
 
 Claude: `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id> SERVO_APPROVED_PINS=<hashes> timeout …
 claude -p … --max-budget-usd B …`.
-Copilot: the same `env` prefix with two more settings (above), `copilot -p … --autopilot --max-autopilot-continues N
+Copilot: the same `env` prefix with more settings (above), `copilot -p … --autopilot --max-autopilot-continues N
 --max-ai-credits C --usage-output-file <ledger dir>/usage/<id>.json`. Any plugin's
 Stop hook can read `PEGBOARD_UNATTENDED=1` to know no human is attending (the names
 are a proposal, kept in `ledger.py`). The Stop hook (`.servo/stop-hook.sh`) is the
