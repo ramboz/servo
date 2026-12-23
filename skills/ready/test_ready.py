@@ -89,6 +89,16 @@ def commit(t):
                     "commit", "-qm", "y"], check=True)
 
 
+def copilot_files(t):
+    """What `launch` needs for a Copilot worker (bug 024), as `init` leaves it."""
+    root = READY_PY.parents[2]
+    for rel in ("templates/stop-hook.sh", "templates/patch-hook.sh", "skills/ready/ledger.py"):
+        (t / ".servo" / Path(rel).name).write_text((root / rel).read_text())
+    (t / ".github/hooks").mkdir(parents=True)
+    (t / ".github/hooks/servo-stop.json").write_text(json.dumps(
+        copilot_hooks(timeoutSec=600)))
+
+
 @pytest.fixture
 def target(tmp_path):
     t = tmp_path / "proj"
@@ -97,6 +107,7 @@ def target(tmp_path):
     (t / ".servo").mkdir()
     (t / ".servo/.gitignore").write_text("/ready/\n")  # as `init` leaves it
     (t / ".servo/launch.json").write_text(json.dumps(LAUNCH))
+    copilot_files(t)
     for cmd in (["init", "-q"], ["add", "-A"],
                 ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
         subprocess.run(["git", "-C", str(t), *cmd], check=True)
@@ -245,7 +256,10 @@ def claude_hooks(**servo):
 
 
 def copilot_hooks(**servo):
-    return {"hooks": {"agentStop": [{"bash": "sh .servo/stop-hook.sh", **servo}]}}
+    return {"version": 1, "hooks": {
+        "agentStop": [{"type": "command", "bash": "sh .servo/stop-hook.sh", **servo}],
+        "preToolUse": [{"type": "command", "bash": "sh .servo/patch-hook.sh",
+                        "matcher": "apply_patch", "timeoutSec": 60}]}}
 
 
 CLAUDE_FILE, COPILOT_FILE = ".claude/settings.json", ".github/hooks/servo-stop.json"
@@ -285,12 +299,6 @@ def test_launch_refuses_a_hook_the_host_cuts_off_first(target, tmp_path, host, a
 def test_launch_refuses_the_hook_files_of_an_older_servo(target, tmp_path, name):
     """GH-90: the run is gated by the target's own copies. Those from before the gate's time
     limit let a slow oracle's run stop unchecked, whatever install.json says."""
-    root = READY_PY.parents[2]
-    (target / ".servo").mkdir(exist_ok=True)
-    for rel in ("templates/stop-hook.sh", "skills/ready/ledger.py"):
-        source = (root / rel).read_text()
-        (target / ".servo" / Path(rel).name).write_text(source)
-    commit(target)
     approved(target, tmp_path)
     assert launch(target, "claude", "--budget-usd", "5").returncode == 0
     copy = target / ".servo" / name

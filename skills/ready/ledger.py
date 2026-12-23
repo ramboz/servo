@@ -16,18 +16,21 @@ at its full reservation until settled (or at what was observed, if more).
 The default path is `<git common dir>/servo/ledger.jsonl`, shared by every
 worktree of a clone and never committed; `SERVO_LEDGER` overrides it.
 
-It also holds what `launch` and the Stop hook must agree on: the gate's time limit and the
-approved state of the files that decide the score (bug 012).
+It also holds what `launch` and the Stop hook must agree on: the gate's time limit, the
+approved state of the files that decide the score (bug 012), and the state at launch of the
+files that a Copilot worker may not edit (bug 024).
 """
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
 import shutil
 import subprocess
 import time
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -36,6 +39,7 @@ from pathlib import Path
 UNATTENDED_ENV = "PEGBOARD_UNATTENDED"
 RUN_ID_ENV = "PEGBOARD_RUN_ID"
 LEDGER_ENV = "SERVO_LEDGER"
+FILES_ENV = "SERVO_LAUNCH_FILES"  # the hash of the record that `record_files` wrote
 # A Claude transcript is read as final only this long after the last allowed stop, so
 # the cost of the final turn, logged after the hook, is in it.
 SETTLE_QUIET_SECONDS = 60
@@ -149,6 +153,120 @@ def changed(target: Path, approved: dict) -> list:
         now = approved_state(root, approved)
         return sorted([c.relative_to(root).as_posix() for c in caches if _there(c)]
                       + [rel for rel in now if rel not in approved or now[rel] != approved[rel]])
+    except Exception as error:
+        return [f"files that cannot be compared ({error})"]
+
+
+def git_output(root: Path, *args) -> str:
+    """What git prints. It runs no command that the repository's config names."""
+    done = subprocess.run(["git", "--no-replace-objects", "-c", "core.fsmonitor=false", "-C",
+                           str(root), *args], capture_output=True, check=True)
+    return os.fsdecode(done.stdout)
+
+
+def _own_state(path) -> str:
+    """What is at the path itself: a link counts as a link, whatever it leads to."""
+    try:
+        if os.path.islink(path):
+            return f"link to {os.readlink(path)}"
+        if not os.path.isfile(path):
+            return "no file"
+        run = " executable" if os.lstat(path).st_mode & 0o100 else ""
+        return "sha256:" + hashlib.sha256(Path(path).read_bytes()).hexdigest() + run
+    except OSError:
+        return "unreadable"
+
+
+def file_states(root: Path, names) -> dict:
+    """What is at each name. A disk that ignores case also finds a file that was renamed from
+    `test_a.py` to `TEST_A.py`, and any disk finds one through a folder that became a link. So
+    look in the folders' lists: another spelling is another state, and nothing is behind a link."""
+    @functools.lru_cache(None)
+    def listed(folder):
+        try:
+            found = [(unicodedata.normalize("NFC", n), n) for n in os.listdir(folder)]
+        except OSError:
+            found = []
+        return {**{n.casefold(): own for n, own in found}, **dict(found),
+                **{own: own for _, own in found}}
+
+    @functools.lru_cache(None)
+    def find(name):
+        folder, _, last = name.rpartition("/")
+        at = find(folder) if folder else str(root)
+        if at is None or folder and os.path.islink(at):
+            return None
+        composed = unicodedata.normalize("NFC", last)
+        own = next((listed(at)[n] for n in (last, composed, composed.casefold())
+                    if n in listed(at)), None)
+        return own and f"{at}/{own}"
+
+    states = {}
+    for name in names:
+        plain = name.rstrip("/")  # git ends a repository inside this one with a slash
+        at = find(plain)
+        states[name] = at and _own_state(at)
+        spelled = at and unicodedata.normalize("NFC", at[len(str(root)) + 1:])
+        if at and spelled != unicodedata.normalize("NFC", plain):
+            states[name] += f" at {spelled}"
+    return states
+
+
+def _files_record(target: Path, run_id: str) -> Path:
+    return ledger_path(target).parent / "launch" / f"{run_id}.json"
+
+
+def record_files(target: Path, run_id: str, root: Path, head: str, files: dict) -> str:
+    """Write down, before a run, the files that it must leave as they are, and return the
+    record's hash for its environment. The ledger is among them, up to the line of this run's
+    own launch, which must be in it by now: other runs add to it."""
+    book = ledger_path(target).read_bytes()
+    branch = git_output(root, "rev-parse", "--symbolic-full-name", "HEAD").strip()
+    record = _files_record(target, run_id)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps({"root": str(root), "head": head, "branch": branch, "files": files,
+                       "ledger": [len(book), hashlib.sha256(book).hexdigest()]},
+                      sort_keys=True).encode()
+    record.write_bytes(text)
+    return "sha256:" + hashlib.sha256(text).hexdigest()
+
+
+def strayed(target: Path) -> list:
+    """The files outside the run's perimeter that changed or are gone since launch: in the folder,
+    in a commit, or in what the next commit would hold. A Copilot worker could move one away, or
+    a program it runs could. Files that are new do not count, since a test run leaves some. Any
+    failure to compare counts."""
+    want, run_id = os.environ.get(FILES_ENV), os.environ.get(RUN_ID_ENV)
+    if not want:
+        return []
+    try:
+        record = _files_record(target, run_id)
+        text = record.read_bytes() if record.is_file() else b""
+        if "sha256:" + hashlib.sha256(text).hexdigest() != want:
+            return ["the record of what was there at launch"]
+        data = json.loads(text)
+        root, head, files = data["root"], data["head"], data["files"]
+        top = git_output(target, "rev-parse", "--show-toplevel").rstrip("\n")
+        if not os.path.samefile(top, root):  # another worktree: its files are not in the record
+            return ["the folder (this run was launched for another one)"]
+        now = file_states(root, files)
+        found = {name for name in files if now[name] != files[name]}
+        # The folder's own check does not ask git, where a file can be marked as unchanged.
+        options = ("-r", "-z", "--no-renames", "--ignore-submodules=none", "--name-only",
+                   "--diff-filter=a")
+        if data["branch"] != "HEAD" and not git_output(root, "for-each-ref", data["branch"]):
+            return ["the branch of this run (it is gone)"]
+        for args in (("diff-index", "--cached", *options, head, "--"),  # `--`: a file named HEAD
+                     *(("diff-tree", *options, head, tip, "--")
+                       for tip in ("HEAD", data["branch"]))):
+            found |= {*files} & {*git_output(root, *args).split("\0")}
+        found = sorted(found)
+        size, start = data["ledger"]
+        book = ledger_path(target)
+        kept = book.read_bytes()[:size] if book.is_file() else b""
+        if hashlib.sha256(kept).hexdigest() != start:
+            found.append("the run ledger")
+        return found if len(found) <= 10 else [*found[:10], f"{len(found) - 10} more files"]
     except Exception as error:
         return [f"files that cannot be compared ({error})"]
 

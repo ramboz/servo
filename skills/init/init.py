@@ -581,9 +581,12 @@ HOOK_TIMEOUT = 600
 CLAUDE_HOOK_COMMAND = 'sh "$CLAUDE_PROJECT_DIR/.servo/stop-hook.sh"'
 CLAUDE_HOOK = {"hooks": [{"type": "command", "command": CLAUDE_HOOK_COMMAND,
                           "timeout": HOOK_TIMEOUT}]}
-COPILOT_HOOKS = {"version": 1, "hooks": {"agentStop": [{
-    "type": "command", "bash": "sh .servo/stop-hook.sh", "cwd": ".",
-    "timeoutSec": HOOK_TIMEOUT}]}}
+COPILOT_HOOKS = {"version": 1, "hooks": {
+    "agentStop": [{"type": "command", "bash": "sh .servo/stop-hook.sh", "cwd": ".",
+                   "timeoutSec": HOOK_TIMEOUT}],
+    # Refuses a patch that moves a file (bug 024). One that times out would let it through.
+    "preToolUse": [{"type": "command", "bash": "sh .servo/patch-hook.sh", "cwd": ".",
+                    "matcher": "apply_patch", "timeoutSec": HOOK_TIMEOUT}]}}
 
 
 def _register_claude_hook(target: Path) -> bool:
@@ -609,8 +612,21 @@ def _register_claude_hook(target: Path) -> bool:
 
 def _register_copilot_hook(target: Path) -> bool:
     path = target / ".github" / "hooks" / "servo-stop.json"
-    if not path.exists():
-        _write_json_atomic(path, COPILOT_HOOKS)
+    try:
+        data = json.loads(path.read_text()) if path.exists() else {"version": 1}
+        before, hooks = json.dumps(data), data.setdefault("hooks", {})
+        for event, (own,) in COPILOT_HOOKS["hooks"].items():  # an older servo wrote only one
+            known = hooks.setdefault(event, [])
+            if not any(own["bash"].split()[-1] in str(h.get("bash") or h.get("command"))
+                       for h in known):
+                known.append(own)
+    except (OSError, ValueError, AttributeError, TypeError):
+        print(f"servo: {path} is not a JSON object; left it unchanged. Add this to its "
+              '"hooks" yourself:\n' + json.dumps(COPILOT_HOOKS["hooks"], indent=2),
+              file=sys.stderr)
+        return False
+    if json.dumps(data) != before:
+        _write_json_atomic(path, data)
     return True
 
 
@@ -745,9 +761,10 @@ def _install_runtime_files(target: Path) -> None:
     shutil.copyfile(_gate_source(), gate)
     # The Stop hook imports the run ledger from beside the gate (spend and repeat-failure).
     shutil.copyfile(_sibling_source("ready", "ledger.py"), servo / "ledger.py")
-    hook = servo / "stop-hook.sh"
-    shutil.copyfile(_templates_root() / "stop-hook.sh", hook)
-    hook.chmod(hook.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    for name in ("stop-hook.sh", "patch-hook.sh"):
+        hook = servo / name
+        shutil.copyfile(_templates_root() / name, hook)
+        hook.chmod(hook.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     workflow = target / ".github" / "workflows" / "servo-gate.yml"
     workflow.parent.mkdir(parents=True, exist_ok=True)
     workflow.write_text((_templates_root() / "servo-gate.yml").read_text())

@@ -124,7 +124,8 @@ host does not trust it.
     as on Claude, any path with `..` in it, and `shell(git push)`.
   - Each path is absolute, under the target's real path, since Copilot matches a relative one in
     any folder. So run the printed command in the target it was made for: in another worktree
-    every edit is denied.
+    every edit is denied, and the run cannot pass. hopper starts it in one, so it cannot use a
+    Copilot worker yet.
   - `allow` is never wider than written: `README.md` is the target's own (Claude also matches it
     in subfolders), and a folder needs `src/**` or `src/`; plain `src` is refused. A `deny` covers what it covers on
     Claude: a name without a slash at any depth, and a folder with what is in it. One with a slash,
@@ -175,12 +176,21 @@ host does not trust it.
   - A note after the objective tells the worker these limits, as on Claude.
   - Limits: the rules bind the edit tools and a command's own redirection (`ls > f` is denied),
     not what a granted command writes.
-  - **Use a model that has the `create` and `edit` tools.** The command turns `apply_patch` off
-    (`--excluded-tools`): when it moves a file, Copilot checks only where the file goes, so a worker
-    could take a failing test or an approved file out of its place. Some GPT and Codex models
-    (`gpt-6.1-sol`, `gpt-5.4`, `gpt-5.5`, `gpt-5.1-codex` and `gpt-5.3-codex` of the 17 tried) have
-    no other edit tool. Such a worker can change nothing, and is told to say so and stop. `launch` cannot see
-    which model will run.
+  - **Moves (bug 024).** When a patch (`apply_patch`, the only edit tool of some GPT and Codex
+    models) moves a file, Copilot checks only where the file goes, so a worker could take a failing
+    test out of its place. Two things guard against that:
+    - `.servo/patch-hook.sh`, a `preToolUse` hook, refuses a patch that moves a file or that it
+      cannot read. In a session that `launch` did not start it does nothing;
+    - the Stop hook records no `pass` when a file outside `allow` changed or is gone since
+      `launch`, in the folder or in a commit, or when a ledger line from before the run or its launch
+      changed. It holds also when the first hook times out, which lets a patch through.
+
+    `launch` refuses unless the hook entries are the ones that `init` writes (only the time may
+    differ) and the scripts are this servo's (`copilot_hooks`, `stale_stop_hook`), and says what to
+    write. It also refuses when the oracle rewrites a tracked file outside `allow`
+    (`oracle_changes_files`). New files, and what git ignores, do not count. **A test command that
+    rewrites any other file outside `allow` that was there at launch keeps the run from passing.**
+    On Claude no edit tool moves a file, and there is no such check.
   - `mkdir` may make a folder that a deny names. An `allow` glob
     covers a link inside it that points elsewhere, unless a deny covers where it points.
   - The `write` rules were checked on Copilot's own permission check (1.0.120-2, 1.0.128 and
@@ -204,7 +214,7 @@ more; a judged component makes its model calls again), `--bg`, Codex (unless
 `--allow-codex`), `spend_ceiling_exhausted`, `spend_ceiling_changed`, `bad_spend_ceiling`
 and `repeat_failure`. For Claude also `no_launch_policy`, `project_allows_edits`,
 `no_timeout_command` and `jig_changed`; for Copilot `copilot_version`, `copilot_path_rule`,
-`copilot_command` and `copilot_home`; `bad_launch_policy` for Claude and Copilot; `launch_policy_changed` for
+`copilot_command`, `copilot_home`, `copilot_hooks`, `oracle_changes_files` and `no_file_list`; `bad_launch_policy` for Claude and Copilot; `launch_policy_changed` for
 every host (see "What a worker may run").
 
 Claude: `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id> SERVO_APPROVED_PINS=<hashes> timeout …
