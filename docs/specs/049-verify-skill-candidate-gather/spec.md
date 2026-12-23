@@ -66,9 +66,15 @@ contract itself; whether it should join that list is a question for 045, not
 decided here.
 
 **Decision record.** 049-01 needs no servo ADR: it follows content-fidelity's
-gather semantics, ADR-0005 clause 5 (env error, never a silent zero) and
-ADR-0032 §6 (capture identity is environmental). 049-02 (content-fidelity's
-`verify` source) needs none for the same reason. The deferred design-eval half
+gather semantics, ADR-0005 clause 5 (env error, never a silent zero: a
+`verify: fail` that does not repeat on a second run is an env error; what is
+left, a fault a wrapped runner files as a failed test on both runs, is one
+nothing in the run tells from a failed test, so it scores 0.0 with its tail
+kept, as jig ADR-0073 point 3 names it; on a pass, a script that logs to
+stdout is judged on its logs, the residual ADR-0073 kill criterion 4 reads
+from the kept tail; ADR-0005 is not amended) and ADR-0032 §6 (capture
+identity is environmental). 049-02 (content-fidelity's `verify` source)
+needs none for the same reason. The deferred design-eval half
 is different — it would have the oracle start and stop a served app, a process
 lifetime servo has never owned at score time (today's subprocesses are
 per-call, e.g. the gate's process-group kill, `skills/quality-gate/gate.py:195-221`),
@@ -99,12 +105,18 @@ verify contract itself (jig's).
   `verify-command:` — one command line, split like `.jig/test-command`, run from
   the repository root; the last stdout line starting `verify:` decides —
   `verify: pass` with exit `0` = pass, `verify: fail` = fail, anything else
-  (exit `1` included) = environment error; stdout and stderr are the
-  evidence; absent or empty means `not-run`, never pass. "A consumer must not
-  pass extra arguments" — so 049 has no named scenario, no per-case input (an
-  `{input}` placeholder is only an ADR-0073 open question), and no served app
-  or URL. ADR-0073's own assumption, "servo 049 can work with a whole-app
-  command", is what 049-01 tests. **Cited:** the command runs unattended —
+  (exit `1` included) = environment error; a script wrapping a test runner
+  prints `verify: fail` only when the runner's own report records a failed
+  test; stdout before the result line is the observation (what the
+  command's Inspect step saw, the text or output the app produced), which a
+  consumer may judge, and runner and boot logs go to stderr; a consumer
+  keeps a tail of both with every score and re-runs a `verify: fail` once
+  before scoring it; absent or empty means `not-run`, never pass. "A
+  consumer must not pass extra arguments" — so 049 has no named scenario, no
+  per-case input (an `{input}` placeholder is only an ADR-0073 open
+  question), and no served app or URL. ADR-0073's own assumption, "servo
+  049 can work with a whole-app command", is what 049-01 tests. **Cited:**
+  the command runs unattended —
   it boots and tears down what it needs, uses no prompt, agent or MCP tool,
   and exits on its own (jig ADR-0073 point 3, which cites ADR-0032 §7's "no
   agent at score time"). 049-01's DoR re-checks this against the accepted

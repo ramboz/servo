@@ -17,7 +17,8 @@ arch_review: true
 ## Slice 049-02 — preset-verify-discovery
 
 **Goal:** content-fidelity can take the text it judges from the project's verify
-contract: a `verify` case source beside `file` and `command`, run through
+contract (the command's stdout observation, jig ADR-0073 point 3): a `verify`
+case source beside `file` and `command`, run through
 049-01's resolver. design-eval's served-app half (starting and stopping the app,
 discovering `app_url`) is deferred — see the spec's "Deferred: design-eval's
 served app" for its resolution trigger.
@@ -35,8 +36,10 @@ served app" for its resolution trigger.
 1. **content-fidelity `verify` source.** A case may declare
    `source: {"type": "verify"}`. It is gathered through the 049-01 resolver with
    `gather_text`'s existing once-per-case, 180-second semantics
-   (`skills/content-fidelity/score.py:125-161`) and 049-01 AC3's result
-   handling (`verify: fail` a scored fail, anything but a pass an `EnvError`), and
+   (`skills/content-fidelity/score.py:125-161`) and 049-01 AC2-AC3's
+   handling (the judged text is stdout minus the result line, the
+   observation; stderr is kept in the tail only; a repeated `verify: fail` a
+   scored fail, anything but a pass an `EnvError`), and
    pinned by value like any `source` (`:66`), so switching a case to `verify`
    re-freezes that eval exactly as switching `file` to `command` does today.
    Evals that do not use it are unchanged.

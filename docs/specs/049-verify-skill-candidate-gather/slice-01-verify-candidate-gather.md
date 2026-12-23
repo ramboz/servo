@@ -32,8 +32,9 @@ reuse in 049-02 — while every case and eval without it behaves exactly as toda
   `dependencies:` (the validator accepts only local `NNN-MM` / `adr-NNNN`
   tokens), so this item is checked by hand.
 - ⬜ The spec's contract assumptions re-checked against the accepted jig
-  contract, including the unattended run and the wrapped-runner residual
-  (ADR-0073 point 3). If the
+  contract, including the unattended run, the stdout-observation rule and
+  the wrapped-runner report rule with its narrowed residual (ADR-0073 point
+  3). If the
   accepted point 3 differs from the text this slice cites, re-narrow here
   before READY.
 - ✅ Re-probed: `_gather_candidate` and its call site
@@ -51,9 +52,14 @@ reuse in 049-02 — while every case and eval without it behaves exactly as toda
    runs the command.
 2. **Verify-sourced live gather.** For a case with `source: {"type": "verify"}`,
    a live `score()` runs the command from the target root with no arguments
-   (ADR-0073 point 3: a consumer passes none) once per case per run, takes its
-   stdout as the candidate with the result line (AC3) removed, and judges it `n` times — content-fidelity's
-   gather-once rule — with a 180-second timeout. A verify-sourced case carries
+   (ADR-0073 point 3: a consumer passes none) once per case per run (twice
+   when the first run prints `verify: fail`, AC3), takes as the candidate its
+   stdout with the result line (AC3) removed (the observation ADR-0073 point
+   3 defines: what the command's Inspect step saw), and judges it `n` times —
+   content-fidelity's gather-once rule — with a 180-second timeout. stderr is
+   never judged, only kept in the tail (AC3). Fixture: a `verify: pass` run
+   that logs to stderr gives the judge its stdout only, without the result
+   line, and its row keeps both tails. A verify-sourced case carries
    no `input` (`validate_case` requires one only for other cases,
    `eval-authoring/eval_authoring.py:897`); one that does is refused at freeze —
    the input would be pinned but never passed, and must not be silently ignored.
@@ -61,20 +67,29 @@ reuse in 049-02 — while every case and eval without it behaves exactly as toda
    `verify:` (ADR-0073 point 3). `verify: pass` with exit `0` is a gathered
    candidate. `verify: fail` means the app's own check ran and failed: a
    scored fail outcome for that case (0.0, no judge call), not an `EnvError`,
-   with the result line, the exit code and a bounded tail of the run's
-   stdout and stderr (last 4 KiB each) recorded on the ledger row. Accepted
-   residual (ADR-0073 point 3): a script that wraps a test runner checks
-   what it can first and exits with no result line if that fails (an
-   `EnvError` here), but a crash inside the runner after that check still
-   prints `verify: fail` and scores 0.0 — never a pass, and the kept tail
-   shows it. Fixture: a script wrapping `python3 -m unittest` gives an
-   `EnvError` when its pre-check fails, 0.0 with the tail kept for a failing
-   test, and 0.0 with the tail kept for an import crash inside the runner. No `verify`
+   only if a second run of the command (same timeout) also prints
+   `verify: fail`; a `verify: fail` that does not repeat is an `EnvError`
+   naming both runs (ADR-0073 point 3). Every scored row, pass or fail,
+   keeps the result line, the exit code and a bounded tail of the run's
+   stdout and stderr (last 4 KiB each) on the ledger row, so ADR-0073 kill
+   criterion 4 can read both paths by hand. A script that wraps a test runner prints `verify: fail` only when the runner's own
+   report records a failed test; a failed pre-check, no report, zero tests
+   run or only runner errors print no line, an `EnvError` here (ADR-0073
+   point 3). Accepted residual: a fault the runner itself files as a failed
+   test on both runs scores 0.0, never a pass, with its tail kept. Fixture:
+   a command that prints `verify: fail` then `verify: pass` gives an
+   `EnvError`; a script wrapping a stand-in runner
+   gives an `EnvError` when its pre-check fails, 0.0 with the tail kept for
+   a failing test with its report, and an `EnvError` for an import crash
+   with no or an empty report. No `verify`
    skill, no or an empty `verify-command:` (ADR-0073's `not-run`), a command
    that cannot start, a timeout, or any other run (exit `1` with no result
    line, as from a crash or an app that never booted, included) is an
    `EnvError` (rc 2) naming the case and cause — never a placeholder
-   candidate and never a 0.0 score.
+   candidate and never a 0.0 score. No design change for the gate's
+   whole-oracle limit (300 s default, `skills/quality-gate/gate.py:79`): a
+   slow failing run (run twice) or several verify-sourced cases in one eval
+   time out as `env_error`, which fails safe (jig ADR-0073 kill criterion 4).
 4. **Today's behaviour otherwise.** A case without `source` raises today's
    "candidate-gather is not yet implemented" `EnvError` unchanged; the fake-score
    hooks and the native `candidate_file` path are unchanged; a verify source on a
