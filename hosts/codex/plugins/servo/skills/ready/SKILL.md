@@ -276,6 +276,10 @@ is none) and adds the project's test commands:
   it is still there. The exit code is 124 for an interrupted run and 137 for a killed one. It
   needs `timeout` or `gtimeout` (GNU coreutils). stdout is one JSON object
   (`--output-format json`) with `total_cost_usd`.
+  The note after the objective tells the worker this limit, what happens then, and how long the
+  final check may take (`gate_timeout_seconds`, below). It asks for commits of work that passes
+  its tests along the way, and says not to stop early because of the limit (spec 053). The
+  approved objective and the fingerprint do not change.
 - *Dispatchers:* the printed command spans several lines, because the objective does. Give all
   of stdout to a shell. To stop a run early, send TERM or INT, never KILL: `timeout` cannot
   pass KILL on, so Claude would keep running, with no time limit.

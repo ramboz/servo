@@ -410,3 +410,9 @@ def repeat_failure(entries: list, goal: str, fingerprint: str):
     if launched[last[1]].get("fingerprint") != fingerprint:
         return None
     return {"run_id": last[1], "decision": last[2]}
+
+
+# ---------------------------------------------------------------- the time limit (spec 053)
+
+def count(number, unit: str) -> str:
+    return f"{number} {unit}{'' if number == 1 else 's'}"

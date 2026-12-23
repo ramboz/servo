@@ -1449,6 +1449,21 @@ def personal_instructions(target: Path) -> list:
     return list(dict.fromkeys(globs))
 
 
+def time_note(target: Path, seconds: int) -> str:
+    """The limit that `timeout` enforces, said to the worker (spec 053): Claude does not know
+    that it is wrapped, and a run cut off there is not published."""
+    limit = (ledger.count(seconds, "second") if seconds % 60 else
+             ledger.count(seconds // 60, "minute"))
+    check = ledger.gate_timeout(target)
+    return (
+        f" This run may take {limit}, counted from its start. At that limit it is interrupted, "
+        "and a run cut off there does not count as finished. Commit work that passes its tests "
+        "as you go, and leave time for the final check, which "
+        + (f"may take up to {ledger.count(check, 'second')}" if check else
+           "has no time limit of its own")
+        + ". Do not stop early because of the limit while criteria are still unmet.")
+
+
 def claude_command(target: Path, objective: str, cap: float, perimeter: dict,
                    perimeter_rel=None, env=None, jig=None) -> list:
     """Complete on its own: a dispatcher runs it as printed (spec 052). Claude has no time
@@ -1459,6 +1474,7 @@ def claude_command(target: Path, objective: str, cap: float, perimeter: dict,
     (bug 012)."""
     policy = launch_policy(target)
     commands = policy["allowed_commands"]
+    seconds = math.ceil(policy["timeout_minutes"] * 60)
     grant = claude_grant(target, perimeter, commands, perimeter_rel, jig)
     at = grant.index("--settings") + 1
     grant[at] = json.dumps({**json.loads(grant[at]), "env": env or {},
@@ -1467,8 +1483,8 @@ def claude_command(target: Path, objective: str, cap: float, perimeter: dict,
                             "claudeMdExcludes": personal_instructions(target)},
                            separators=(",", ":"))
     return [timeout_command(), "-s", "INT", "-k", str(INTERRUPT_GRACE),
-            str(math.ceil(policy["timeout_minutes"] * 60)),
-            "claude", "-p", f"{objective}\n\n{grant_note(perimeter, commands, jig)}",
+            str(seconds), "claude", "-p",
+            f"{objective}\n\n{grant_note(perimeter, commands, jig)}{time_note(target, seconds)}",
             "--max-budget-usd", f"{cap:g}", "--output-format", "json",
             "--setting-sources", "project", "--strict-mcp-config", *grant]
 
