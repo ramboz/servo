@@ -1,5 +1,5 @@
 ---
-status: draft
+status: ready
 ---
 
 # Spec 053: the worker knows its time limit
@@ -37,7 +37,7 @@ Read on `v1-poc` at 3e432e4. No run was made for this spec, and how often worker
 - The note is an instruction. `timeout` stays the enforcement.
 - A worker may commit partial work near the limit. It still has to pass the gate to be published.
 
-## Open questions for the owner
+## Decisions
 
-1. Is slice 02 wanted now, or only if slice 01 does not reduce the runs that end at the limit? Proposed: build 01 first,
-   look at real runs, then decide.
+1. **Both slices are built now** (2026-12-23). The owner asked for a session "to implement the spec all the way", so slice 02
+   does not wait for real runs of slice 01.
