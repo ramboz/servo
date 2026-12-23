@@ -400,9 +400,8 @@ JIG_REVIEW_COMMIT = "git -c trailer.ifexists=replace commit"
 
 
 def jig_git(jig) -> list:
-    """The git forms only a jig slice's worker is granted, with arguments. On Claude only: how
-    Copilot's prefix rules read a `git -c` rule is not checked, and if it matched on `git -c`
-    alone it would grant every setting."""
+    """The git forms only a jig slice's worker is granted, with arguments. On Claude only:
+    a Copilot rule cannot name one setting of `git -c`."""
     return [JIG_REVIEW_COMMIT] if jig else []
 
 
@@ -485,6 +484,36 @@ def _literal(text: str, chars: str) -> str:
     return re.sub(f"[{re.escape(chars)}]", r"[\g<0>]", text)
 
 
+# The runners a Copilot rule matches, measured on its own permission check (bug 021): it
+# compares a rule with a command's name, plus one subcommand of the tools it knows. A rule with
+# more words never matches, and one with fewer would allow more: `shell(python3)` any code,
+# `shell(make)` any target, `shell(npm run)` any script.
+COPILOT_RUNNERS = ("pytest", "py.test", "jest", "vitest", "rspec", "ctest", "npm test",
+                   "yarn test", "pnpm test", "go test", "cargo test", "mvn test", "gradle test",
+                   "dotnet test", "swift test", "mix test")
+_COPILOT_SAME = {"python3 -m pytest": "pytest", "python -m pytest": "pytest",
+                 "npm run test": "npm test"}
+
+
+def copilot_commands(commands: list) -> list:
+    """The commands Copilot can be granted. Refuses one that it would deny whatever the rule,
+    unless the policy also names the form that it matches: a shared policy then serves both
+    hosts."""
+    for command in commands:
+        known = [*COPILOT_RUNNERS, *_COPILOT_SAME]
+        runner = next((r for r in known if f"{command} ".startswith(f"{r} ")), None)
+        form = _COPILOT_SAME.get(runner, runner)
+        if form in commands:
+            continue
+        raise Refusal("copilot_command", f"{POLICY}: Copilot would deny {command!r}, as its rules "
+                      "match only a command's name, or that and one subcommand. "
+                      + (f"Add `{form}` to `allowed_commands`: Copilot then allows it with any "
+                         "arguments" if form else
+                         "It has no form that Copilot matches and that allows no more: take it out "
+                         "for a Copilot run, whose worker can run the tests with ./oracle.sh"))
+    return [c for c in commands if c in COPILOT_RUNNERS]
+
+
 def verify_copilot_glob(glob: str, deny: bool) -> None:
     """Refuse a glob that no Copilot rule says exactly: guessing could allow more than it, or
     deny less."""
@@ -559,19 +588,19 @@ def verify_copilot_paths(target: Path, perimeter_rel: str) -> None:
         copilot_edits(target, load_perimeter(target / perimeter_rel), perimeter_rel)
 
 
-def copilot_grant(target: Path, perimeter: dict, commands: list, perimeter_rel=None,
-                  jig=None) -> list:
+def copilot_grant(target: Path, perimeter: dict, commands: list, perimeter_rel=None) -> list:
     """Edits: the perimeter as `write(<path>)` rules, and the denies Claude gets (bug 020);
     in a `-p` run what no rule allows is denied, and a deny wins. They bind the edit tools and
     a shell line's own redirections, not what a granted command writes, so the Stop hook's
     comparison with the approved hashes (bug 012) is still the defence against a rewritten
-    oracle. The `shell(...)` rules may match by prefix: the coarser grant the owner chose."""
+    oracle. A `shell(...)` rule allows any arguments: the coarser grant the owner chose. None is
+    given for jig: one for a single jig command never matches, and one for its path would
+    allow `jig base` (bug 022)."""
     allowed, denied = copilot_edits(target, perimeter, perimeter_rel)
     tools = [*(f"write({path})" for path in allowed),
              *(f"shell({c})" for c in [*commands, "./oracle.sh"]),
-             *(f"shell(git {sub})" for sub in GIT_WITH_ARGS), "shell(git branch --show-current)",
-             *(f"shell({b})" for b in BUILTINS),
-             *(f"shell({c})" for c in [*jig_commands(jig, commands), *jig_tag(jig)])]
+             *(f"shell(git {sub})" for sub in GIT_WITH_ARGS),
+             *(f"shell({b})" for b in BUILTINS)]
     # Copilot checks only where `apply_patch` moves a file to, so it could take a protected file,
     # or a failing test, out of its place.
     out = ["--excluded-tools=apply_patch"]
@@ -582,11 +611,10 @@ def copilot_grant(target: Path, perimeter: dict, commands: list, perimeter_rel=N
     return out
 
 
-def copilot_note(perimeter: dict, commands: list, jig=None) -> str:
-    """What the worker may do, said once, as `grant_note` does on Claude."""
-    granted = [*commands, "./oracle.sh", *(f"git {s}" for s in GIT_WITH_ARGS),
-               "git branch --show-current", *BUILTINS, *jig_commands(jig, commands),
-               *jig_tag(jig)]
+def copilot_note(perimeter: dict, commands: list, jig: bool = False) -> str:
+    """What the worker may do, said once, as `grant_note` does on Claude. `jig`: the goal is a
+    jig slice, or the policy names jig."""
+    granted = [*commands, "./oracle.sh", *(f"git {s}" for s in GIT_WITH_ARGS), *BUILTINS]
     quoted = lambda words: ", ".join(f"`{w}`" for w in words)  # noqa: E731
     return (
         "This run is unattended: nobody can answer a question or approve a tool. "
@@ -595,12 +623,16 @@ def copilot_note(perimeter: dict, commands: list, jig=None) -> str:
         + (f", and none matching {quoted(perimeter['deny'])}" if perimeter["deny"] else "")
         + ". Servo's, the hosts' and git's own files are never editable. If you have no "
         "tool that edits files, say so and stop at once. Name a file without "
-        f"`..` in its path. You may run only these commands: {quoted(granted)}. rm, mv and cp are "
+        f"`..` in its path. You may run only these commands, with any arguments: "
+        f"{quoted(granted)}. Another way to call the same program is refused. rm, mv and cp are "
         "not granted: write a file's new content with the edit tools instead. Run each command "
         "plainly and on its own: a line that writes to a file (`>`) or chains another program "
         "is denied whole. `git push` is not allowed. "
         "When a step is denied, do the rest, commit what you have and stop."
-        + (" For jig's trailers, read the tree with `git rev-parse HEAD^{tree}` and amend with "
+        + (" You cannot run jig's own commands (`jig check --turn`, `jig tag`, `jig teeth` and the "
+           "others) in this run: leave out each step that needs one, do not stop for it, and never "
+           "write a `Jig-Teeth` line yourself. For jig's other trailers, read the tree with "
+           "`git rev-parse HEAD^{tree}` and amend with "
            "`git commit --amend --no-edit --trailer 'Key: value'`." if jig else ""))
 
 
@@ -898,11 +930,16 @@ def cmd_check(args) -> int:
                  if args.mutation_perimeter and Path(args.mutation_perimeter).is_file() else None)
     pins = pin_hashes(target, slice_info and slice_info["path"], perimeter)
     claude = args.host == "claude" or POLICY in pins
+    jig = None
+    with contextlib.suppress(Refusal):  # noted below, for the host that it matters to
+        jig = launch_jig(target)
     # What launch will refuse: fixing the file then needs this check, and its judge, again.
     for host, verify in (
             (args.host or "claude", lambda: verify_stop_hook(
                 target, args.host or "claude", ledger.gate_timeout(target))),
             (args.host or "claude", lambda: launch_commands(target, args.host or "claude")),
+            ("claude", lambda: not jig and args.host in (None, "claude") and claude
+             and verify_installed_jig(target)),
             ("claude", lambda: claude and verify_project_rules(target)),
             ("copilot", lambda: args.host == "copilot" and verify_copilot_version()),
             ("copilot", lambda: args.host == "copilot" and perimeter
@@ -935,7 +972,7 @@ def cmd_check(args) -> int:
     artifact = {
         "schema_version": SCHEMA_VERSION, "goal_id": args.goal, "objective": objective,
         "verdict": verdict, "reasons": reasons, "checks": checks, "slice": slice_info,
-        "perimeter": perimeter,
+        "perimeter": perimeter, "jig": jig,
         "approval_status": "proposed",
         "pins": pins, "scoring_code": scoring_code(target), "oracle_seconds": seconds,
         "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -1091,7 +1128,7 @@ def verify_launch(target: Path, args, data: dict) -> None:
     elif args.host == "claude":
         if args.budget_usd is None or args.budget_usd <= 0:
             raise Refusal("no_cap", "Claude needs a positive --budget-usd")
-        launch_policy(target)
+        verify_jig(target, data)
         verify_project_rules(target)
         timeout_command()
 
@@ -1121,7 +1158,8 @@ def launch_policy(target: Path, host: str = "claude") -> dict:
 
     def bad(why):
         return Refusal("bad_launch_policy", f"{POLICY}: {why}. One that works: "
-                       '{"allowed_commands": ["python3 -m pytest"], "timeout_minutes": 40}')
+                       '{"allowed_commands": ["python3 -m pytest", "pytest"], '
+                       '"timeout_minutes": 40}')
     if not isinstance(policy, dict):
         raise bad("not a JSON object")
     unknown = sorted(set(policy) - POLICY_KEYS)
@@ -1134,7 +1172,7 @@ def launch_policy(target: Path, host: str = "claude") -> dict:
         problem = command_problem(command)
         if problem:
             raise bad(f"allowed_commands: {problem}")
-    if "jig" in policy:
+    if "jig" in policy and policy["jig"] != INSTALLED:
         policy["jig"] = jig_checker(target, policy["jig"])
     minutes = policy.get("timeout_minutes")
     if host != "claude" and minutes is None:  # only a Claude run has servo's time limit
@@ -1151,7 +1189,8 @@ def jig_checker(target: Path, value) -> str:
     literally."""
     def bad(why):
         return Refusal("bad_launch_policy", f"{POLICY}: jig {value!r} {why}. Name jig's checker "
-                       'by its absolute path, like "/home/you/.claude/plugins/jig/bin/jig"')
+                       'by its absolute path, like "/home/you/.claude/plugins/jig/bin/jig", or '
+                       f'write "{INSTALLED}" for the plugin that Claude has installed')
     if not isinstance(value, str) or not Path(value).is_absolute():
         raise bad("must be an absolute path")
     if not _COMMAND_WORD.fullmatch(value):  # before resolving: a NUL would crash it
@@ -1170,11 +1209,77 @@ def jig_checker(target: Path, value) -> str:
     return str(path)
 
 
-def launch_jig(target: Path, host: str):
-    """jig's checker, when the launch policy names it and the host is granted commands."""
-    if host == "codex" or host != "claude" and not (target / POLICY).exists():
-        return None
-    return launch_policy(target, host).get("jig")
+INSTALLED = "installed"
+
+
+def installed_jig(target: Path) -> str:
+    """The checker of the jig plugin that a Claude worker loads in the target (bug 022), from
+    `claude plugin list` run there. The worker reads the project's settings alone, so the
+    project must enable the plugin. Installs for another folder do not count, and two that
+    differ are refused: which one Claude would load is not documented."""
+    def bad(why):
+        return Refusal("bad_launch_policy", f'{POLICY}: jig "{INSTALLED}": {why}')
+    binary = os.environ.get(JUDGE_BIN_ENV) or "claude"
+    try:
+        done = subprocess.run([binary, "plugin", "list", "--json"], cwd=str(target),
+                              capture_output=True, text=True, timeout=60)
+        listed = json.loads(done.stdout) if done.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        listed = None
+    if not isinstance(listed, list):
+        raise bad(f"`{binary} plugin list --json` gave no list of plugins")
+    found = {}
+    for plugin in listed:
+        if not isinstance(plugin, dict) or plugin.get("projectEnabled") is not True:
+            continue
+        root, project = plugin.get("installPath"), plugin.get("projectPath")
+        try:
+            if project is not None and Path(str(project)).resolve() != target.resolve():
+                continue
+            if isinstance(root, str) and (Path(root) / "bin/jig").is_file():
+                found[str((Path(root) / "bin/jig").resolve())] = str(plugin.get("id"))
+        except (OSError, ValueError) as exc:
+            raise bad(f"`{binary} plugin list --json` names a path that cannot be read") from exc
+    if not found:
+        raise bad("Claude has no jig plugin installed for this folder that the project's "
+                  ".claude/settings.json enables. Enable it there and run "
+                  "`claude plugin install <plugin>@<marketplace> --scope project` in the target")
+    if len(found) > 1:
+        raise bad("Claude has more than one installed for this folder: "
+                  + ", ".join(f"{path} ({name})" for path, name in sorted(found.items()))
+                  + ". Update or remove one, so that it is certain which the worker loads")
+    return jig_checker(target, next(iter(found)))
+
+
+def launch_jig(target: Path):
+    """The path of jig's checker that a Claude worker is granted, or None without a `jig` in the
+    launch policy."""
+    jig = launch_policy(target).get("jig")
+    return installed_jig(target) if jig == INSTALLED else jig
+
+
+def verify_installed_jig(target: Path) -> None:
+    """For `check`, which reports a bad policy on its own."""
+    try:
+        policy = launch_policy(target)
+    except Refusal:
+        return
+    if policy.get("jig") == INSTALLED:
+        installed_jig(target)
+
+
+def names_jig(target: Path) -> bool:
+    return (target / POLICY).exists() and "jig" in launch_policy(target, "copilot")
+
+
+def verify_jig(target: Path, data: dict):
+    """The checker `check` pinned, if it is still the one: the policy's text does not change when
+    the plugin is updated, or a link leads elsewhere."""
+    jig = launch_jig(target)
+    if jig != data.get("jig"):
+        raise Refusal("jig_changed", f"jig's checker is {jig}, and {data.get('jig')} was approved; "
+                                     "re-run check and approve")
+    return jig
 
 
 def launch_commands(target: Path, host: str) -> list:
@@ -1182,7 +1287,8 @@ def launch_commands(target: Path, host: str) -> list:
     one when the target has it, Codex none."""
     if host == "codex" or host != "claude" and not (target / POLICY).exists():
         return []
-    return launch_policy(target, host)["allowed_commands"]
+    commands = launch_policy(target, host)["allowed_commands"]
+    return copilot_commands(commands) if host == "copilot" else commands
 
 
 def timeout_command() -> str:
@@ -1211,7 +1317,7 @@ def personal_instructions(target: Path) -> list:
 
 
 def claude_command(target: Path, objective: str, cap: float, perimeter: dict,
-                   perimeter_rel=None, env=None) -> list:
+                   perimeter_rel=None, env=None, jig=None) -> list:
     """Complete on its own: a dispatcher runs it as printed (spec 052). Claude has no time
     limit of its own, and without the rest it would start with the user's setup. What it may
     edit is the approved perimeter's grant (bug 008), what it may run the launch policy's,
@@ -1220,7 +1326,6 @@ def claude_command(target: Path, objective: str, cap: float, perimeter: dict,
     (bug 012)."""
     policy = launch_policy(target)
     commands = policy["allowed_commands"]
-    jig = policy.get("jig")
     grant = claude_grant(target, perimeter, commands, perimeter_rel, jig)
     at = grant.index("--settings") + 1
     grant[at] = json.dumps({**json.loads(grant[at]), "env": env or {},
@@ -1301,18 +1406,20 @@ def cmd_launch(args) -> int:
     env = ["env", *(f"{name}={value}" for name, value in given.items())]
     usage_file = None
     if args.host == "claude":
-        command = claude_command(target, objective, cap, perimeter, data["perimeter"], given)
+        command = claude_command(target, objective, cap, perimeter, data["perimeter"], given,
+                                 data.get("jig"))
     elif args.host == "copilot":
         usage_file = str(book.parent / "usage" / f"{run_id}.json")
         # A -p run in an untrusted folder skips the repository's hooks, so the gate
         # would never run; --trust-folder trusts it for this run only (W18).
-        commands, jig = launch_commands(target, args.host), launch_jig(target, args.host)
+        commands = launch_commands(target, args.host)
+        jig = bool(data.get("slice")) or names_jig(target)
         env += [f"{name}={value}" for name, value in COPILOT_ENV.items()]
         command = ["copilot", "-p", f"{objective}\n\n{copilot_note(perimeter, commands, jig)}",
                    "--trust-folder", "--autopilot",
                    "--max-autopilot-continues", str(args.max_continues),
                    "--max-ai-credits", f"{cap:g}", "--usage-output-file", usage_file,
-                   *copilot_grant(target, perimeter, commands, data["perimeter"], jig)]
+                   *copilot_grant(target, perimeter, commands, data["perimeter"])]
     else:
         command = ["codex", "exec", objective]
     ledger.append(book, {"kind": "launch", "run_id": run_id, "goal": args.goal,

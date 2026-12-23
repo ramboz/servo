@@ -96,14 +96,16 @@ checks there, so check the `status:` lines a pull request changes.
 **If the target enables jig, do this too**, or its worker still cannot run jig's own checks
 (bug 016):
 
-1. Add `"jig": "<absolute path to the installed jig plugin>/bin/jig"` to `.servo/launch.json`.
-   Read the limits under "What a worker may run" in the `ready` skill first.
+1. Add `"jig": "installed"` to `.servo/launch.json` (bug 022; beta.5 itself takes only the
+   absolute path of the plugin's `bin/jig`). servo then finds the jig plugin that Claude has
+   installed on this machine, so the file can be shared. Read the limits under "What a worker may run" in the `ready` skill first.
 2. Commit it, then run `ready check` and `approve` again for each open goal: `launch` refuses the
    old approval (`launch_policy_changed`).
 
-The path is for one machine and one jig version. After a jig update, or on another machine, change
-it and approve again: `launch` refuses a path that is not there, but an old version that is still
-installed is not noticed. beta.4 refuses a `launch.json` with this key, so update every machine
+`check` pins the path it found. After a jig update, `launch` refuses (`jig_changed`) until
+you run `check` and `approve` again. If you name a path yourself, an old
+version that is still installed is not noticed. A Copilot worker is granted no jig command, and is
+told to go on without them. beta.4 refuses a `launch.json` with this key, so update every machine
 that launches this target first.
 
 A finished slice can now be approved again without putting its old status back (bug 014). A
@@ -139,13 +141,14 @@ checks and on one without.
 5. Write `.servo/launch.json`: the test commands the worker may run and how long it may run
    (`{"allowed_commands": ["python3 -m pytest"], "timeout_minutes": 40}`; see "What a worker
    may run" in the `ready` skill). Claude needs it and Copilot reads it too. Each command is
-   granted as written (on Copilot its rule may match by prefix) and must start with a known
-   test runner. servo grants git and `./oracle.sh` itself. If the file names no command, the
+   granted as written and must start with a known test runner. Copilot can match only a few
+   short forms, such as `pytest` or `npm test`, and `launch` refuses any other (bug 021): for both
+   hosts, list `python3 -m pytest` and `pytest`. servo grants git and `./oracle.sh` itself. If the file names no command, the
    worker can run the tests only through `./oracle.sh`. If the target enables jig, from beta.5 on add
-   `"jig": "<absolute path to jig's plugin>/bin/jig"` so the worker can run jig's turn check,
-   board, tags and teeth (bug 016); without it, a worker under jig's unattended Stop hook hands
+   `"jig": "installed"` (beta.5 itself: the absolute path of the plugin's `bin/jig`) so a Claude
+   worker can run jig's turn check, board, tags and teeth (bugs 016, 022); without it, a worker under jig's unattended Stop hook hands
    off. Read the limits under "What a worker may run" first: jig runs a trailer's command
-   outside the grant, and on Claude teeth needs the exact test-file command listed.
+   outside the grant, and teeth needs the exact test-file command listed.
 6. Make sure there is a perimeter file with only `allow` (required) and `deny`, both lists of
    path globs. What the worker may edit now comes from it (bug 008). Any other key is refused
    (`mutation_perimeter_invalid`), also a `note`, which beta.3 accepted.
@@ -245,10 +248,11 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    may edit only its `allow` globs, never the `deny` ones (on Copilot since bug 020, and only
    with Copilot CLI 1.0.107 or later: `launch` refuses an older one; with a model that has the
    `create` and `edit` tools, or it can change nothing). It may run only the
-   `allowed_commands` of `.servo/launch.json`, exactly as written, plus `./oracle.sh` and git
-   add/commit/status/rev-parse/ls-files and `git branch --show-current`, plus `git diff`
-   and `git log` exactly on Claude only; never `git push`. With a `jig` key there, also jig's
-   `check --turn`, `status`, `tag` and `teeth -- <command>` (see the `ready` skill's limits).
+   `allowed_commands` of `.servo/launch.json` (exactly as written on Claude; on Copilot with
+   any arguments, and only the forms it can match), plus `./oracle.sh` and git
+   add/commit/status/rev-parse/ls-files, plus `git branch --show-current`, `git diff`
+   and `git log` exactly on Claude only; never `git push`. With a `jig` key there, on Claude also
+   jig's `check --turn`, `status`, `tag` and `teeth -- <command>` (see the `ready` skill's limits).
    `check` pins both files.
    ```json
    {"allow": ["src/**", "tests/**"], "deny": ["tests/fixtures/**"]}
