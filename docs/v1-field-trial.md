@@ -232,7 +232,9 @@ Use a small repo with tests and a git-clean tree. In a session on that target
    one was not probed.
    Copilot skips a repository's hooks in a folder it does not trust, so `ready
    launch` prints `copilot -p` with `--trust-folder`, which trusts the folder for
-   that run only.
+   that run only. A Copilot worker also needs a Copilot home of its own, set up once per machine
+   (bug 023): make it, sign in there and install the project's plugins, as the `ready` skill
+   says under "Copilot". `launch` refuses without it (`copilot_home`).
 2. **spec-oracle**: `/servo-v1:spec-oracle` against a short spec. It plans the
    evidence, then installs an overlay component. A criterion that already has
    `test_acN_*` tests in a file that names the slice gets the command that runs them.
