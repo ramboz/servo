@@ -480,6 +480,137 @@ def verify_copilot_version() -> None:
                       + (f"says {'.'.join(found.groups())}" if found else "gave no version"))
 
 
+COPILOT_HOME_ENV = "SERVO_READY_COPILOT_HOME"
+# What Copilot loads from its home folder in every project, with the folder's own settings.
+COPILOT_PERSONAL = ("copilot-instructions.md", "instructions", "agents", "skills", "hooks",
+                    "extensions", "providers.json")
+# Files that Copilot reads there, which do nothing while this key is empty. An approval that was
+# saved for a repository ("don't ask again") allows its command in every later run.
+COPILOT_PERSONAL_KEYS = {"mcp-config.json": "mcpServers", "lsp-config.json": "lspServers",
+                         "permissions-config.json": "locations"}
+COPILOT_SETTINGS = {"enabledPlugins", "extraKnownMarketplaces", "model", "effortLevel",
+                    "contextTier", "autoUpdate", "memory", "storeTokenPlaintext"}
+COPILOT_TOKENS = ("COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
+# Settings files of the project that Copilot reads, the later one winning, and the keys that a
+# user's own (`local`) file in the target must not have.
+COPILOT_PROJECT = (".claude/settings.json", ".github/copilot/settings.json")
+COPILOT_LOCAL = (".claude/settings.local.json", ".github/copilot/settings.local.json")
+COPILOT_LOADS = ("enabledPlugins", "hooks", "disabledHooks", "disableAllHooks",
+                 "skillDirectories")
+
+
+def copilot_home() -> Path:
+    """The Copilot home of unattended workers (bug 023), apart from the user's own."""
+    given = os.environ.get(COPILOT_HOME_ENV)
+    state = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"
+    return Path(given or Path(state) / "servo-v1/copilot").expanduser().resolve()
+
+
+def _settings(path: Path) -> dict:
+    """A settings file of Copilot's, which may have `//` lines. {} without one."""
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(re.sub(r"(?m)^\s*//.*$", "", path.read_text()))
+    except (OSError, ValueError):
+        data = None
+    if not isinstance(data, dict):
+        raise Refusal("copilot_home", f"{path} cannot be read as a JSON object (take out trailing "
+                      "commas and comments that share a line), so what it makes the worker load "
+                      "is unknown")
+    return data
+
+
+def _holds(path: Path) -> bool:
+    """A file, or a folder with something in it. One that cannot be listed counts."""
+    try:
+        return path.is_file() or path.is_dir() and any(f.name != ".DS_Store"
+                                                       for f in path.iterdir())
+    except OSError:
+        return True
+
+
+def copilot_plugins(home: Path, target: Path) -> set:
+    """The plugins turned on in `home`, as `name@marketplace`, from Copilot's own list."""
+    binary = os.environ.get(COPILOT_BIN_ENV) or "copilot"
+    try:
+        done = subprocess.run([binary, "plugin", "list", "--json"], cwd=str(target), timeout=60,
+                              capture_output=True, text=True,
+                              env={**os.environ, "COPILOT_HOME": str(home), **COPILOT_ENV})
+        listed = json.loads(done.stdout) if done.returncode == 0 else None
+        return {"@".join(filter(None, (p["name"], p.get("marketplace")))) for p in listed
+                if p["enabled"]}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError,
+            subprocess.TimeoutExpired) as exc:
+        raise Refusal("copilot_home", f"`{binary} plugin list --json` gave no list of plugins for "
+                      f"{home}") from exc
+
+
+def verify_copilot_home(target: Path) -> None:
+    """Refuse a home that would bring anything but the project's own setup: Copilot has no flag
+    that leaves out the user's skills or instructions, and it loads all that is there. Refuse
+    one without a sign-in too, since Copilot then takes the account that `gh` uses."""
+    home = copilot_home()
+    run = f"COPILOT_HOME={shlex.quote(str(home))} copilot"
+
+    def bad(why):
+        return Refusal("copilot_home", f"the worker's Copilot home {home} {why}")
+    if home == (Path.home() / ".copilot").resolve():
+        raise bad(f"is your own, whose skills, instructions and MCP servers the worker would load; "
+                  f"set {COPILOT_HOME_ENV} to another folder")
+    if home == target or target in home.parents:
+        raise bad("is in the target, where the worker could change it")
+    if not home.is_dir():
+        raise bad(f"does not exist. Make it once, and sign in there: `mkdir -p "
+                  f"{shlex.quote(str(home))}`, then `{run} login`")
+    state = _settings(home / "config.json")
+    if not state.get("loggedInUsers") and not any(os.environ.get(t) for t in COPILOT_TOKENS):
+        raise bad("has no sign-in, and Copilot would then use the account that is active in `gh`. "
+                  f"Run `{run} login`")
+    settings = _settings(home / "settings.json")
+    extra = [name for name in COPILOT_PERSONAL if _holds(home / name)]
+    extra += [f"`{key}` in settings.json" for key in settings if key not in COPILOT_SETTINGS]
+    extra += [f"`{key}` in config.json" for key in state
+              if key.startswith("allow_all") and state[key]]
+    extra += [name for name, key in COPILOT_PERSONAL_KEYS.items()
+              if _settings(home / name).get(key)]
+    if extra:
+        raise bad(f"has a setup of its own that the worker would load: {', '.join(extra)}. Take it "
+                  "out; what a worker needs belongs in the project")
+    project = {}
+    for rel in COPILOT_LOCAL:
+        found = [key for key in COPILOT_LOADS if key in _settings(target / rel)]
+        if found:
+            raise Refusal("copilot_home", f"{rel} in the target is your own, and Copilot would "
+                          f"load its {', '.join(found)}; launch from a checkout without it")
+    for rel in COPILOT_PROJECT:
+        data = _settings(target / rel)
+        if data.get("disableAllHooks"):
+            raise Refusal("copilot_home", f"{rel} has `disableAllHooks`, so no Stop hook would run")
+        enabled = data.get("enabledPlugins") or {}
+        if not isinstance(enabled, dict):
+            raise Refusal("copilot_home", f"{rel}: `enabledPlugins` is not a JSON object")
+        project.update(enabled)
+    wanted = {name for name, on in project.items() if on}
+    have = copilot_plugins(home, target)
+    if wanted - have:
+        raise bad(f"lacks plugins that the project enables: {', '.join(sorted(wanted - have))}. "
+                  "Their hooks would not run. Add each one's marketplace with "
+                  f"`{run} plugin marketplace add <source>` and install it with `{run} plugin "
+                  "install <plugin>@<marketplace>`")
+    if have - set(project):  # one that the project turns off stays off in a trusted folder
+        raise bad(f"has plugins on that the project does not enable: "
+                  f"{', '.join(sorted(have - set(project)))}. Turn each off with `{run} plugin "
+                  f"disable <plugin>`, or use another home for this project ({COPILOT_HOME_ENV})")
+
+
+def copilot_setup() -> dict:
+    """The environment that keeps the user's own setup out of the worker. An empty folder list
+    is none."""
+    return {"COPILOT_HOME": str(copilot_home()), "COPILOT_SKILLS_DIRS": "",
+            "COPILOT_CUSTOM_INSTRUCTIONS_DIRS": "", "COPILOT_PLUGIN_DIR_ONLY": "false"}
+
+
 def _literal(text: str, chars: str) -> str:
     return re.sub(f"[{re.escape(chars)}]", r"[\g<0>]", text)
 
@@ -942,6 +1073,7 @@ def cmd_check(args) -> int:
              and verify_installed_jig(target)),
             ("claude", lambda: claude and verify_project_rules(target)),
             ("copilot", lambda: args.host == "copilot" and verify_copilot_version()),
+            ("copilot", lambda: args.host == "copilot" and verify_copilot_home(target)),
             ("copilot", lambda: args.host == "copilot" and perimeter
              and verify_copilot_paths(target, perimeter))):
         try:
@@ -1125,6 +1257,7 @@ def verify_launch(target: Path, args, data: dict) -> None:
                 f"({COPILOT_MIN_CREDITS} minimum + {COPILOT_OVERRUN} soft-cap overrun)",
             )
         verify_copilot_version()
+        verify_copilot_home(target)
     elif args.host == "claude":
         if args.budget_usd is None or args.budget_usd <= 0:
             raise Refusal("no_cap", "Claude needs a positive --budget-usd")
@@ -1414,9 +1547,10 @@ def cmd_launch(args) -> int:
         # would never run; --trust-folder trusts it for this run only (W18).
         commands = launch_commands(target, args.host)
         jig = bool(data.get("slice")) or names_jig(target)
-        env += [f"{name}={value}" for name, value in COPILOT_ENV.items()]
+        env += [f"{name}={value}"
+                for name, value in {**COPILOT_ENV, **copilot_setup()}.items()]
         command = ["copilot", "-p", f"{objective}\n\n{copilot_note(perimeter, commands, jig)}",
-                   "--trust-folder", "--autopilot",
+                   "--trust-folder", "--disable-builtin-mcps", "--autopilot",
                    "--max-autopilot-continues", str(args.max_continues),
                    "--max-ai-credits", f"{cap:g}", "--usage-output-file", usage_file,
                    *copilot_grant(target, perimeter, commands, data["perimeter"])]

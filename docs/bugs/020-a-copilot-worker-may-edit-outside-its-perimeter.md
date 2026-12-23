@@ -78,4 +78,5 @@ use a Copilot worker for now. Such a worker is told to say so and stop. A run th
   subagent, which is without `apply_patch` too; other kinds were not tried.
 - Copilot's experimental dynamic workflows, which can run scripts. The review saw them refused, not run.
 - Linux, and versions 1.0.107 to 1.0.119.
-- Whether an approval saved for the repository adds to the printed rules.
+- Whether an approval saved for the repository adds to the printed rules. Since bug 023 `launch` refuses a worker's
+  home that has one.

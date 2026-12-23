@@ -31,13 +31,22 @@ NO_JUDGE = {"SERVO_READY_CLAUDE_BIN": "/nonexistent/servo-test-judge"}
 def copilot_stub(folder, says="GitHub Copilot CLI 1.0.128.", code=0):
     """`launch` asks the installed Copilot for its version (bug 020); CI has none."""
     path = Path(folder) / "copilot-stub"
-    path.write_text(f"#!/bin/sh\necho '{says}'\nexit {code}\n")
+    path.write_text("#!/bin/sh\n[ \"$1\" = plugin ] && echo \"${STUB_PLUGINS:-[]}\" && exit 0\n"
+                    f"echo '{says}'\nexit {code}\n")
     path.chmod(0o755)
     return {"SERVO_READY_COPILOT_BIN": str(path)}
 
 
+def copilot_home(folder):
+    """A home for workers (bug 023), signed in and with nothing else in it."""
+    home = Path(folder) / "copilot-home"
+    home.mkdir()
+    (home / "config.json").write_text('// Managed by the CLI.\n{"loggedInUsers": [{"login": "x"}]}')
+    return {"SERVO_READY_COPILOT_HOME": str(home)}
+
+
 _STUBS = tempfile.TemporaryDirectory()
-COPILOT = copilot_stub(_STUBS.name)
+COPILOT = {**copilot_stub(_STUBS.name), **copilot_home(_STUBS.name)}
 
 
 def run(*args, env=None):
