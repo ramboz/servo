@@ -64,9 +64,12 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
    (`eval_authoring.py:75-80`); with `--target` it now also does what 045-01
    AC3's `approve` does, under the same commit rules, once `install_component`
    has spliced `oracle.sh` (`eval_authoring.py:1444-1446`; `emit` without
-   `--target` installs nothing, so it commits nothing and writes no ref). It
-   commits, by path, the definition's approval set (`config.json`, the one
-   file `emit` hashes since the rubric and cases are inline,
+   `--target` installs nothing, so it commits nothing and writes no ref): the
+   spliced block must equal the one it rendered (`_install_fragment`,
+   `:1322-1336`; 045-01 AC3's block check), and 045-02 AC9 shows any other
+   `oracle.sh` change. It commits, by path, the definition's approval set
+   (`config.json`, the one file `emit` hashes since the rubric and cases are
+   inline,
    `skills/eval-authoring/score.py:110-117`; plus `rubric.md`, `dataset.md`
    and `oracle.sh`) and points
    `refs/servo/approved/<component>` at the commit, so a reinstall is a

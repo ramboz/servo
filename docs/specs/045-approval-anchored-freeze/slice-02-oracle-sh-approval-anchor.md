@@ -24,7 +24,8 @@ the component weights or list, or the spliced score functions (including the
 engine each spec-oracle block runs) that judge it, before the oracle runs or,
 left in place, during it (AC8), while an oracle installed and approved on a
 branch scores at its approval commit. A loop also refuses any change to
-`oracle.sh` during its run. Attended `gate.py` runs are unchanged: the
+`oracle.sh` during its run, and approving anchors no other `oracle.sh` change
+the user was not shown (AC9). Attended `gate.py` runs are unchanged: the
 developer owns `oracle.sh` (`docs/product-vision.md:176`).
 
 **Context (probed):** on the ordinary path, nothing pins `oracle.sh`. The
@@ -87,21 +88,24 @@ and blank lines left out (`oracle_overlay.py:342-356`).
    running the oracle; the payload's `freeze_anchor` names the commit and
    source compared with and adds `region` (the component's name when the
    differing lines are in a component region, else `"skeleton"`), and the
-   message suggests `git diff <sha> -- oracle.sh` and re-approving. So an
+   message prints `git diff <sha> -- oracle.sh` and suggests reverting the
+   edit (`git restore --source=<sha> -p oracle.sh`, hunk by hunk, since other
+   regions may be newer than `<sha>`) or, for a wanted change, re-approving
+   with the diff reviewed (AC9); it never suggests a bare re-approval. So an
    anchor copy that exists and differs is refused, and an unheld component is
    not (ADR-0054 constraint 5).
 
    **Commands that complete no approval write no ref** (045-01 AC3), so the
    gate compares what they leave as any edit: a plain reinstall that changes no
    byte scores as before, and one that changes the region (a new `--weight`) is
-   refused until re-approved; an `uninstall`, any skill's, leaves no region of
-   the component in the copy it edits, so nothing of it is compared there,
-   though a skeleton change only its approval committed then needs a
+   refused until re-approved (AC9); an `uninstall`, any skill's, leaves no
+   region of the component in the copy it edits, so nothing of it is compared
+   there, though a skeleton change only its approval committed then needs a
    re-approval; a preset install adds a definition-less block, stamped
-   `no_base_copy` until an approval commits `oracle.sh` holding it; a `--force`
+   `no_base_copy` until an approval accepts it (AC9); a `--force`
    re-scaffold (refused in required mode,
    `skills/scaffold-init/scaffold.py:548-555`) is the same: a held region it
-   changes is refused until re-approved.
+   changes is refused until re-approved (AC9).
 
    **A loop pins `oracle.sh` from run start.** Beside 045-01 AC11's
    directories, each loop driver hashes `oracle.sh` at run start, in memory;
@@ -140,12 +144,17 @@ and blank lines left out (`oracle_overlay.py:342-356`).
      naming the region (`skeleton` for `THRESHOLD`; an added block naming a
      definition with no ref is stamped `no_approval_ref` instead); the
      meta-judge records them as `unenforced` (045-01 AC8);
-   - `THRESHOLD` raised and then any component re-approved, its slice
-     transitioned since planning (no re-plan, 045-01 AC3): scores; a
-     reinstall by a plugin copy at another path, scored by that copy's
+   - `THRESHOLD` raised and then any component re-approved with
+     `--accept-oracle-sh` (AC9), its slice transitioned since planning (no
+     re-plan, 045-01 AC3): scores; the same re-approval without the flag:
+     refused `oracle_sh_unreviewed` with the `THRESHOLD` hunk printed, no
+     commit, no ref, and the gate still refuses `region: "skeleton"`; B's
+     approved block edited, then A re-approved, with or without the flag:
+     refused the same way naming B, so re-approving A never adopts an edit to
+     B; a reinstall by a plugin copy at another path, scored by that copy's
      `gate.py`, is not refused; a plain reinstall with a new `--weight` is
-     refused, naming the component, until re-approved; an approved component
-     uninstalled and committed: the others score;
+     refused, naming the component, until re-approved with the flag; an
+     approved component uninstalled and committed: the others score;
    - a required-mode component, first enable, beside a plain one approved
      before: after `approve` then `install --enable-required`, its region and
      the skeleton, now ending in `runtime.DRIVER`, score at the install's
@@ -154,11 +163,12 @@ and blank lines left out (`oracle_overlay.py:342-356`).
      commit before the first enable, the skeleton is refused there (`region:
      "skeleton"`), as a `THRESHOLD` change is;
    - two components approved on a branch that is squash-merged into `main`,
-     then on a new branch `THRESHOLD` raised and a third component approved:
-     scores, the first two stamped `approval_off_history` (045-01 AC1);
+     then on a new branch `THRESHOLD` raised and a third component approved
+     with the flag: scores, the first two stamped `approval_off_history`
+     (045-01 AC1);
    - a base configured to a commit before a component approved on the branch,
-     its refs fetched, whose approval commit also lowers `THRESHOLD`: the
-     component's region scores at its approval commit, and the skeleton is
+     its refs fetched, whose approval also lowered `THRESHOLD`, with the flag:
+     the component's region scores at its approval commit, and the skeleton is
      refused at the base (`region: "skeleton"`).
 5. **Attended default unchanged.** `gate.py <target>` without the flag produces
    the same payload and exit code as today and makes no git call.
@@ -172,12 +182,13 @@ and blank lines left out (`oracle_overlay.py:342-356`).
    agent-loop guardrails table) documents `--freeze-anchor`, the region rule,
    `oracle_modified_vs_base` with its `region`, `freeze_anchor` (with
    `components`) and `threshold_source`; the threat-model paragraph drops the
-   "until 045-02" residual and says that an unheld component is bash that
-   can reach the whole file, that a skeleton change counts once a
-   re-approval commits it, that a loop pins `oracle.sh` from run start, that
-   the meta-judge only stamps and runs the target's vendored `gate.py`, and
-   that an `oracle.sh` rewritten mid-run and restored before the post-check
-   (AC8) still scores.
+   "until 045-02" residual and says that an unheld component is bash that can
+   reach the whole file, that approving shows any other `oracle.sh` change and
+   anchors it only under `--accept-oracle-sh` (AC9), so a skeleton change
+   counts once a re-approval accepts it, that a loop pins `oracle.sh` from run
+   start, that the meta-judge only stamps and runs the target's vendored
+   `gate.py`, and that an `oracle.sh` rewritten mid-run and restored before the
+   post-check (AC8) still scores.
 8. **Checked again after the oracle exits.** Under `--freeze-anchor base`, the
    gate hashes `oracle.sh` before running it and, with 045-01 AC10's
    post-check, again once it exits; any difference refuses as 045-01 AC10
@@ -191,6 +202,47 @@ and blank lines left out (`oracle_overlay.py:342-356`).
    substituted lines restoring the original bytes before they exit → the
    forged pass scores (ADR-0054 constraint 6's residual, asserted so it stays
    documented).
+9. **Approving shows the rest of `oracle.sh`.** 045-01 AC3 checks the
+   component's own block; this AC covers whatever else its commit would anchor
+   (ADR-0054 constraint 2). Before any write, each command that completes an
+   approval (045-01 AC3; 045-03 AC1) splits the working tree's `oracle.sh`,
+   after its own splice, as AC1 does, and compares each region with the copy
+   the gate would compare it with now: another anchored component's region at
+   that component's anchor; the skeleton, with the blocks AC1 compares with it,
+   at the skeleton's anchor, else at `HEAD`'s copy (none there: all of it
+   differs); its own COMPONENTS entry at its own anchor, when it has one (a
+   first approval prints the weight it adds). An unheld component (AC1) is left
+   to its own approval (045-01 AC3's block check); this commit may hold its
+   block, but it scores `no_approval_ref` until then (AC3). Required mode
+   exempts nothing, but splits the check: a required plan's `approve` binds the
+   working tree's `THRESHOLD` (`skills/spec-oracle/oracle_overlay.py:517-519`)
+   and servo's driver (`driver_hash`,
+   `skills/quality-gate/required_runtime.py:452-453`), so before it writes
+   `checks.json` it runs this check on the skeleton (`THRESHOLD` and the
+   driver) and, on first enable, prints the `THRESHOLD` it binds once; the
+   install that completes the approval checks the rest of the file, the
+   skeleton being pinned by that binding and the install's driver prefix hash
+   (`oracle_overlay.py:328-367`), its own swap to `runtime.DRIVER` included.
+   On any difference the command prints
+   `git diff <anchor> -- oracle.sh` for those hunks and exits non-zero with
+   `oracle_sh_unreviewed`, naming each region, with no commit and no ref,
+   unless the user passes `--accept-oracle-sh`; it then commits as 045-01 AC3
+   says, and the commit message names the flag (ADR-0054 kill criterion 2
+   counts it). A differing region of another anchored component refuses even
+   with the flag: only that component's own approval re-anchors it (AC1).
+   Fixtures (AC4 has the `THRESHOLD` and other-component ones):
+   - plan, install and approve with nothing else changed: no diff, no flag
+     needed, and a second component installed and approved likewise;
+   - a baseline block's command given `|| true` before a first approval,
+     uncommitted: refused, the hunk shown against `HEAD`; with the flag,
+     committed and anchored;
+   - a component's own entry re-weighted by hand, then re-approved: refused
+     without the flag, the entry's hunk shown;
+   - required mode, first enable: the driver swap needs no flag; a baseline
+     block edited before the install is refused as above; a lowered
+     `THRESHOLD` before `approve`: `approve` refuses `oracle_sh_unreviewed`
+     with the hunk printed and `checks.json` unchanged, and with the flag
+     binds it, prints it, and the install needs no second flag for it.
 
 **DoD:**
 - [ ] All ACs pass; full test suite green (no regressions).
@@ -230,8 +282,9 @@ from the count.
 edits its own `oracle.sh` — to lower the bar, re-weight a component, add one,
 or drop the freeze flag — stops with a named refusal instead of passing, as
 does any caller scoring an `oracle.sh` changed since its approvals and left in
-place; a branch that installed and approved its own oracle scores; and every
-gate payload says which oracle it trusted.
+place; a branch that installed and approved its own oracle scores; an
+approval anchors no `oracle.sh` change it did not show; and every gate
+payload says which oracle it trusted.
 
 ### Deviation log (after reconciliation)
 

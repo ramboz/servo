@@ -100,7 +100,10 @@ To score an oracle anchored:
    would commit (hooks and signing apply), and prints the push and fetch that
    share the ref with teammates and schedulers (045-01 AC3). Then
 2. re-approve after any change to its content, its `oracle.sh` regions
-   included: until then the component is refused. A rebase, amend or squash
+   included: until then the component is refused. An approval anchors only
+   the block it checked against its fragment and the other `oracle.sh`
+   changes it shows and the user accepts with `--accept-oracle-sh` (045-01
+   AC3, 045-02 AC9). A rebase, amend or squash
    merge that keeps the content needs none, and a slice transition needs no
    re-plan: `approve` compares parsed ACs, not the slice's bytes (ADR-0022;
    045-01 AC3). Or
@@ -266,8 +269,8 @@ another machine or in CI, is not an oracle change outside required mode
   naming its `checks.json`, and one COMPONENTS entry; every other non-blank
   line is left alone, and a reinstall with a new weight changes only the
   entry. eval-authoring uses the same splice helpers
-  (`skills/_common/fidelity_eval.py:379-409`, code read). 045-02 AC1 relies on
-  this.
+  (`skills/_common/fidelity_eval.py:379-409`, code read). 045-01 AC3's block
+  check and 045-02 AC1 and AC9 rely on this.
 - **Probed 2026-12-24 (code read):** a plan carrying `required_policy`
   installs only through `install --enable-required`
   (`skills/spec-oracle/oracle_overlay.py:262-267`), which refuses without the
@@ -379,9 +382,11 @@ SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
   for a spec-oracle block, an engine path from another install; for an eval,
   its installed runtime edited or shadowed; an anchored file rewritten while
   the oracle runs, left in place or restored; for a loop, servo's own scoring
-  code or `oracle.sh` edited between iterations; for `approve`, a hook that
-  rewrites a file, a commit that fails, a never-committed overlay, run output
-  beside it, an ignored path, or a slice transitioned since planning, with and
+  code or `oracle.sh` edited between iterations; for `approve`, a block edited
+  since install, another `oracle.sh` change with and without
+  `--accept-oracle-sh`, a hook that rewrites a file, a commit that fails, a
+  never-committed overlay, run output beside it, an ignored path, or a slice
+  transitioned since planning, with and
   without an AC change; a second clone with and without the fetched refs; in
   required mode, `approve` then `install --enable-required`, on first enable and to remove membership; a plain
   reinstall or an `uninstall` after approval.
@@ -405,6 +410,6 @@ make mid-run and leave in place.
 
 ## Slices
 
-- [045-01 — spec-oracle-approval-anchor](slice-01-spec-oracle-approval-anchor.md) — `approve` (in required mode, `install --enable-required`) commits the oracle, writes `refs/servo/approved/<component>` and prints the push and fetch that share it; `approve`'s source check compares parsed ACs (ADR-0022); anchor resolver (a configured base that holds the copy, else the approval commit; content refuses, history stamps) + the gate checks each spec-oracle component against the anchor copy's approval record (engine path read as a placeholder); unattended callers pass `--freeze-anchor base`, and the loop the refs it read at run start; explicit worktree stamps; the meta-judge stamp-only; anchored files re-hashed once the oracle exits; the loop pins servo's scoring code from run start.
-- [045-02 — oracle-sh-approval-anchor](slice-02-oracle-sh-approval-anchor.md) — unattended gate calls refuse an `oracle.sh` region that differs from its anchor copy (component blocks at their approval commit, the skeleton and definition-less blocks at a configured base, else the newest by commit time); a component with no anchor is stamped, not refused; a loop refuses any change to `oracle.sh` during its run; refusals carry the region; threshold source recorded.
+- [045-01 — spec-oracle-approval-anchor](slice-01-spec-oracle-approval-anchor.md) — `approve` (in required mode, `install --enable-required`) commits the oracle, refusing a block that differs from its fragment, writes `refs/servo/approved/<component>` and prints the push and fetch that share it; `approve`'s source check compares parsed ACs (ADR-0022); anchor resolver (a configured base that holds the copy, else the approval commit; content refuses, history stamps) + the gate checks each spec-oracle component against the anchor copy's approval record (engine path read as a placeholder); unattended callers pass `--freeze-anchor base`, and the loop the refs it read at run start; explicit worktree stamps; the meta-judge stamp-only; anchored files re-hashed once the oracle exits; the loop pins servo's scoring code from run start.
+- [045-02 — oracle-sh-approval-anchor](slice-02-oracle-sh-approval-anchor.md) — unattended gate calls refuse an `oracle.sh` region that differs from its anchor copy (component blocks at their approval commit, the skeleton and definition-less blocks at a configured base, else the newest by commit time); a component with no anchor is stamped, not refused; a loop refuses any change to `oracle.sh` during its run; refusals carry the region; approving shows any other `oracle.sh` change and anchors it only under `--accept-oracle-sh`; threshold source recorded.
 - [045-03 — eval-freeze-approval-anchor](slice-03-eval-freeze-approval-anchor.md) — `emit --target` commits the eval's definition and writes its approval ref; eval-authoring definitions anchored to their approval commit's copy, and their installed runtime pinned by its block's judge-code hash; presets stamped worktree-anchored.

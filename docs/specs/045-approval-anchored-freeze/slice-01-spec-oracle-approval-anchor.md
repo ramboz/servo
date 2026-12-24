@@ -130,7 +130,19 @@ so a runner can move neither the anchor nor the checker (AC1, AC11).
    naming each AC added, removed or changed. `install` and `emit` check no
    source. A re-stamp path (re-commit an overlay whose `approved_content_hash`
    is unchanged, skipping the source) is not taken: it would also pass an AC
-   changed since approval. After its existing checks
+   changed since approval. **It anchors only the block it checked.** Today
+   `approve` hashes `oracle.sh.fragment` (`oracle_overlay.py:498-506`) and
+   runs negative controls through `run_check` (`:481-492`), never reading the
+   block in `oracle.sh` that runs. So before any write the completing command
+   reads the component's SEED block from the working tree's `oracle.sh`
+   (after its own splice, for `install --enable-required` and 045-03's `emit
+   --target`) and, unless it holds the same non-blank lines in order as
+   `oracle.sh.fragment` (for an eval, the block `emit` rendered), a referenced
+   engine path compared as AC9's placeholder only when it names `approve`'s
+   own `checks.py` or the one in the component's anchor copy, exits non-zero
+   with `oracle_block_not_fragment`, naming the component, with no commit and
+   no ref; the message says to reinstall the component or revert the block.
+   The rest of `oracle.sh` is 045-02 AC9's. After its existing checks
    (`oracle_overlay.py:446-522`), `approve` commits, on the current branch,
    exactly the **approval set**: the overlay's `checks.json`,
    `oracle.sh.fragment` and `plan.md`, a vendored `checks.py` and
@@ -145,7 +157,8 @@ so a runner can move neither the anchor nor the checker (AC1, AC11).
    `skills/quality-gate/required_runtime.py:594`) is never staged. It stays
    untracked, as today, which the loops' dirty check skips
    (`skills/agent-loop/loop.py:2093-2094`), so no `.gitignore` is needed.
-   `approve` then runs
+   The commit message names the component (and 045-02 AC9's
+   `--accept-oracle-sh` when passed). `approve` then runs
    `git update-ref --create-reflog refs/servo/approved/<component> HEAD` (the
    component name, `oracle_overlay.py:123-133`) and prints the branch, ref and
    short sha, and the two commands that share it (ADR-0054 constraint 2):
@@ -155,9 +168,10 @@ so a runner can move neither the anchor nor the checker (AC1, AC11).
    instruction, `skills/spec-oracle/SKILL.md:91`): hooks and signing apply as
    configured, and `approve` passes no `--no-verify` and overrides no config.
    The ref names only what was committed: `approve` re-reads each file it
-   hashed from the new commit, after hooks, and writes the ref only if all
-   match. Otherwise, or when it cannot commit (a detached `HEAD`; a merge,
-   rebase, cherry-pick or revert in progress; a listed path git ignores, which
+   hashed, and the block it checked, from the new commit, after hooks, and
+   writes the ref only if all match. Otherwise, or when it cannot commit (a
+   detached `HEAD`; a merge, rebase, cherry-pick or revert in progress; a
+   listed path git ignores, which
    `git add --dry-run` refuses, a legacy `.servo/spec-oracles/` overlay among
    them, whose message says to move it to the spec dir: all checked before any
    write; a rejecting hook; signing it cannot satisfy), it exits non-zero,
@@ -168,8 +182,9 @@ so a runner can move neither the anchor nor the checker (AC1, AC11).
    approval as today, writes no ref and says so in one stderr line. **For a
    `required_policy` plan the install completes it** (ADR-0054 constraint 2):
    only `install --enable-required` installs one (`oracle_overlay.py:262-267`),
-   so `approve` commits as above but writes no ref and prints that the install
-   will. That install, once its checks pass (`validate_binding` of the approved
+   so `approve` commits the approval set as above but not `oracle.sh`, whose
+   block is not spliced yet, writes no ref and prints that the install will.
+   That install, once its checks pass (`validate_binding` of the approved
    binding by hash, `:319-322`, and its driver preflight, with the git checks
    above, all before any write), splices as today (`:392`), then commits the
    approval set and `oracle.sh` by the same rules and writes the ref as
@@ -195,15 +210,20 @@ so a runner can move neither the anchor nor the checker (AC1, AC11).
    exits non-zero naming it and writes no ref, and a second `approve` writes
    the ref; a hook that exits 1: non-zero, no new commit, no ref; a detached
    `HEAD`: refused before any write; stdout holds both share commands and the
-   bare `origin` gains no `refs/servo/` ref. Source check: an approved slice
-   then moved jig-style (`status:` rewritten, `claimed_by:` stamped, a
-   deviation log appended) and `THRESHOLD` raised: `approve` succeeds with no
-   re-plan, keeps the hand-added `command` fields in `checks.json` and
-   re-points the ref; the same with one AC's text changed: refused naming that
-   AC, no commit, no ref. Required mode, first enable
-   (`skills/spec-oracle/examples/required-policy.md:163-171`): `approve` makes
-   a commit and no ref; `install --enable-required` makes one commit, whose
-   `oracle.sh` holds the block and `runtime.DRIVER`, and the ref names it; the
+   bare `origin` gains no `refs/servo/` ref. Block check: plan, install, then
+   `|| true` appended to the block's `python3` line: `approve` exits non-zero
+   with `oracle_block_not_fragment`, no commit, no ref, `checks.json`
+   unchanged; the same edit also made to `oracle.sh.fragment`: refused by
+   AC9's render check; the block unchanged: approves; a `pre-commit` hook that
+   rewrites the block: no ref. Source check: an approved slice then moved
+   jig-style (`status:` rewritten, `claimed_by:` stamped, a deviation log
+   appended): `approve` succeeds with no re-plan, keeps the hand-added
+   `command` fields in `checks.json` and re-points the ref; the same with one
+   AC's text changed: refused naming that AC, no commit, no ref. Required
+   mode, first enable (`skills/spec-oracle/examples/required-policy.md:163-171`):
+   `approve` makes a commit without `oracle.sh` and no ref; `install
+   --enable-required` makes one commit, whose `oracle.sh` holds the block and
+   `runtime.DRIVER`, and the ref names it; the
    next fresh `loop.py` run is not refused `dirty_tree` and stamps the
    component `source: "approval"` (045-02 AC4 adds the regions). The removal
    flow (`required-policy.md:196-199`): after `approve` the ref still names the
@@ -274,7 +294,8 @@ so a runner can move neither the anchor nor the checker (AC1, AC11).
    commit, and that `approve` and `install --enable-required` are the user's to
    run, never the runner's. `skills/spec-oracle/SKILL.md`'s approve step
    (`:91-94`) says it compares parsed ACs, so a re-plan follows only an AC
-   change, commits, and prints the share commands, whose fetch teammates and
+   change, refuses a block that differs from its fragment (AC3), commits,
+   and prints the share commands, whose fetch teammates and
    schedulers run (nothing is pushed automatically); its required-mode line
    (`:206`) and `examples/required-policy.md` (`:163-171`, `:196-199`) that the
    install then commits and writes the ref, so it is no longer only "safe and
@@ -314,9 +335,11 @@ so a runner can move neither the anchor nor the checker (AC1, AC11).
    referenced engine path replaced by a fixed placeholder (a vendored
    engine's target-relative path is hashed as written); a recorded hash that
    matches the raw bytes also passes, so approvals made before this slice
-   still match. `approve` refuses a fragment whose engine is neither its own
-   `checks.py` nor the vendored copy ("reinstall first"), so an older engine
-   never meets a placeholder hash. A component approved before this slice
+   still match. `approve` refuses a fragment that differs from what install
+   renders for it (`render_fragment`, `oracle_overlay.py:135-155`) with its
+   own `checks.py` or the vendored copy as engine ("reinstall first"), so an
+   older engine never meets a placeholder hash and a fragment edited with its
+   block never passes AC3's block check. A component approved before this slice
    needs no reinstall: it has no ref, so it scores worktree-anchored (AC4)
    with its raw approval still matching, until `approve` re-records it with
    the placeholder hash and gives it a ref. A `spec_oracle_` block whose
@@ -410,7 +433,7 @@ so a runner can move neither the anchor nor the checker (AC1, AC11).
 | BR-4 | anchored score | gate | the approval commit is not an ancestor of `HEAD` (rebase, squash, amend) | scores on BR-1/BR-2's content check; stamp adds `reason: approval_off_history` | content, not history, decides; the ref keeps the commit readable | AC1, AC4 |
 | BR-5 | anchored score | gate | no anchor (no copy at a configured base and no ref, or not a git work tree) | worktree check + reason stamp + one stderr line | never silent | AC4 |
 | BR-6 | anchored score | gate | `SERVO_FREEZE_BASE` set but unresolvable | rc=2 `freeze_base_invalid` | an explicit choice that fails is an error | AC1 |
-| BR-7 | `approve`; for a `required_policy` plan, `install --enable-required` | spec-oracle | a git work tree on a branch, no merge or rebase in progress, no path of the approval set ignored; the source's parsed ACs match the plan's, whatever its bytes; the install's binding validates by hash | commits the approval set and `oracle.sh` by path (never `ledger.jsonl` or `runs/`) as the user would (hooks, signing); points the ref at it only if the commit holds what it hashed (a required plan's `approve` commits but writes no ref) and prints the share commands, pushing nothing; else (an ignored path or a changed AC included, named) exits non-zero, no ref | the ref names only an approved, committed, installed copy; a lifecycle stamp is no AC change (ADR-0022); run output stays untracked, so no `dirty_tree` | AC3 |
+| BR-7 | `approve`; for a `required_policy` plan, `install --enable-required` | spec-oracle | a git work tree on a branch, no merge or rebase in progress, no path of the approval set ignored; the source's parsed ACs match the plan's, whatever its bytes; the block in `oracle.sh` equals the fragment; the install's binding validates by hash | commits the approval set and `oracle.sh` by path (never `ledger.jsonl` or `runs/`) as the user would (hooks, signing); points the ref at it only if the commit holds what it hashed and checked (a required plan's `approve` commits no `oracle.sh` and writes no ref) and prints the share commands, pushing nothing; else (an ignored path, a changed AC or `oracle_block_not_fragment` included, named) exits non-zero, no ref | the ref names only an approved, committed, installed copy whose block was checked; a lifecycle stamp is no AC change (ADR-0022); run output stays untracked, so no `dirty_tree` | AC3, AC9 |
 | BR-14 | plain `install`, `uninstall`, a preset install, a `--force` re-scaffold | servo installers | after an approval | no commit, no ref; the gate compares what it wrote as any other edit (045-02 AC1) | only a command that completes an approval writes the ref | AC3 |
 | BR-8 | anchored score | gate | `SERVO_FREEZE_APPROVALS` set; the ref was moved, or the runner committed an edit, during the run | anchor is the run-start approval commit; the edit is refused | no ref move or commit during the run is its own anchor | AC1, AC2 |
 | BR-9 | anchored score | gate | the block names another install's `checks.py` (an older servo, another machine) | the gate's check runs regardless; a reinstall that changes only the engine path is not a change | the servo that installed a block does not decide the check | AC2, AC9 |
@@ -464,8 +487,10 @@ servo's own scoring code ends before that code scores (AC11). An edit its
 tests undo before the oracle exits still scores, and so do plugin code edited
 outside a loop and a ref re-pointed outside a loop run (stated residuals).
 Dropping `--enforce-freeze` from the block no longer skips it (the gate runs
-the check); the remaining bypass — editing the spliced block in `oracle.sh`
-to score without the engine — is stated in the docs and closed by 045-02.
+the check), and an approval never commits a block that differs from its
+fragment (AC3); the remaining bypass — editing the spliced block in
+`oracle.sh` after approval to score without the engine — is stated in the
+docs and closed by 045-02.
 
 ### Deviation log (after reconciliation)
 

@@ -97,8 +97,7 @@ Read the approval record from `git show <merge-base>:<path>`, else the worktree.
 
 ### Option C: Sign the approval record with an HMAC key held outside the worktree
 Approval signs the frozen record with a keyed hash (HMAC, hash-based message
-authentication code); verification needs the key from user config or the OS
-keychain.
+authentication code), verified with a key from user config or the OS keychain.
 - **Pros:** covers untracked `.servo/` files too; works without git history.
 - **Cons:** the runner runs as the same OS user, so a key in `~/.config` or a
   keychain the scorer can read is readable by the runner — the protection is
@@ -155,31 +154,33 @@ home, field names, environment plumbing) is spec 045's work, under test.
    does not change (ADR-0022, ADR-0005 clause 2) beyond constraint 2's blob
    identity and constraint 5's pins and engine-path placeholder.
 2. **The anchor is the approval commit, named by a ref.** The command that
-   completes an approval commits the oracle's authored files and `oracle.sh`,
-   by path, on the current branch (fact 3's run output stays untracked, which
-   the dirty check skips: Option F) and points
-   `refs/servo/approved/<component>` at the commit: one ref per component,
-   named by its SEED block (`oracle_overlay.py:123-133`), as the owner's "per
-   block" asks. That is `spec-oracle approve`, 045-03's `emit --target` after
-   its splice, or for a `required_policy` plan the `install --enable-required`
-   that must follow approval (`SKILL.md:206`): it checks the approved binding
-   by hash, then splices the block and, on first enable, the driver
-   (`oracle_overlay.py:319-322`, `:392`); there `approve` commits but writes no
-   ref, which would name an `oracle.sh` lacking the block (not a second
-   `approve`, which kill criterion 2 counts, nor one that splices, taking over
-   install's `--weight` and preflight). Only the user runs these
-   (`SKILL.md:91`; 045-01 AC7), never the runner, so the commit is theirs,
-   hooks and signing included, and an ignored path fails it by name (045-01
-   AC3); a plain reinstall, `uninstall`, preset install or re-scaffold writes
-   no ref (045-02 AC1). `approve`'s source check follows ADR-0022 (045-01
-   AC3): it compares parsed ACs, not the slice file's bytes as today
-   (`oracle_overlay.py:467-477`), so a jig lifecycle stamp or deviation log
-   (`adr-0022-freeze-against-parsed-acs.md:27-35`) forces no re-plan, which
-   would rewrite `checks.json` whole (`oracle_plan.py:588-589`); a changed AC
-   still does. A component's anchor is a configured base that holds its copy
+   completes an approval commits the oracle's authored files and `oracle.sh`, by
+   path, on the current branch (fact 3's run output stays untracked, which the
+   dirty check skips: Option F) and points `refs/servo/approved/<component>` at
+   the commit: one ref per component, named by its SEED block
+   (`oracle_overlay.py:123-133`), as the owner's "per block" asks. That is
+   `spec-oracle approve`, 045-03's `emit --target` after its splice, or for a
+   `required_policy` plan the `install --enable-required` that must follow
+   approval (`SKILL.md:206`): it checks the approved binding by hash, then
+   splices the block and, on first enable, the driver
+   (`oracle_overlay.py:319-322`, `:392`); there `approve` commits the overlay
+   but neither `oracle.sh`, which lacks the block yet, nor a ref. **It anchors
+   only what it checked:** the component's block must equal its fragment, which
+   must be what install renders (`oracle_block_not_fragment`, 045-01 AC3, AC9);
+   any other `oracle.sh` change since its anchors is shown and needs
+   `--accept-oracle-sh`, or for another component's region that component's
+   approval (045-02 AC9; in required mode `approve` runs it on the `THRESHOLD`
+   and driver it binds). Only the user runs these (`SKILL.md:91`; 045-01 AC7),
+   never the runner, so the commit is theirs, hooks and signing included; a
+   plain reinstall, `uninstall`, preset install or re-scaffold writes no ref
+   (045-02 AC1). `approve`'s source check compares parsed ACs, not the slice
+   file's bytes as today (ADR-0022; `oracle_overlay.py:467-477`), so a jig
+   lifecycle stamp or deviation log forces no re-plan, which would rewrite
+   `checks.json` whole (`oracle_plan.py:588-589`); a changed AC still does. A
+   component's anchor is a configured base that holds its copy
    (`SERVO_FREEZE_BASE` or `loop.py --freeze-base`, resolved at run start and
-   recorded; one that does not resolve is an error), else its approval
-   commit, else the working tree (constraint 3).
+   recorded; one that does not resolve is an error), else its approval commit,
+   else the working tree (constraint 3).
 
    **Content refuses, history stamps** (owner, 2026-12-24). The gate refuses
    (exit 2) when a component's anchored files at `HEAD` or in the working tree
@@ -225,10 +226,10 @@ home, field names, environment plumbing) is spec 045's work, under test.
    tree's. Workflow implication: **complete the approval before a run relies
    on it**, as the documented flows do, and re-approve when, and only when,
    the oracle's content changes, its `oracle.sh` regions included (constraint
-   5), re-planning first only if an AC changed (constraint 2): a rebase, amend
-   or squash merge that keeps it needs none, and a re-approval that changes it
-   refuses other lines of history until re-approved there, and other clones
-   until they fetch. Or configure the base to a reviewed commit.
+   5): a rebase, amend or squash merge that keeps it needs none, and a
+   re-approval that changes it refuses other lines of history until
+   re-approved there, and other clones until they fetch. Or configure the base
+   to a reviewed commit.
 5. **Servo's gate anchors unattended scoring; `oracle.sh` region by region.**
    The loop and the heartbeat and campaign re-checks ask the gate to anchor
    the score, with the refs their clone holds (constraint 6); an attended bare
@@ -239,14 +240,14 @@ home, field names, environment plumbing) is spec 045's work, under test.
    interactive agent can edit the vendored `gate.py` it runs.
 
    Each component's SEED block and COMPONENTS entry is compared at its own
-   anchor, whose `oracle.sh` holds the block (constraint 2); the
-   skeleton (`THRESHOLD`, the driver) and each block that names no definition
-   (baseline and preset blocks), at a configured base that holds `oracle.sh`,
-   else at the newest of those anchors by commit time, whatever `HEAD`'s
-   history (at each, on a tie). **A copy that exists and differs is refused;
+   anchor, whose `oracle.sh` holds the block (constraint 2); the skeleton
+   (`THRESHOLD`, the driver) and each block that names no definition (baseline
+   and preset blocks), at a configured base that holds `oracle.sh`, else at
+   the newest of those anchors by commit time, whatever `HEAD`'s history (at
+   each, on a tie). **A copy that exists and differs is refused;
    no copy is stamped.** Differs: a region changed, moved or removed, in the
    working tree or at `HEAD` (`oracle_modified_vs_base`, naming it), so a
-   skeleton change counts once a re-approval commits it. No copy: a component
+   skeleton change counts once a re-approval accepts it. No copy: a component
    with no anchor, or a definition-less block absent from the skeleton's
    anchor, scores as `kind: worktree` (`no_approval_ref`, `no_base_copy`),
    left out of the comparison (constraint 3; stamp first, Open questions);
@@ -294,46 +295,48 @@ home, field names, environment plumbing) is spec 045's work, under test.
    file it reads or runs later. So the gate then re-hashes each `checks.json`
    with its recorded hash, its approved artifacts, those plugin directories,
    `oracle.sh`, and each pinned runtime file where its loader now resolves
-   it. A difference is an anchored refusal (exit 2, `env_error`,
-   `oracle_modified_during_run`, naming the file), not a score, and stamps no
-   `kind: base`. An anchored stamp thus means the anchored files matched
-   before the oracle ran and after it exited, not in between (constraint 6).
+   it. A difference refuses (exit 2, `oracle_modified_during_run`, naming the
+   file), stamping no `kind: base`: an anchored stamp means the anchored files
+   matched before and after the oracle ran, not in between (constraint 6).
 6. **Scope is stated, not implied.** Tracked artifacts with an anchor, each
    eval-authoring component's installed runtime and, in a loop run from its
-   start, servo's plugin code and `oracle.sh` (constraint 5). Other untracked
-   `.servo/` copies (preset configs and runtimes, the `required_runtime.py`
-   the required driver runs, `required_runtime.py:20-22`, `install.json`,
-   `required-policy.json`) stay tripwire-only, and off required mode
-   (`assertion_closure`, `required_runtime.py:342-365`) nothing pins the files
-   a `command`-family or baseline component runs (tests and their config,
-   package and verifier scripts; a spec 045 non-goal, `spec.md:138-143`): an
+   start, servo's plugin code and `oracle.sh` (constraint 5). An approval adopts
+   only its checked block and printed entry, the hunks accepted with
+   `--accept-oracle-sh` and, with no anchor yet, `HEAD`'s `oracle.sh`
+   (constraint 2); an unapproved component's block stays unchecked (constraint
+   5). Other untracked `.servo/` copies (preset configs and runtimes, the
+   `required_runtime.py` the required driver runs, `required_runtime.py:20-22`,
+   `install.json`, `required-policy.json`) stay tripwire-only, and off required
+   mode (`assertion_closure`, `required_runtime.py:342-365`) nothing pins the
+   files a `command`-family or baseline component runs (tests and their config,
+   package and verifier scripts; a spec 045 non-goal, `spec.md:148-153`): an
    anchored stamp is no tamper resistance for them. A clone without a
    component's ref anchors it only at a configured base, which a scheduled run
    lacks (constraint 2). A `/goal` Routine with no local driver is unanchored:
    its verdict is the vendored gate its agent runs without `--freeze-anchor`
    (`docs/architecture.md:479`, `loop.py:5111`). Nor is this a sandbox. In a
-   fresh loop run nothing done through git, and no edit left in place to
-   servo's scoring code or `oracle.sh`, changes the check (constraints 2, 5).
-   What still gets past: a direct write under `.git/` (an overwritten object is
-   served as-is); an approval ref re-pointed (`git update-ref`, or approving
-   a relaxed oracle) before a loop starts or resumes, or any time for a caller
-   reading it per call (logged in the reflog its first write starts, unless the
-   ref is deleted and recreated: probed); servo's plugin code edited or added to
-   before a loop starts or resumes, or before the gate starts for any other
-   caller (heartbeat, the meta-judge, campaign re-checks, a bare CI gate),
-   where an edited `checks.py` passes every check and an edited `gate.py` can
-   forge stamps and the ledger rows kill criterion 1 counts; for a `checks.py`
-   block, which runs without `-I` (`oracle_overlay.py:85`), a file planted
-   beside a vendored one (`:142-148`), bytecode in the install's `__pycache__`,
-   or a user site-packages hook; any file the post-check covers, rewritten
-   during the oracle run and restored before it, which is ordinary: an install
-   puts its component first (`oracle_overlay.py:305`, `fidelity_eval.py:406`),
-   so a branch's tests run before older components (probed). None is a write an
+   fresh loop run nothing done through git, and no edit left in place to servo's
+   scoring code or `oracle.sh`, changes the check (constraints 2, 5). What still
+   gets past: a direct write under `.git/` (an overwritten object is served
+   as-is); an approval ref re-pointed (`git update-ref`, or approving a relaxed
+   oracle) before a loop starts or resumes, or any time for a caller reading it
+   per call (logged in the reflog its first write starts, unless the ref is
+   deleted and recreated: probed); servo's plugin code edited or added to before
+   a loop starts or resumes, or before the gate starts for any other caller
+   (heartbeat, the meta-judge, campaign re-checks, a bare CI gate), where an
+   edited `checks.py` passes every check and an edited `gate.py` can forge
+   stamps and the ledger rows kill criterion 1 counts; for a `checks.py` block,
+   which runs without `-I` (`oracle_overlay.py:85`), a file planted beside a
+   vendored one (`:142-148`), bytecode in the install's `__pycache__`, or a user
+   site-packages hook; any file the post-check covers, rewritten during the
+   oracle run and restored before it, which is ordinary: an install puts its
+   component first (`oracle_overlay.py:305`, `fidelity_eval.py:406`), so a
+   branch's tests run before older components (probed). None is a write an
    honest runner makes (`runner.md:92`, "The user owns git"; `:96-97`). Closing
    these needs privilege separation servo does not have (Options C, E). The
    guarantee is strongest where CI configures the base to the pull request's
-   base commit, which the change cannot write, the change adds no component,
-   and nothing from the change runs before the gate.
+   base commit, which the change cannot write, the change adds no component, and
+   nothing from the change runs before the gate.
 
 ### Relationship to existing ADRs
 
@@ -390,8 +393,8 @@ Nothing is superseded.
   (byte-equal to `oracle.sh.fragment`) and one COMPONENTS entry and leaves
   every other non-blank line alone (a first required install also swaps the
   driver; besides installs only `uninstall` and a re-scaffold write the file:
-  code read); a spec-oracle block's only absolute text
-  is its version-keyed engine path unless its spec dir is outside the target
+  code read); a spec-oracle block's only absolute text is its version-keyed
+  engine path unless its spec dir is outside the target
   (`oracle_overlay.py:79-92`, `:148-149`); an installed `score.py` loads a
   planted `.servo/_common/fidelity_eval.py` over its own copy, it and
   `gate.py` a planted `json.py` unless run `-I` (both score as usual under
@@ -411,8 +414,7 @@ Nothing is superseded.
   the documented flows and the printed fetch have it (`SKILL.md:84-98`,
   `:206`); a fresh clone that fetches none is constraint 6's scope. No
   committed overlay exists to check (no `*/oracle/*/checks.json` in servo's or
-  jig's `git ls-files`, 2026-12-24). Kill criterion 1 says when, where and
-  what falsifies it.
+  jig's `git ls-files`, 2026-12-24). Kill criterion 1 probes it.
 
 ## Kill criteria
 
@@ -426,19 +428,19 @@ Nothing is superseded.
   writes the ref or fails aloud (constraint 2) and an unapproved spec-oracle
   refuses (`skills/spec-oracle/SKILL.md:116-118`), it is **falsified** by an
   installed component whose latest stamp is `no_approval_ref` at two successive
-  reads: that clone does not hold its ref (approved there or fetched), as for
-  a pre-045 approval not re-run, a share not fetched, or a failed approval.
-  Revisit: refuse unapproved components or share refs automatically (Open
-  questions). Another worktree reason on over half the distinct components a
-  caller scored (5 or more): the anchor protects nothing (Option C or E);
-  refusals: the workflow fails for that caller, pushing users to kill
-  criterion 2 (`oracle_modified_during_run` apart). The ledger is
-  runner-writable, and outside a loop so is the gate that writes it
-  (constraint 6): the counts measure honest use. `approval_off_history` alone
-  triggers no revisit.
-- **The base is routinely configured to the branch tip, or `approve` re-run
-  after each refusal,** to get past refusals. Anchoring has then degenerated to
-  the status quo with extra steps.
+  reads: that clone lacks its ref, as for a pre-045 approval not re-run, a
+  share not fetched, or a failed approval. Revisit: refuse unapproved
+  components or share refs automatically (Open questions). Another worktree
+  reason on over half the distinct components a caller scored (5 or more): the
+  anchor protects nothing (Option C or E); refusals: the workflow fails for
+  that caller, pushing users to kill criterion 2 (`oracle_modified_during_run`
+  apart). The ledger is runner-writable, and outside a loop so is the gate
+  that writes it (constraint 6): the counts measure honest use.
+  `approval_off_history` alone triggers no revisit.
+- **The base is routinely configured to the branch tip, or refusals met by
+  re-approving or `--accept-oracle-sh`,** to get past them (the ref's reflog
+  counts re-approvals, the approval commits' messages the flag): anchoring
+  has then degenerated to the status quo with extra steps.
 - **A supported host cannot run read-only git** in the scoring process.
 
 ## Open questions
@@ -496,6 +498,4 @@ Nothing is superseded.
 - No default push or clone carries `refs/servo/*`: how do refs reach others?
 
   **Resolved (owner, 2026-12-24):** "Share on request" (constraint 2). Not
-  chosen: an automatic push and a gate-side fetch; approving-clone-only. This
-  drops round 12's question (heartbeat's checkout commit as its base): its
-  recipes fetch the refs.
+  chosen: an automatic push and a gate-side fetch; approving-clone-only.
