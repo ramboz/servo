@@ -17,20 +17,21 @@ arch_review: true
 ## Slice 045-01 — run-start-pin
 
 **Goal:** A loop run is scored only by the oracle it started with. Each loop
-driver hashes the oracle closure and servo's scoring code at run start and ends
-the run when any of it changes around a gate call. The gate re-hashes once
-`oracle.sh` exits, for every caller. Under a configured base (CI), the base's
-copy of the gate compares the components the base holds with the base, and
-they must pass on their own. Every gate result names its anchor. A halted write
-to a file `start_head` does not track, or a closure change committed during the
-run, is not pinned again by the next fresh run without a human act (ADR-0054
-constraints 1, 3, 4, 6, 7 and 8).
+driver hashes the oracle closure, the host config its judges load and servo's
+scoring code at run start and ends the run when any of it changes around a gate
+call. The gate re-hashes once `oracle.sh` exits, for every caller. Under a
+configured base (CI), the base's copy of the gate compares the components the
+base holds with the base, and they must pass on their own. Every gate result
+names its anchor. A halted write to a file `start_head` does not track, or a
+closure change committed during the run, is not pinned again by the next fresh
+run without a human act (ADR-0054 constraints 1, 3, 4, 6, 7 and 8).
 
 **Context (probed):** nothing pins `oracle.sh` today, and the freeze's expected
 values sit in the files they protect (ADR-0054 Context, facts 1–2). Both loop
 drivers already record `start_head` on a fresh run and route every gate call
 through `_invoke_gate` (spec Assumptions). Scoring writes run output beside the
-authored artifacts: ledgers and `runs/` (`skills/spec-oracle/oracle_overlay.py:88`,
+authored artifacts: ledgers and `runs/`
+(`skills/spec-oracle/oracle_overlay.py:88`,
 `skills/quality-gate/required_runtime.py:594`) and design-eval's screenshots
 (`skills/design-eval/score.py:226-232`), which an earlier list missed (spec
 Assumptions, corrected 2026-12-24). `gate.py` runs `oracle.sh` as a subprocess
@@ -38,13 +39,17 @@ and, outside required mode, passes it no environment of its own
 (`skills/quality-gate/gate.py:529-531`), so the oracle inherits the caller's,
 `THRESHOLD` included (`templates/oracle.sh.template:25`). It loads
 `required_runtime.py` by file path (`gate.py:487`); the vendored gate is a
-directory of stdlib-only files (spec Assumptions). `.servo/` has no committed
-copy, and heartbeat and campaign copy it, less `runs/`, into each fresh
-dispatch worktree (`skills/heartbeat/heartbeat.py:306-309`, `:1862-1873`;
-spec Assumptions). Every run end already records HEAD as `state.json`
-`halt_fingerprint.head`; this slice reads it as `head_at_end` and adds no
-field. The loop makes no git writes, so a `head_at_end` other than
-`start_head` means commits made during the run (spec Assumptions).
+directory of stdlib-only files (spec Assumptions). The judged kinds' `cli`
+judges run `claude -p` with no servo settings in the target or
+`.servo/design-eval/`, so they load the host config there and auto memory, and a
+clone holds the `.servo/install.json` the gate requires only if the target
+commits it (spec Assumptions). `.servo/` has no committed copy outside CI and Routine targets,
+and heartbeat and campaign copy it, less `runs/`, into each fresh dispatch
+worktree (`skills/heartbeat/heartbeat.py:306-309`, `:1862-1873`; spec
+Assumptions). Every run end already records HEAD as `state.json`
+`halt_fingerprint.head`; this slice reads it as `head_at_end` and adds no field.
+The loop makes no git writes, so a `head_at_end` other than `start_head` means
+commits made during the run (spec Assumptions).
 
 **DoR:**
 - ⬜ ADR-0054 Accepted.
@@ -54,20 +59,33 @@ field. The loop makes no git writes, so a `head_at_end` other than
   kind live: real capture and judge CLIs, never `SERVO_DESIGN_EVAL_FAKE_SCORES`,
   which writes no shot (`skills/design-eval/score.py:975-980`). Include
   design-eval's web and `command` capture providers and its attended subagent
-  read, a content-fidelity `command` source, and a required-mode static-evidence
-  command (spec 037). Run under `strace -f -e trace=%file` (or a Python audit
-  hook plus the subprocesses' trace) and list every file read and every path
-  created, written, renamed or removed. **The probe fails** if a file read
-  outside project code and the standard library is not in AC1's closure or
-  plugin set, if a closure path is written that AC1 does not declare as run
-  output, or if a declared path is read before that score wrote it. A kind
-  that cannot run live here is unprobed, and 045-01 waits. Record both lists
-  in the deviation log.
+  read, a content-fidelity `command` source, a required-mode static-evidence
+  command (spec 037), each judged kind's `cli` and `copilot` transports, and
+  one live runner turn per host on a stub task. Run under `strace -f -e
+  trace=%file` (or a Python audit hook plus the subprocesses' trace) and list
+  every file read and every path created, written, renamed or removed. Sort
+  the reads into project code, the standard library, AC1's closure, host
+  config and plugin set, and the **host-CLI runtime**: the `claude` and
+  `copilot` binaries and installs, `~/.claude*` and `~/.copilot*` other than
+  auto memory, Chromium and `node_modules/playwright`. The runtime is recorded
+  and fails nothing (ADR-0054 constraint 8). **The probe fails** if a read fits
+  none of these; if a judge's session reads a target file under `.claude/` or
+  `.github/`, a `.mcp.json`, a `CLAUDE.md` or `CLAUDE.local.md` or a file one
+  imports, that AC1's host config lacks; if a judge reads auto memory
+  (`~/.claude/projects/*/memory/`); if a closure or host-config path is
+  written that AC1 does not declare as run output (the runner turn included);
+  or if a declared path is read before that score wrote it. A kind that cannot
+  run live here is unprobed, and 045-01 waits. Record the lists in the
+  deviation log.
 - ⬜ **Base gate alone.** Extract the vendored-gate directory (its three files
   plus AC1's module) from a commit with `git --no-replace-objects archive` into
   a directory outside any checkout, and run AC7's fixtures with it under
   `python3 -I`. It opens nothing outside that directory, the target and the
-  engine paths the SEED blocks name. Record the result.
+  engine paths the SEED blocks name. **Fresh clone:** run AC7's CI step on a
+  `git clone` of the fixture target, once with `.servo/` committed less run
+  output (it compares and scores), and once without (it exits 2
+  `manifest_missing`, `skills/quality-gate/gate.py:249-261`, never 0). Record
+  the results.
 - ⬜ **Cost.** Time AC1's hashing on that fixture and on servo's own checkout,
   and the bytes AC2 holds; record both. No cache keyed on mtime or size (a
   runner can set both).
@@ -78,12 +96,13 @@ field. The loop makes no git writes, so a `head_at_end` other than
 
 1. **One closure function.** A module vendored with the gate (beside
    `required_runtime.py`, and added to `_ensure_vendored_gate`'s copy list,
-   `skills/agent-loop/loop.py:3758`) exposes `oracle_closure(target)` and
-   `plugin_files(target)`, both returning sorted paths, and `RUN_OUTPUT`, the
-   one list of declared run output. The closure is `oracle.sh`; every file
-   under each directory a SEED block names (spec-oracle `<spec_dir>/oracle/<id>/`,
-   eval `.servo/<name>/`); every file under `.servo/`; and every file under the
-   vendored gate directory; less `RUN_OUTPUT`:
+   `skills/agent-loop/loop.py:3758`) exposes `oracle_closure(target)`,
+   `host_config(target)` and `plugin_files(target)`, each returning sorted
+   paths, and `RUN_OUTPUT`, the one list of declared run output. The closure
+   is `oracle.sh`; every file under each directory a SEED block names
+   (spec-oracle `<spec_dir>/oracle/<id>/`, eval `.servo/<name>/`); every file
+   under `.servo/`; and every file under the vendored gate directory; less
+   `RUN_OUTPUT`:
    - **`.servo/` run state:** `runs`, `gate-runs`, `races`, `triage`,
      `dispatch`, `quarantine`, `campaigns`. Heartbeat keeps its own set
      (`skills/heartbeat/heartbeat.py:306-309`; it loads only `gate_consumer.py`
@@ -106,11 +125,25 @@ field. The loop makes no git writes, so a `head_at_end` other than
    (`skills/spec-oracle/oracle_overlay.py:85`), and under the `quality-gate/`
    directory that engine loads `required_runtime.py` from
    (`skills/spec-oracle/checks.py:96-103`).
+   **The host config** (`host_config(target)`, the pin's third set) is every
+   target file a host session loads at launch: `.claude/settings.json`,
+   `.claude/settings.local.json`, every file under `.claude/agents/`,
+   `.claude/skills/`, `.claude/commands/` and `.claude/hooks/`, `.mcp.json`,
+   `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, each file one of these
+   imports with `@`, and Copilot's `.github/hooks/` and `.github/agents/`
+   (spec Assumptions; 045-02 probe C adds what a host loads beyond these). The
+   judged kinds' `cli` judges load it: content-fidelity's and eval-authoring's
+   in the gate's `cwd`, the target, and design-eval's from
+   `.servo/design-eval/`, whose counterparts are closure files already. Below,
+   "the closure" includes the host config: it is pinned, checked and halted on
+   (`oracle_modified_during_run`) as closure files are.
    *Fixtures:* the six-kind target's closure equals a hand-written list; a file
    added under an overlay directory appears; a `ledger.jsonl` line, a
    `runs/x.json` and a new `.servo/design-eval/shots/app-x-<stamp>.png` do not;
    `.servo/design-eval/json.py` does; heartbeat's set equals `RUN_OUTPUT`'s
-   `.servo/` entry.
+   `.servo/` entry; the host config equals a hand-written list, a `CLAUDE.md`
+   importing `@docs/x.md` lists both, and a new `.claude/agents/x.md`
+   appears.
 
 2. **A fresh run pins the closure.** Right after recording `start_head` (goal
    driver: after `_ensure_vendored_gate`, `loop.py:5408-5415`), each driver
@@ -171,13 +204,14 @@ field. The loop makes no git writes, so a `head_at_end` other than
    *Fixtures:* runner fixtures that lower `THRESHOLD`, delete `--enforce-freeze`
    from a block, re-freeze a `checks.json`, add
    `.servo/_common/fidelity_eval.py`, add `.servo/design-eval/json.py` beside
-   its `score.py`, delete an eval `config.json`, or edit the plugin's
-   `checks.py`, each halt with the path named; a fixture that appends to
-   `ledger.jsonl` or adds a design-eval shot does not halt; a fixture that edits
-   and restores a file between two gate calls does not halt (the stated
-   residual, asserted so a change to it is seen); a halt on an edited
-   `.servo/<eval>/config.json` writes its pre-image, and on an added file none;
-   a stub runner that writes `.servo/<eval>/config.json` and then times out ends
+   its `score.py`, delete an eval `config.json`, write `.claude/settings.json`
+   or `CLAUDE.md` from Bash, or edit the plugin's `checks.py`, each halt with
+   the path named; a fixture that appends to `ledger.jsonl` or adds a
+   design-eval shot does not halt; a fixture that edits and restores a file
+   between two gate calls does not halt (the stated residual, asserted so a
+   change to it is seen); a halt on an edited `.servo/<eval>/config.json` writes
+   its pre-image, and on an added file none; a stub runner that writes
+   `.servo/<eval>/config.json` and then times out ends
    `claude_invocation_failed` with an `at: run_end` record and the pre-image; a
    halt on a tracked `oracle.sh` names the restore line with its `start_head`.
    Kill criterion 2 reads these records' `found_sha256`, which never names
@@ -189,14 +223,20 @@ field. The loop makes no git writes, so a `head_at_end` other than
    `at: during_oracle`, with no composite. It runs `oracle.sh` with
    `PYTHONPYCACHEPREFIX` set to a path that cannot exist, and the loop and
    heartbeat launch `gate.py` with `-I -X pycache_prefix=<that path>`, so no
-   `__pycache__` is read. *Fixtures:* a design-eval score through its live path
-   (a stub `capture.command` and `SERVO_DESIGN_EVAL_CLAUDE_BIN`, not fake
-   scores) keeps its new shot and passes the post-check; a component that
-   rewrites a `checks.json` while scoring and leaves it exits 2; one that
-   restores it before exit passes (residual, asserted); a planted `.pyc` with
-   the source's mtime and size beside a vendored module is not run; the
-   meta-judge still fails open on the refusal
-   (`templates/meta-judge.sh.template:90-97`).
+   `__pycache__` is read. It also sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`
+   there, over the caller's value, so no judge the oracle launches reads auto
+   memory: it lives outside the target, the runner's session writes it unasked,
+   and the variable outranks every `autoMemoryEnabled` setting (spec
+   Assumptions). It is a deny (ADR-0037). *Fixtures:* a design-eval score
+   through its live path (a stub `capture.command` and
+   `SERVO_DESIGN_EVAL_CLAUDE_BIN`, not fake scores) keeps its new shot and
+   passes the post-check; a component that rewrites a `checks.json` while
+   scoring and leaves it exits 2; one that restores it before exit passes
+   (residual, asserted); a planted `.pyc` with the source's mtime and size
+   beside a vendored module is not run; the meta-judge still fails open on the
+   refusal (`templates/meta-judge.sh.template:90-97`); a stub `claude` judge on
+   that live path sees `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` when the caller set
+   `0`; a component that writes `CLAUDE.md` while scoring exits 2.
 
 5. **A resume checks the saved pin.** `--resume` re-hashes against `state.json`
    `oracle_pin` before its first iteration and ends on any difference with the
@@ -222,16 +262,16 @@ field. The loop makes no git writes, so a `head_at_end` other than
    the variable), resolves `<rev>^{commit}`; failure exits 2,
    `freeze_base_invalid`. The gate reads the base's `oracle.sh` with `git
    --no-replace-objects show`, and for each component whose block the base
-   holds, compares the block, its `COMPONENTS` entry and each tracked file
-   under the directory it names with the base's blobs. The skeleton check
-   removes the blocks and entries of components the base lacks from the
-   working `oracle.sh` and compares the rest with the base's file (a base with
-   no `oracle.sh` differs). A difference exits 2, `oracle_modified_vs_base`,
-   with `path` and `region` (`skeleton`, `block:<name>` or
-   `components:<name>`); `THRESHOLD` set in the environment exits 2 the same
-   way, `region: environment`. A component the base lacks scores as the branch
-   has it. Untracked files have no base copy and are not compared here (AC4
-   covers them).
+   holds, compares the block, its `COMPONENTS` entry and each tracked closure
+   file (AC1, declared run output aside) under the directory it names with the
+   base's blobs. The skeleton check removes the blocks and entries of components
+   the base lacks from the working `oracle.sh` and compares the rest with the
+   base's file (a base with no `oracle.sh` differs). A difference exits 2,
+   `oracle_modified_vs_base`, with `path` and `region` (`skeleton`,
+   `block:<name>` or `components:<name>`); `THRESHOLD` set in the environment
+   exits 2 the same way, `region: environment`. A component the base lacks
+   scores as the branch has it. Untracked files have no base copy and are not
+   compared here (AC4 covers them).
    **Base-held components pass on their own** (ADR-0044's "a high average
    still buys off a failed requirement",
    `docs/decisions/adr-0044-required-constraints-cannot-be-averaged-away.md:65`).
@@ -251,10 +291,18 @@ field. The loop makes no git writes, so a `head_at_end` other than
    into a temporary directory, then `python3 -I -X pycache_prefix=<missing>
    <tmp>/.claude/skills/servo-quality-gate/gate.py . --freeze-base <base>
    --json`. A base without the vendored gate, or with a pre-045 one, fails that
-   step; the pull request that brings it is merged knowingly. AC7 holds only
-   under ADR-0054 constraint 8's precondition (Code Owner review and branch
-   protection over the workflow file and the vendored gate), which servo does
-   not scaffold.
+   step; the pull request that brings it is merged knowingly. **CI's clone must
+   hold what the oracle runs:** without `.servo/install.json` the gate exits 2
+   `manifest_missing` (`skills/quality-gate/gate.py:249-261`), and a missing
+   component exits the oracle 2 (`templates/oracle.sh.template:49-55`,
+   `:77-80`). So `SKILL.md` tells a CI target to commit `.servo/` less run
+   output, as a Routine target must (spec Assumptions), and to install
+   spec-oracle blocks with `--vendor-engine` (`docs/architecture.md:262`); AC7
+   then compares those `.servo/` copies like any tracked closure file. The
+   host config CI's judges load is the change's and is not compared. AC7 holds
+   only under ADR-0054 constraint 8's precondition (Code Owner review and
+   branch protection over the workflow file, the vendored gate and that host
+   config), which servo does not scaffold.
    *Fixtures:* a branch adding a new component scores with it stamped
    `branch`; a branch-only component of weight 10 scoring 1.0 beside a failing
    base-held one exits 1 `base_components_below_threshold` while the branch's
@@ -266,7 +314,10 @@ field. The loop makes no git writes, so a `head_at_end` other than
    base with no `oracle.sh` refuses `region: skeleton`; the base's gate copy,
    run on a branch whose own `gate.py` skips the comparison, still refuses; an
    unknown rev refuses `freeze_base_invalid`; a `git replace` of the base's
-   `oracle.sh` blob does not change the comparison.
+   `oracle.sh` blob does not change the comparison; a clone without `.servo/`
+   exits 2 `manifest_missing`; with `.servo/` committed, a branch that edits a
+   base-held `.servo/<eval>/config.json` refuses with its path, and a line the
+   branch appends to a spec-oracle `ledger.jsonl` does not.
 
 8. **Every gate result names its anchor.** The gate payload carries
    `threshold_source: environment | oracle_default` beside `threshold` (required
@@ -399,7 +450,7 @@ field. The loop makes no git writes, so a `head_at_end` other than
 - [ ] Reconciliation sweep produced under this slice heading.
 - [ ] Reconciliation review passed.
 - [ ] `docs/refinement-todo.md` updated if any decisions were deferred
-      (expected: the eval-definition origin record, ADR-0054 Open questions).
+      (none expected).
 - [ ] ADR-0054 kill criteria read by hand at close-out (fewer than 20 loop
       runs: recorded as unread).
 
@@ -420,12 +471,12 @@ from the count.
 
 **Anti-horizontal-phasing check:** After this slice, a loop run whose runner
 lowers `THRESHOLD`, edits a SEED block or a `checks.json`, swaps an installed
-eval or edits servo's `checks.py`, and leaves it in place, ends with that path
-named instead of a score, on any branch and in any clone; the next fresh run
-refuses a `.servo/` leftover, or an oracle edit the runner committed, until a
-human acts, heartbeat dispatches included; and CI, running the
-base's gate, refuses a pull request that changes a base-held component or the
-skeleton, or whose base-held components fail on their own.
+eval, edits a hook or CLAUDE.md a judge loads or edits servo's `checks.py`, and
+leaves it in place, ends with that path named instead of a score, on any branch
+and in any clone; the next fresh run refuses a `.servo/` leftover, or an oracle
+edit the runner committed, until a human acts, heartbeat dispatches included;
+and CI, running the base's gate, refuses a pull request that changes a base-held
+component or the skeleton, or whose base-held components fail on their own.
 
 ### Deviation log (after reconciliation)
 

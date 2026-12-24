@@ -78,9 +78,11 @@ re-read).
   If yes, run probe A's (a)–(d) under `--sandbox`; probe A's rule sets
   Copilot's default.
 - ⬜ **Probe C — host files a later launch loads**, per host, from the docs and
-  a scratch run: at least `.claude/settings.json`, `.claude/settings.local.json`,
-  `.claude/agents/`, `.mcp.json`, `.github/hooks/`, `.github/agents/`. Record
-  the list; AC1 uses it.
+  a scratch run: check 045-01 AC1's host-config list (`.claude/` settings,
+  agents, skills, commands and hooks, `.mcp.json`, `CLAUDE.md` and its imports,
+  `.github/hooks/`, `.github/agents/`) and add any target file a host loads
+  that it lacks to `host_config`, so 045-01 pins it and AC1 denies it. Record
+  the list.
 
 **Acceptance Criteria:**
 
@@ -89,8 +91,9 @@ re-read).
    directory; the vendored gate directory; the git directory from `git
    rev-parse --git-common-dir`, so a linked worktree denies the main `.git`;
    `.servo/runs/`, where the halt records 045-01 AC10 reads live (the loop
-   process writes them, never the agent; ADR-0054 constraint 8); probe C's
-   directories. **Exact files:** `oracle.sh` and probe C's files.
+   process writes them, never the agent; ADR-0054 constraint 8); the host
+   config's directories (045-01 AC1, as probe C completes it). **Exact
+   files:** `oracle.sh` and the host config's files.
    **Where scoring writes:** under the loop driver, the runner never scores, so
    `.servo/` and the spec-oracle overlay directories are denied whole. Under the
    goal driver, the agent scores in its own session, and the gate writes
@@ -117,10 +120,14 @@ re-read).
    settings Claude Code already loads enable the sandbox with auto-allow (the
    target's own choice); setting it false only removes an approval, so it is a
    deny (ADR-0037). That file replaces today's `_settings_args` path in
-   `--settings`, for the runner, the judge and the goal agent. *Fixtures:* the
-   file for a target with and without its own settings; the target's allow rules
-   and mode come through unchanged; the file denies `Bash(git commit *)`; a
-   target that sets `autoAllowBashIfSandboxed: true` without enabling the
+   `--settings`, for the runner, the judge and the goal agent. Each of those
+   launches also gets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in its environment, so
+   the runner writes no auto memory a later judge turn reads (045-01 AC4 keeps
+   the oracle's judges from reading it); it removes a read and a write, so it is
+   a deny too. *Fixtures:* the file for a target with and without its own
+   settings; the launch environment carries the variable; the target's allow
+   rules and mode come through unchanged; the file denies `Bash(git commit *)`;
+   a target that sets `autoAllowBashIfSandboxed: true` without enabling the
    sandbox gets `false`; a test asserts that servo's additions are exactly those
    keys.
 
@@ -176,8 +183,9 @@ re-read).
 
 ### Behavioral rules
 
-- **BR-1.** Servo adds denies only (ADR-0037): deny rules, `denyWrite`, and
-  AC2's sandbox keys, each of which removes an option and grants none. It never
+- **BR-1.** Servo adds denies only (ADR-0037): deny rules, `denyWrite`, AC2's
+  sandbox keys and its auto-memory variable, each of which removes an option
+  and grants none. It never
   adds allow rules, `allowWrite`, `allowedDomains` or `excludedCommands`, or
   changes the permission mode. The target's own values stand, apart from
   AC2's `autoAllowBashIfSandboxed: false`.
