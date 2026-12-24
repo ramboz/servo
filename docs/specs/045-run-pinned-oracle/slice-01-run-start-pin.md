@@ -22,9 +22,9 @@ the run when any of it changes around a gate call. The gate re-hashes once
 `oracle.sh` exits, for every caller. Under a configured base (CI), the base's
 copy of the gate compares the components the base holds with the base, and
 they must pass on their own. Every gate result names its anchor. A halted write
-to a file `start_head` does not track is not pinned again by the next fresh
-run until a human restores, reinstalls or adopts it (ADR-0054 constraints 1, 3,
-4, 6, 7 and 8).
+to a file `start_head` does not track, or a closure change committed during the
+run, is not pinned again by the next fresh run without a human act (ADR-0054
+constraints 1, 3, 4, 6, 7 and 8).
 
 **Context (probed):** nothing pins `oracle.sh` today, and the freeze's expected
 values sit in the files they protect (ADR-0054 Context, facts 1–2). Both loop
@@ -41,7 +41,10 @@ and, outside required mode, passes it no environment of its own
 directory of stdlib-only files (spec Assumptions). `.servo/` has no committed
 copy, and heartbeat and campaign copy it, less `runs/`, into each fresh
 dispatch worktree (`skills/heartbeat/heartbeat.py:306-309`, `:1862-1873`;
-spec Assumptions).
+spec Assumptions). Every run end already records HEAD as `state.json`
+`halt_fingerprint.head`; this slice reads it as `head_at_end` and adds no
+field. The loop makes no git writes, so a `head_at_end` other than
+`start_head` means commits made during the run (spec Assumptions).
 
 **DoR:**
 - ⬜ ADR-0054 Accepted.
@@ -136,13 +139,15 @@ spec Assumptions).
    **The halt record.** The driver writes `state.json` `oracle_halt: {at,
    iteration, paths: [{path, change, tracked, pinned_sha256, found_sha256}]}`
    (`tracked`: `start_head` tracks the path) and, for each modified or removed
-   path that is not tracked, the pinned bytes to
-   `.servo/runs/<id>/pre-images/` (target files by relative path, plugin files
-   by absolute path under `plugin/`; a `hash_only` file is named, with no
-   bytes). `.servo/runs/`
-   is declared output, so this adds nothing to the closure. The message names
-   the paths, AC10's `--restore-halted <id>` and `--adopt-halted <id>`, and
-   `git restore -- <path>` for tracked ones.
+   path that is not tracked, the pinned bytes to `.servo/runs/<id>/pre-images/`
+   (target files by relative path, plugin files by absolute path under
+   `plugin/`; a `hash_only` file is named, with no bytes). `.servo/runs/` is
+   declared output, so this adds nothing to the closure. The message names the
+   paths, AC10's `--restore-halted <id>` and `--adopt-halted <id>`, and for
+   tracked ones **the restore line**,
+   `git restore --source=<start_head> --staged --worktree -- <path>` naming
+   this run's `start_head` (a plain `git restore` reads the index, which an
+   in-run commit or `git add` may have changed).
    **Every other run end checks too.** After the pin, each terminal path (in
    the loop driver all finalize through `_finalize_state_and_summary`,
    `loop.py:3884`; in the goal driver, each end) hashes once more and writes
@@ -150,17 +155,31 @@ spec Assumptions).
    can end the run before its gate call (interrupt `:4707`, invocation failure
    or timeout `:4716`, verdict mismatch `:4856`; gate `:4866`). A run killed
    untrapped (SIGKILL, a crash) writes none; only a resume sees its write.
-   *Fixtures:* runner fixtures that lower `THRESHOLD`, delete
-   `--enforce-freeze` from a block, re-freeze a `checks.json`, add
+   **Commits made during the run.** Every run end, halts included, also compares
+   `start_head` with `head_at_end`. When they differ, each closure path (AC1's
+   rule, with the SEED directories of both commits' `oracle.sh`) that
+   `git diff --name-only <start_head> <head_at_end>` lists joins the record as
+   `change: committed`, with `pinned_sha256` and `found_sha256` the SHA-256 of
+   the bytes each commit holds (null when absent); a run with no other
+   difference writes the record with these paths alone, keeping its terminal
+   reason. The pin hashes working-tree bytes, so a committed change still on
+   disk has already halted the run at its next check. A run ends unhalted with a
+   `committed` path only when the runner wrote the pinned bytes back after
+   committing; that leaves the file dirty against HEAD, which the next fresh
+   run's dirty brake refuses, and a plain `git restore` would bring the runner's
+   bytes back, so AC10 holds the path.
+   *Fixtures:* runner fixtures that lower `THRESHOLD`, delete `--enforce-freeze`
+   from a block, re-freeze a `checks.json`, add
    `.servo/_common/fidelity_eval.py`, add `.servo/design-eval/json.py` beside
    its `score.py`, delete an eval `config.json`, or edit the plugin's
    `checks.py`, each halt with the path named; a fixture that appends to
-   `ledger.jsonl` or adds a design-eval shot does not halt; a fixture that
-   edits and restores a file between two gate calls does not halt (the stated
+   `ledger.jsonl` or adds a design-eval shot does not halt; a fixture that edits
+   and restores a file between two gate calls does not halt (the stated
    residual, asserted so a change to it is seen); a halt on an edited
    `.servo/<eval>/config.json` writes its pre-image, and on an added file none;
    a stub runner that writes `.servo/<eval>/config.json` and then times out ends
-   `claude_invocation_failed` with an `at: run_end` record and the pre-image.
+   `claude_invocation_failed` with an `at: run_end` record and the pre-image; a
+   halt on a tracked `oracle.sh` names the restore line with its `start_head`.
    Kill criterion 2 reads these records' `found_sha256`, which never names
    declared output.
 
@@ -271,70 +290,93 @@ spec Assumptions).
    refused by `--enforce-freeze`.
 
 10. **A halted write is not pinned again without a human act.** What the
-    developer commits is theirs (ADR-0054 constraint 8); this AC covers the
-    paths a commit never reaches.
-    - **The check.** Before AC2's pin, a fresh run of either driver reads
-      every `oracle_halt` in `<target>/.servo/runs/*/state.json` and, when the
-      target is a linked worktree, in the main worktree's `.servo/runs/` (the
-      first entry of `git worktree list --porcelain`): heartbeat and campaign
+    developer commits after a run is theirs (ADR-0054 constraint 8); this AC
+    covers the paths a commit never reaches and AC3's `committed` paths.
+    - **The check.** Before AC2's pin, a fresh run of either driver reads every
+      `oracle_halt` in `<target>/.servo/runs/*/state.json` and, when the target
+      is a linked worktree, in the main worktree's `.servo/runs/` (the first
+      entry of `git worktree list --porcelain`): heartbeat and campaign
       re-create each dispatch worktree and copy `.servo/` into it without
       `runs/` (spec Assumptions), so the main checkout's leftover reaches the
-      worktree and its halt record does not. A halt path is unresolved while
-      the new `start_head` does not track it, it still hashes to `found_sha256`
-      (for `removed`, it is still absent), and no run's `oracle_pin.adopted`
-      names that halt. Any unresolved path refuses the run, exit 2,
-      `halted_write_unresolved`, naming the path, the halted run and both
-      commands below. Heartbeat records that refusal as it records any loop
-      refusal (`terminal_reason`, ADR-0039).
+      worktree and its halt record does not. A halt path is unresolved while all
+      three hold: its change is `committed`, or the new `start_head` does not
+      track it; it still hashes to `found_sha256` (for `removed` or a null
+      `found_sha256`, it is still absent); and no run's `oracle_pin.adopted`
+      names that halt. On the clean tree the dirty brake requires, a `committed`
+      path's bytes are the new `start_head`'s. Any unresolved path refuses the
+      run, exit 2, `halted_write_unresolved`, naming the path, the halted run
+      and the commands below. Heartbeat records that refusal as it records any
+      loop refusal (`terminal_reason`, ADR-0039).
     - **What resolves it.** Any change to the path: the restore below; a servo
       command that rewrites the file (eval-authoring's freeze stamps
       `approved_at`, `skills/eval-authoring/eval_authoring.py:1318`, and its
       install copies the frozen config, `:1375-1381`; re-vendoring rewrites a
       changed gate file, `skills/agent-loop/loop.py:3755-3770`; spec-oracle
-      approval stamps `approved_at`, `skills/spec-oracle/oracle_overlay.py:521`);
-      or a hand edit. The check compares
+      approval stamps `approved_at`,
+      `skills/spec-oracle/oracle_overlay.py:521`); or a hand edit. For a
+      `committed` path, which the dirty brake keeps equal to HEAD, the change is
+      a later commit: a `git revert`, a re-approval, or AC3's restore line and a
+      commit; a commit that leaves the path alone does not. The check compares
       hashes only, so it needs no list of servo commands. A command that
       reproduces the halted bytes exactly leaves the path unresolved, and the
-      message says to adopt it. A tracked path is outside the check: a commit
-      adopts it, and the dirty brake refuses it uncommitted.
+      message says to adopt it. A tracked path the halted run did not commit is
+      outside the check: the developer's commit after the run adopts it, and the
+      dirty brake refuses it uncommitted. In a dispatch worktree the runner's
+      commits stay on its branch, which the next provisioning resets
+      (`git worktree add -B`, `skills/heartbeat/heartbeat.py:1839`,
+      `skills/heartbeat/campaign.py:1773`); merging that branch is the
+      developer's commit, and AC7 checks it in CI.
     - **Restore: `loop.py <target> --restore-halted <id>`**, which starts no
       run. For each untracked path halt `<id>` named that still hashes to
       `found_sha256`, it writes the pre-image back (`modified`, `removed`) or
       deletes the file (`added`), then checks the result hashes to
       `pinned_sha256`. It skips and names a path changed since the halt, a
-      `hash_only` path and a tracked path (`git restore -- <path>`); exit 2 if
-      any remain, else 0. A verb, not a printed shell line, because it is the
-      leaner of the two once the edges count: one halt can mix all three
-      change kinds and paths inside and outside the target, and only the
-      record's hashes can keep a restore from overwriting an edit made since,
-      which a `cp` and `rm` line cannot check.
+      `hash_only` path, and a tracked or `committed` one, for which it prints
+      AC3's restore line with the halted run's `start_head` (it also removes a
+      path `start_head` lacks); exit 2 if any remain, else 0. A verb, not a
+      printed shell line, because it is the leaner of the two once the edges
+      count: one halt can mix all three change kinds and paths inside and
+      outside the target, and only the record's hashes can keep a restore from
+      overwriting an edit made since, which a `cp` and `rm` line cannot check.
     - **Adopt: `--adopt-halted <id>`** (repeatable) on a fresh run skips that
       halt's refusal, records `oracle_pin.adopted: [{run_id, paths}]` and
       prints each adopted path. A dispatch worktree's refusal is cleared in
       the main checkout: a restore, a servo command, or a run there with
       `--adopt-halted`.
-    - Kill criterion 2 reads `adopted` for (a); for (b), any pin holding a halt
-      path's `found_sha256` that no adoption names.
+    - Kill criterion 2 reads, for (a), `adopted` and any commit outside the
+      halted run's `start_head..head_at_end` that keeps a tracked halt path's
+      `found_sha256` (an in-run commit is never an adoption); for (b), any pin
+      holding a checked path's `found_sha256`, `committed` ones included, that
+      no adoption names.
     *Fixtures:* a runner fixture edits `.servo/<eval>/config.json` and run N
     halts; run N+1 refuses `halted_write_unresolved` naming the path and both
     commands; `--restore-halted N` brings back the pinned bytes, and run N+1
     then pins the original hash; with `--adopt-halted N` instead, run N+1 runs
     and records the adoption, and run N+2 does not refuse; a planted
     `.servo/_common/fidelity_eval.py` halts run N and refuses run N+1, and the
-    restore deletes it; a re-freeze through eval-authoring's `emit` resolves
-    the halt; a dispatch worktree provisioned from a main checkout with an
-    unresolved halt refuses; an `oracle.sh` edit a halt named, then committed,
-    does not refuse; the restore skips and names a path edited since the halt;
-    a `hash_only` path is named, not restored; with the halted run's record
-    deleted, run N+1 pins the leftover (the stated residual, asserted).
+    restore deletes it; a re-freeze through eval-authoring's `emit` resolves the
+    halt; a dispatch worktree provisioned from a main checkout with an
+    unresolved halt refuses; an `oracle.sh` edit a halt named, then committed
+    after the run, does not refuse; a runner fixture that lowers `THRESHOLD` and
+    runs `git commit` halts run N with `oracle.sh` `committed`, and run N+1
+    refuses; AC3's restore line for `oracle.sh` and a plain `git commit` resolve
+    it, as does `--adopt-halted N`, while a later commit touching only other
+    files does not; a runner that commits a `THRESHOLD` edit and writes the
+    pinned bytes back ends unhalted with a `committed` record, and after a plain
+    `git restore -- oracle.sh`, run N+1 refuses; a runner commit touching only
+    non-closure source records no path, and run N+1 runs; the restore skips and
+    names a path edited since the halt; a `hash_only` path is named, not
+    restored; with the halted run's record deleted, run N+1 pins the leftover
+    (the stated residual, asserted).
 
 ### Behavioral rules
 
 - **BR-1.** The pin is taken once per run and never refreshed during it; only a
   fresh run pins again, after AC10's check.
 - **BR-2.** Nothing in this slice writes to git; it reads with `git ls-files`,
-  `git hash-object`, `git cat-file`, `git show`, `git worktree list` and (CI's
-  step) `git archive`, base reads with `--no-replace-objects`.
+  `git hash-object`, `git cat-file`, `git show`, `git diff --name-only`,
+  `git worktree list` and (CI's step) `git archive`, base reads with
+  `--no-replace-objects`.
   `--restore-halted` writes only untracked paths a halt named, each only while
   it still holds its `found_sha256`.
 - **BR-3.** Without a configured base, a loop run's anchor is its run-start pin
@@ -380,8 +422,8 @@ from the count.
 lowers `THRESHOLD`, edits a SEED block or a `checks.json`, swaps an installed
 eval or edits servo's `checks.py`, and leaves it in place, ends with that path
 named instead of a score, on any branch and in any clone; the next fresh run
-refuses a `.servo/` leftover until a human restores, reinstalls or adopts it,
-heartbeat dispatches included; and CI, running the
+refuses a `.servo/` leftover, or an oracle edit the runner committed, until a
+human acts, heartbeat dispatches included; and CI, running the
 base's gate, refuses a pull request that changes a base-held component or the
 skeleton, or whose base-held components fail on their own.
 

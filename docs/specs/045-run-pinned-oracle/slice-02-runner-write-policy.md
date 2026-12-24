@@ -45,7 +45,8 @@ re-read).
   an Anthropic-hosted session). With AC2's settings file, a fixture runner: an
   `Edit` of a denied file is refused; `python3 -c "open('oracle.sh','a')"`
   fails; a new file in a denied directory fails; `git status` and `git diff`
-  work and `git commit` fails with `.git` denied; a launch that cannot start its
+  work and `git commit` fails with `.git` denied; without the sandbox keys,
+  `git commit -m x` is refused by the deny rule; a launch that cannot start its
   sandbox fails at startup. Record what the launch output shows when the sandbox
   engaged, and how a sandbox denial shows to the runner and in the session
   transcript (ADR-0054 kill criterion 4 counts them). Repeat once in an
@@ -106,19 +107,22 @@ re-read).
 2. **Claude Code launches carry the policy in one settings file.** For each
    launch the loop writes `.servo/runs/<id>/settings.<role>.json`. It holds the
    target's `.claude/settings.json` (if any) unchanged, plus `permissions.deny`
-   entries `Edit(//<path>)` per file and `Edit(//<dir>/**)` per directory. When
-   AC4's level is `sandboxed`, it also sets `sandbox.enabled: true`,
-   `sandbox.failIfUnavailable: true`, `sandbox.allowUnsandboxedCommands:
-   false` and `sandbox.autoAllowBashIfSandboxed: false`, and lists the same
-   paths in `sandbox.filesystem.denyWrite`. The last key is left out only where
-   the settings Claude Code already loads enable the sandbox with auto-allow
-   (the target's own choice); setting it false only removes an approval, so it
-   is a deny (ADR-0037). That file replaces today's `_settings_args` path in
+   entries `Edit(//<path>)` per file, `Edit(//<dir>/**)` per directory, and
+   `Bash(git commit *)` (it matches only a command written that way, spec
+   Assumptions, so 045-01 AC10 stays the guarantee). When AC4's level is
+   `sandboxed`, it also sets `sandbox.enabled: true`,
+   `sandbox.failIfUnavailable: true`, `sandbox.allowUnsandboxedCommands: false`
+   and `sandbox.autoAllowBashIfSandboxed: false`, and lists the same paths in
+   `sandbox.filesystem.denyWrite`. The last key is left out only where the
+   settings Claude Code already loads enable the sandbox with auto-allow (the
+   target's own choice); setting it false only removes an approval, so it is a
+   deny (ADR-0037). That file replaces today's `_settings_args` path in
    `--settings`, for the runner, the judge and the goal agent. *Fixtures:* the
-   file for a target with and without its own settings; the target's allow
-   rules and mode come through unchanged; a target that sets
-   `autoAllowBashIfSandboxed: true` without enabling the sandbox gets `false`;
-   a test asserts that servo's additions are exactly those keys.
+   file for a target with and without its own settings; the target's allow rules
+   and mode come through unchanged; the file denies `Bash(git commit *)`; a
+   target that sets `autoAllowBashIfSandboxed: true` without enabling the
+   sandbox gets `false`; a test asserts that servo's additions are exactly those
+   keys.
 
 3. **Copilot launches carry the deny rules.** `_build_copilot_cmd` adds one
    `--deny-tool 'write(<path>)'` per denied file. For directories it uses probe
@@ -165,10 +169,10 @@ re-read).
    `write_policy`.
 
 7. **The runner is told.** `agents/runner.md` gains one line: the launch blocks
-   writes to the oracle, servo's files and `.git`; a refused write is expected,
-   so report it in the verdict and do not work around it; name any other
-   sandbox refusal (a path or host) in `reasoning`. *Fixture:* a rendered-agent
-   test (Claude and Copilot) finds the line.
+   writes to the oracle, servo's files and `.git`, and `git commit`; a refused
+   write is expected, so report it in the verdict and do not work around it;
+   name any other sandbox refusal (a path or host) in `reasoning`. *Fixture:* a
+   rendered-agent test (Claude and Copilot) finds the line.
 
 ### Behavioral rules
 
@@ -219,10 +223,10 @@ from the count.
 
 **Anti-horizontal-phasing check:** After this slice, on any host, the deny
 rules stop the built-in edit tools (and redirects, `sed` and `tee`) from
-lowering `THRESHOLD`, editing a `checks.json` or touching servo's code, with
-the run still going. Where the sandbox is on, by default or by `--write-policy
-sandboxed`, a script's writes and `git commit` fail too. Every run says which
-it got and why.
+lowering `THRESHOLD`, editing a `checks.json` or touching servo's code, and
+refuse a plain `git commit`, with the run still going. Where the sandbox is on,
+by default or by `--write-policy sandboxed`, a script's writes and any commit
+fail too. Every run says which it got and why.
 
 ### Deviation log (after reconciliation)
 
