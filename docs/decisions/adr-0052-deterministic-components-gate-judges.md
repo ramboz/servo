@@ -404,7 +404,7 @@ trigger asks for (judge spend as a share of a run).
   is then no better protected than the test's own score: on the plain path
   nothing pins `oracle.sh` until spec 045-02 (DRAFT) ships
   (its "Context (probed)" paragraph,
-  `docs/specs/045-base-anchored-freeze/slice-02-oracle-sh-base-anchor.md`),
+  `docs/specs/045-approval-anchored-freeze/slice-02-oracle-sh-approval-anchor.md`),
   so a runner that can delete the label can already edit the score.
 - **A red test runner means the build is not done — or could not be
   verified.** The floor reads the component's score, not why it is 0.0. The

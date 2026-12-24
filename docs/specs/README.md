@@ -176,9 +176,9 @@
 | [043-copilot-hardening](043-copilot-hardening/spec.md) | 043-05 — recover the Copilot kill-resume baseline from a persisted sound floor | **DONE** |  |
 | [044-required-policy-evaluability](044-required-policy-evaluability/spec.md) | 044-01 — required-policy-evaluable | **DONE** |  |
 | [044-required-policy-evaluability](044-required-policy-evaluability/spec.md) | 044-02 — required-policy-has-signal | **DONE** |  |
-| [045-base-anchored-freeze](045-base-anchored-freeze/spec.md) | 045-01 — spec-oracle-base-anchor | DRAFT |  |
-| [045-base-anchored-freeze](045-base-anchored-freeze/spec.md) | 045-02 — oracle-sh-base-anchor | DRAFT |  |
-| [045-base-anchored-freeze](045-base-anchored-freeze/spec.md) | 045-03 — eval-freeze-base-anchor | DRAFT |  |
+| [045-approval-anchored-freeze](045-approval-anchored-freeze/spec.md) | 045-01 — spec-oracle-approval-anchor | DRAFT |  |
+| [045-approval-anchored-freeze](045-approval-anchored-freeze/spec.md) | 045-02 — oracle-sh-approval-anchor | DRAFT |  |
+| [045-approval-anchored-freeze](045-approval-anchored-freeze/spec.md) | 045-03 — eval-freeze-approval-anchor | DRAFT |  |
 | [046-commit-bound-eval-evidence](046-commit-bound-eval-evidence/spec.md) | 046-01 — evaluated-tree-stamp | DRAFT |  |
 | [046-commit-bound-eval-evidence](046-commit-bound-eval-evidence/spec.md) | 046-02 — gate-ledger-and-staleness | DRAFT |  |
 | [047-deterministic-first-oracle](047-deterministic-first-oracle/spec.md) | 047-01 — plain-oracle-skip | DRAFT |  |

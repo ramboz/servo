@@ -64,8 +64,8 @@ it. That is already true of content-fidelity's `command` source and design-eval'
 that posture: the declared source is pinned in the eval definition, the
 contract's content is environmental and its sha256 is recorded in every ledger
 row (as `capture_command` is, ADR-0032 §6). Stopping a change from rewriting the
-check that judges it is servo [spec 045](../045-base-anchored-freeze/spec.md) /
-[ADR-0054](../../decisions/adr-0054-base-anchored-freeze.md)'s territory. 045
+check that judges it is servo [spec 045](../045-approval-anchored-freeze/spec.md) /
+[ADR-0054](../../decisions/adr-0054-approval-anchored-freeze.md)'s territory. 045
 anchors `checks.json`, `oracle.sh` and eval-authoring definitions to their
 approval commit — which covers the pinned `source` this spec adds — but not the verify
 contract itself. Whether it should join that list is decided on 049-01's DoR

@@ -14,7 +14,7 @@ arch_review: true
      else mark them as assumptions in the spec's `## Assumptions` section —
      never assert an unverified claim as fact. -->
 
-## Slice 045-02 — oracle-sh-base-anchor
+## Slice 045-02 — oracle-sh-approval-anchor
 
 **Goal:** Unattended scoring refuses when the working tree's or `HEAD`'s
 `oracle.sh` differs from its anchor copies (045-01's anchor: a configured
@@ -47,7 +47,7 @@ and blank lines left out (`oracle_overlay.py:342-356`).
 **DoR:**
 - ⬜ 045-01 DONE (the resolver, `--freeze-anchor base` and the unattended
   callers that pass it exist).
-- ⬜ [ADR-0054](../../decisions/adr-0054-base-anchored-freeze.md) Accepted
+- ⬜ [ADR-0054](../../decisions/adr-0054-approval-anchored-freeze.md) Accepted
   (constraint 5: anchoring applies to unattended scoring only).
 
 **Acceptance Criteria:**
@@ -63,12 +63,12 @@ and blank lines left out (`oracle_overlay.py:342-356`).
      `oracle_overlay.py:79-92`; an eval-authoring block's, from 045-03 AC1)
      and the component has an anchor, the region is compared at that anchor,
      whose `oracle.sh` holds the block (045-01 AC3 commits it);
-   - the **skeleton** is everything else (`THRESHOLD`, the driver), compared
-     at the newest of those anchors: the one every other is an ancestor of,
-     else each that no other descends from. A block that names no definition
-     (scaffolded baseline blocks, presets, and, until 045-03, eval-authoring
-     blocks), or a component with no anchor whose block the skeleton's anchor
-     holds, is compared with the skeleton;
+   - the **skeleton** is everything else (`THRESHOLD`, the driver), compared at
+     the newest of those anchors by committer time (`git show -s
+     --format=%ct`), whatever `HEAD`'s history (at each, on a tie). A block
+     that names no definition (scaffolded baseline blocks, presets, and, until
+     045-03, eval-authoring blocks), or a component with no anchor whose block
+     the skeleton's anchor holds, is compared with the skeleton;
    - any other component region is **unheld**: it is left out of every
      comparison and scores, stamped (AC3). With no anchored component, the
      skeleton is unheld too.
@@ -127,7 +127,10 @@ and blank lines left out (`oracle_overlay.py:342-356`).
      meta-judge records them as `unenforced` (045-01 AC8);
    - `THRESHOLD` raised and then any component re-approved: scores; a
      reinstall by a plugin copy at another path, scored by that copy's
-     `gate.py`, is not refused.
+     `gate.py`, is not refused;
+   - two components approved on a branch that is squash-merged into `main`,
+     then on a new branch `THRESHOLD` raised and a third component approved:
+     scores, the first two stamped `approval_off_history` (045-01 AC1).
 5. **Attended default unchanged.** `gate.py <target>` without the flag produces
    the same payload and exit code as today and makes no git call.
 6. **Threshold source is visible.** When anchored, the payload records

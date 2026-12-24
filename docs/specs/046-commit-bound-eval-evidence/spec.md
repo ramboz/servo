@@ -90,7 +90,7 @@ jig-side change.
   ("HARVEST & COMPACT… the `heartbeat`/dispatch spine and `.servo/runs/` grow
   append-only") gains one more append-only file in `.servo/gate-ledger.jsonl`;
   that entry's resolution trigger covers it.
-- Freeze anchoring — [spec 045](../045-base-anchored-freeze/spec.md). 046
+- Freeze anchoring — [spec 045](../045-approval-anchored-freeze/spec.md). 046
   records 045's `freeze_anchor` verbatim when present (its `kind`, `source`
   and `reason` values are 045's) and defines nothing about it. ADR-0054's kill
   criterion 1 is counted partly from these records.

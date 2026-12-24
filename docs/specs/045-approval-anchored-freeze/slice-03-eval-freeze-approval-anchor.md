@@ -14,7 +14,7 @@ arch_review: true
      else mark them as assumptions in the spec's `## Assumptions` section —
      never assert an unverified claim as fact. -->
 
-## Slice 045-03 — eval-freeze-base-anchor
+## Slice 045-03 — eval-freeze-approval-anchor
 
 **Goal:** The shared eval freeze (`validate_freeze`,
 `skills/_common/fidelity_eval.py:275-299`) reads `approval_status`,
@@ -54,23 +54,24 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
 
 **Acceptance Criteria:**
 
-1. **The installed component names its tracked definition in an anchored
-   place, and `emit --target` names the approval commit.** `install_component`
-   puts the target-relative path of the tracked frozen definition into the
+1. **The installed component names its tracked definition in an anchored place,
+   and `emit --target` names the approval commit.** `install_component` puts
+   the target-relative path of the tracked frozen definition into the
    component's spliced `oracle.sh` fragment (for example as an argument to
    `score.py`), not only into the git-ignored `.servo/<component>/` copy, so
    under 045-02 a run cannot point it elsewhere and the region is compared at
    the component's anchor. `emit` is the eval's human-approval gate
    (`eval_authoring.py:75-80`); with `--target` it now also does what 045-01
-   AC3's `approve` does: it commits the definition's directory and `oracle.sh`
-   and points `refs/servo/approved/<component>` at the commit, so a reinstall
-   is a re-approval. A component installed before this slice records
-   `freeze_anchor: {kind: "worktree", reason: "no_source_definition"}` until
-   it is reinstalled; until then its block names no definition and is
-   compared with the skeleton (045-02 AC1). Fixtures: a component emitted on
-   a branch scores under a loop and under heartbeat, named at `source:
-   "approval"` in the gate's `freeze_anchor.components`; a second `emit
-   --target` makes a new commit and re-points the ref.
+   AC3's `approve` does, under the same commit rules: it commits the
+   definition's directory and `oracle.sh` and points
+   `refs/servo/approved/<component>` at the commit, so a reinstall is a
+   re-approval. A component installed before this slice records `freeze_anchor:
+   {kind: "worktree", reason: "no_source_definition"}` until it is reinstalled;
+   until then its block names no definition and is compared with the skeleton
+   (045-02 AC1). Fixtures: a component emitted on a branch scores under a loop
+   and under heartbeat, named at `source: "approval"` in the gate's
+   `freeze_anchor.components`; a second `emit --target` makes a new commit and
+   re-points the ref.
 2. **The anchor copy's record is the expected value.** When the anchor commit
    has the tracked definition, `validate_freeze` takes `approval_status`,
    `approved_content_hash` and `hashes` from that copy and checks the
@@ -80,9 +81,9 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
    self-consistent hashes. Before this slice it scores; after, exit 2.
 3. **Same anchor and fallback rules as 045-01.** An anchor copy that is not
    approved → exit 2 with 045-01 AC3's message; an approval commit outside
-   `HEAD`'s history → `approval_not_in_history` (045-01 AC1); no anchor →
-   today's working-tree check plus 045-01 AC4's worktree stamp and one stderr
-   line.
+   `HEAD`'s history → stamped `approval_off_history`, not refused (045-01 AC1);
+   no anchor → today's working-tree check plus 045-01 AC4's worktree stamp and
+   one stderr line.
 4. **Presets are stamped, not changed.** design-eval and content-fidelity
    scoring records carry `freeze_anchor: {kind: "worktree", reason:
    "untracked_definition"}` on every ledger record and print one stderr line per

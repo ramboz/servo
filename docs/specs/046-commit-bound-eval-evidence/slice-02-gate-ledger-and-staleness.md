@@ -91,8 +91,10 @@ a turn "is **not completion attestation**" (`skills/oracle-hook/SKILL.md:81-82`)
    takes its rows with it, and a CI run counts only if it keeps its ledger.
    Fixtures: two records in the target's ledger, plus one in a dispatch
    worktree's ledger beside a copy of the target's two, count three records;
-   three records naming component A stamped `approval` and one naming B
-   stamped `no_approval_ref` count two components, one under each.
+   three records naming component A stamped `approval`, one of them also
+   `approval_off_history` (a `reason` on a `kind: base` stamp), and one naming
+   B stamped `no_approval_ref` count two components: A once under each of its
+   two values, B once.
 4. **Closed exit codes (ADR-0002).** 0 only for `current` with outcome `pass`;
    1 for `stale`, `none`, or a current non-pass outcome; 2 when the ledger is
    unreadable or the target is not a git work tree. `--summary` exits 0 once
