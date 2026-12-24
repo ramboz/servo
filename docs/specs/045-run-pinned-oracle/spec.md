@@ -29,15 +29,19 @@ start to its last score, in three layers plus CI:
 - **045-01 — run-start pin.** Each loop driver hashes the oracle closure (the
   files the oracle reads or runs, less each component kind's declared run
   output) and servo's scoring code at run start, and ends the run if any of it
-  changes before or after a gate call. The gate re-hashes after `oracle.sh`
-  exits, for every caller. Under a configured base (CI), the base's copy of the
-  gate compares the components the base holds with it, and the base's own
-  `oracle.sh` must pass too. Every result names its anchor (`freeze_anchor`).
+  changes before or after a gate call. A halt keeps the untracked files'
+  pinned bytes, and the next fresh run refuses a halted write still in place
+  until a human restores, reinstalls or adopts it. The gate re-hashes after
+  `oracle.sh` exits, for every caller. Under a configured base (CI), the
+  base's copy of the gate compares the components the base holds with it, and
+  the base's own `oracle.sh` must pass too. Every result names its anchor
+  (`freeze_anchor`).
 - **045-02 — runner write policy.** The launcher denies the runner and judge
-  writes to the closure, servo's code and `.git`, with the host's deny rules
-  and its OS sandbox; the sandbox is the default only if a probe shows it
-  keeps an unconfigured target's honest work running, else `--write-policy
-  sandboxed` asks for it. Every result records the level and why.
+  writes to the closure, servo's code, `.git` and `.servo/runs/`, with the
+  host's deny rules and its OS sandbox; the sandbox is the default only if a
+  probe shows it keeps an unconfigured target's honest work running, else
+  `--write-policy sandboxed` asks for it. Every result records the level and
+  why.
 - **045-03 — judge weakening check.** The judge sees the diff since run start
   and answers whether the change weakened verification. A pass waits for that
   answer. Report-only until a labelled set says the judge is accurate enough.
@@ -49,8 +53,10 @@ nothing needs an approval step: change the oracle, commit it, start a run.
 
 **Non-goals.**
 
-- **Between runs.** What the human commits or edits before a run starts or
-  resumes is the oracle that run uses (ADR-0054 constraint 8).
+- **Between runs, the developer's commits.** What the human commits is the
+  oracle the next run uses (ADR-0054 constraint 8); 045-01 only stops a
+  halted write to an untracked path from being pinned again without a human
+  act.
 - **Interactive sessions and `/goal` Routines.** The meta-judge `Stop` hook gets
   only the gate's post-check; a Routine has no servo launcher.
 - **Required-policy approval.** Unchanged; 045-01 only holds its records still
@@ -125,6 +131,22 @@ nothing needs an approval step: change the oracle, commit it, start a run.
   of the source; `PYTHONPYCACHEPREFIX` naming a missing path makes Python read
   the source, `-I` ignores that variable, and `-I -X pycache_prefix=<missing>`
   reads the source. 045-01 AC4 relies on this.
+- **Probed 2026-12-24 (code read):** heartbeat and campaign remove and
+  re-create each dispatch worktree (`skills/heartbeat/heartbeat.py:2626-2637`,
+  `skills/heartbeat/campaign.py:1767-1778`) and copy the main checkout's
+  `oracle.sh` and `.servo/` into it, less `runs`, `gate-runs`, `races`,
+  triage, dispatch, quarantine and campaigns, nested `runs/` too
+  (`heartbeat.py:306-309`, `:1842-1873`; `campaign.py:1778`). So a halted
+  write left in the main checkout's `.servo/` reaches every dispatch, and its
+  halt record does not. The loop driver can end a run after a runner turn and
+  before that iteration's gate call (interrupt `skills/agent-loop/loop.py:4707`,
+  invocation failure `:4716`, verdict mismatch `:4856`; gate `:4866`), and
+  every one of its terminal paths finalizes through
+  `_finalize_state_and_summary` (`:3884`). The eval tripwire's refusal tells
+  its reader to "re-freeze" (`skills/_common/fidelity_eval.py:286`), and
+  eval-authoring's freeze stamps `approved_at`
+  (`skills/eval-authoring/eval_authoring.py:1318`). 045-01 AC3 and AC10 rely
+  on this.
 - **Probed 2026-12-24 (code read):** the judge has `Read`, `Glob` and `Grep`
   only and sees the seed prompt, the last oracle JSON and the runner's own
   `files_changed`, no diff (`agents/judge.md:4-7`, `:18`, `:27-33`). It gets a
@@ -194,10 +216,13 @@ nothing needs an approval step: change the oracle, commit it, start a run.
   shows (045-02 probe A, which sets the default). That the closure holds every
   file the oracle reads or runs, and that live scoring writes only declared
   output (045-01 DoR trace). That the base's vendored-gate directory runs alone
-  outside a checkout (045-01 DoR). The hashing cost per gate call (045-01 DoR).
+  outside a checkout (045-01 DoR). The hashing cost per gate call and the
+  untracked bytes a pin holds (045-01 DoR).
   The judge's false-alarm and miss rates (045-03 DoR).
-- **Not enforced:** a write undone between two checks is scored (ADR-0054
-  constraint 8).
+- **Not enforced:** a write undone between two checks is scored; a runner
+  that also deletes `.servo/runs/` halt records defeats 045-01 AC10 at
+  `tools_only`; a run killed untrapped (SIGKILL, a crash) records no end, so
+  only a resume sees its write (ADR-0054 constraint 8).
 
 ## Decomposition
 
@@ -210,18 +235,20 @@ SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
 - **Interfaces:** the gate payload's `freeze_anchor`; reasons
   `oracle_modified_during_run`, `plugin_modified_during_run`,
   `oracle_modified_vs_base`, `base_components_below_threshold`,
-  `freeze_base_invalid` (045-01), `verification_weakened`,
-  `verification_unconfirmed` (045-03); the payload's `threshold_source`;
-  `state.json`
-  `oracle_pin`, `write_policy`, `weakening`; the verdict field
-  `verification_weakened`; `--weakening-check`; `--write-policy` (plan key
+  `freeze_base_invalid`, `halted_write_unresolved` (045-01),
+  `verification_weakened`, `verification_unconfirmed` (045-03); the payload's
+  `threshold_source`; `state.json` `oracle_pin`, `oracle_halt`, `write_policy`,
+  `weakening`; the verdict field `verification_weakened`; `--restore-halted`,
+  `--adopt-halted`; `--weakening-check`; `--write-policy` (plan key
   `write_policy`); `SERVO_FREEZE_BASE` / `--freeze-base`.
 - **Paths:** loop and goal drivers; Claude Code and Copilot hosts; fresh,
-  `--allow-dirty` and `--resume` runs; sandbox engaged, unavailable,
+  `--allow-dirty` and `--resume` runs; a prior halt unresolved, restored or
+  adopted, in the target or a dispatch worktree; sandbox engaged, unavailable,
   Anthropic-hosted, or not requested (default, flag or plan); CI base or none;
   non-git target.
-- **Rules:** any closure change during a run halts it; between runs, the
-  human's tree is the oracle; `write_policy: none` runs; the sandbox is the
+- **Rules:** any closure change during a run halts it; between runs, what the
+  human commits is the oracle, and a halted untracked write needs a human act;
+  `write_policy: none` runs; the sandbox is the
   default only if it keeps honest work running; report-only before enforce.
 
 **Anti-horizontal-phasing.** 045-01 alone makes a loop run halt on any oracle or
@@ -232,6 +259,6 @@ untouched oracle. Each slice ships a behaviour a user sees.
 
 ## Slices
 
-- [045-01 — run-start pin](slice-01-run-start-pin.md) — the oracle closure less declared run output, pinned at run start and checked around every gate call; the gate's post-check for every caller; CI's configured base, run by the base's gate, with base-held components passing on their own; `freeze_anchor` on every result.
+- [045-01 — run-start pin](slice-01-run-start-pin.md) — the oracle closure less declared run output, pinned at run start and checked around every gate call and at run end; a halted untracked write refused at the next fresh run until restored, reinstalled or adopted; the gate's post-check for every caller; CI's configured base, run by the base's gate, with base-held components passing on their own; `freeze_anchor` on every result.
 - [045-02 — runner write policy](slice-02-runner-write-policy.md) — the launcher denies runner and judge writes to the closure, servo's code, `.git` and host config; the sandbox by default only if probe A allows; `--write-policy`; `write_policy` level and source recorded per run.
 - [045-03 — judge weakening check](slice-03-judge-weakening-check.md) — the judge sees the diff since run start and answers `verification_weakened`; a pass waits for one confirming judge turn; report-only until the labelled set passes.

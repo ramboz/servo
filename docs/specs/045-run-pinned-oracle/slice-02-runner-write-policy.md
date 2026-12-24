@@ -87,18 +87,21 @@ re-read).
    builds the deny list from 045-01 AC1. **Whole directories:** each plugin-set
    directory; the vendored gate directory; the git directory from `git
    rev-parse --git-common-dir`, so a linked worktree denies the main `.git`;
-   probe C's directories. **Exact files:** `oracle.sh` and probe C's files.
+   `.servo/runs/`, where the halt records 045-01 AC10 reads live (the loop
+   process writes them, never the agent; ADR-0054 constraint 8); probe C's
+   directories. **Exact files:** `oracle.sh` and probe C's files.
    **Where scoring writes:** under the loop driver, the runner never scores, so
    `.servo/` and the spec-oracle overlay directories are denied whole. Under the
    goal driver, the agent scores in its own session, and the gate writes
-   045-01 AC1's declared run output there (ledgers, `runs/`,
+   045-01 AC1's declared run output there (ledgers, component `runs/`,
    `.servo/gate-runs/`, design-eval's `shots/`;
    `skills/quality-gate/gate_consumer.py:43`, `checks.py:1071-1081`). So those
    directories are denied by file, the closure files only. All paths are
    absolute.
    *Fixtures:* the deny list for 045-01's six-kind target equals a
-   hand-written list per driver; a linked-worktree target lists the main
-   `.git`; a target with no overlay has no overlay entries.
+   hand-written list per driver, `.servo/runs/` whole in both; a
+   linked-worktree target lists the main `.git`; a target with no overlay has
+   no overlay entries.
 
 2. **Claude Code launches carry the policy in one settings file.** For each
    launch the loop writes `.servo/runs/<id>/settings.<role>.json`. It holds the

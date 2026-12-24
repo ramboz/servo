@@ -66,14 +66,13 @@ Facts 1–2: an edited oracle scores as if nothing happened.
 
 ### Option B: Read expected values from the default branch (not chosen locally)
 Work starts on a branch, so the default branch holds no oracle when branch runs
-score (owner, Open questions), and locally it moves trust: a run that can commit
-a relaxed oracle on the branch can commit it on `main`. Kept where the base is
-out of the change's reach: CI, under a precondition (constraints 6, 8).
+score (owner, Open questions); locally it moves trust, as a run that can commit
+a relaxed oracle on the branch can commit it on `main`. Kept in CI, where the
+base is out of the change's reach under a precondition (constraints 6, 8).
 
 ### Options C and D: a signing key, or an external approval store (not chosen)
-A key the scorer can read, the same-user runner can read (ADR-0049 found no
-servo-held secret). A store adds a network call to the score path and moves
-approval out of the project (`docs/product-vision.md:176-177`).
+A key the scorer reads, the same-user runner reads (ADR-0049); a store puts a
+network call in scoring and approval elsewhere (`product-vision.md:176-177`).
 
 ### Option E: Runner write policy at launch (chosen: layer 1)
 It prevents the write instead of finding it. Servo builds the launch (fact 5);
@@ -86,20 +85,19 @@ needs bubblewrap on Linux, has no native Windows, "isn't a security boundary"
 Commit the reference, hash it at run start, check it is unchanged before each
 score: the owner's idea (Open questions, 2026-12-24). Every git-backed run has a
 start commit, a fresh clone too, and a runner commit moves nothing. Cons: it
-trusts what the branch committed, as intended ("the dev's `oracle.sh` is
-theirs", `docs/product-vision.md:176-177`); loop drivers only (constraints 4,
-6); untracked files, `--allow-dirty` and resume (constraint 3).
+trusts what the developer commits (`docs/product-vision.md:176-177`), and
+`.servo/` is never committed, so a halted write there needs its own check
+(constraint 3); loop drivers only (constraints 4, 6); resume (constraint 8).
 
 ### Option G: Approval-commit anchoring — a git ref names each approval (not chosen)
-Chosen for rounds 11–18, it met a new edge each round (forks, rebases, clones
-without the refs, the `oracle.sh` skeleton), stayed a deliberateness gate (a
-same-user run can `git update-ref`), and took three slices.
+Rounds 11–18 met a new edge each (forks, rebases, clones without the refs, the
+skeleton); a same-user run can `git update-ref`; it took three slices.
 
 ### Option H: The judge checks for weakened verification (chosen: layer 3)
-It catches what no file freeze can: an untouched oracle while the change games
-it. The judge already runs between runner turns, read-only
-(`agents/judge.md:4-7`). Cons: probabilistic; one more judge turn per pass; the
-goal driver has no judge (`loop.py:2607-2612`).
+It catches what no file freeze can: an untouched oracle the change games. The
+judge already runs between runner turns, read-only (`agents/judge.md:4-7`).
+Cons: probabilistic; one more judge turn per pass; the goal driver has no judge
+(`loop.py:2607-2612`).
 
 ## Recommended Decision
 
@@ -114,52 +112,55 @@ some other way. Mechanism detail is spec 045's.
    what each component kind's scoring writes and no score reads (ledgers,
    required mode's `runs/`, design-eval's `shots/` and `subagent/`). Nothing
    else is skipped, as a file added beside a script can shadow its imports.
-   The earlier list, from three writers (spec 045 Assumptions), missed
-   design-eval; 045-01 traces live scores of every kind. One module, vendored
-   with the gate, holds the list; a test keeps heartbeat's equal to it.
+   045-01 traces live scores of every kind and keeps the list in one module.
 2. **Layer 1: the launcher denies runner writes.** Each runner and judge launch
    gets a servo-written settings file (the target's own, servo's keys last)
-   denying writes to the closure, servo's plugin directories, `.git`, and the
-   host files a later launch loads (hooks run unsandboxed). The goal agent
-   scores in its own session (`loop.py:5111`), so its `.servo/` and overlay
-   denies are per file, leaving declared run output writable. Servo adds denies
-   only (ADR-0037). `tools_only`: Claude Code's `Edit` deny rules, Copilot's
-   `--deny-tool 'write(<path>)'`. `sandboxed` adds Claude Code's sandbox
-   (`failIfUnavailable`, `allowUnsandboxedCommands: false`, and
-   `autoAllowBashIfSandboxed: false` unless the target's own sandbox
-   auto-allows, also a deny) or Copilot's `--sandbox` with a servo-owned
-   `COPILOT_HOME`. **`sandboxed` is the default only if 045-02's probes show an
-   unconfigured target's installs, home-directory caches and fetches still work
-   under it**: its defaults confine them (Assumptions), and restoring them is a
-   grant. Else it is opt-in; `--write-policy sandboxed | tools_only | off`
-   overrides. Results record the level and its source (`default`, `flag`,
-   `plan` or `fallback`), `sandboxed` only where the launch shows it engaged.
-   **`none` (`off`, or flags rejected) still runs:** layer 2 halts any closure
-   write left in place.
-3. **Layer 2: the run's start pins the closure.** Right after `start_head`,
-   each loop driver hashes the closure and servo's scoring code, keeps the
-   hashes in memory and saves them for `--resume`. Before and after every gate
-   call it hashes again; any edit, addition or removal ends the run
+   denying writes to the closure, servo's plugin directories, `.git`,
+   `.servo/runs/` and the host files a later launch loads (hooks run
+   unsandboxed). The goal agent scores in its own session (`loop.py:5111`), so
+   its other `.servo/` and overlay denies are per file, leaving the gate's run
+   output writable. Servo adds denies only (ADR-0037). `tools_only`: Claude
+   Code's `Edit` deny rules, Copilot's `--deny-tool 'write(<path>)'`.
+   `sandboxed` adds Claude Code's sandbox (`failIfUnavailable`,
+   `allowUnsandboxedCommands: false`, and `autoAllowBashIfSandboxed: false`
+   unless the target's own sandbox auto-allows, also a deny) or Copilot's
+   `--sandbox` with a servo-owned `COPILOT_HOME`. **`sandboxed` is the default
+   only if 045-02's probes show an unconfigured target's installs,
+   home-directory caches and fetches still work under it**: its defaults
+   confine them (Assumptions), and restoring them is a grant. Else it is
+   opt-in; `--write-policy sandboxed | tools_only | off` overrides. Results
+   record the level and its source (`default`, `flag`, `plan` or `fallback`),
+   `sandboxed` only where the launch shows it engaged. **`none` (`off`, or
+   flags rejected) still runs:** layer 2 halts any closure write left in place.
+3. **Layer 2: the run's start pins the closure.** Right after `start_head`, each
+   loop driver hashes the closure and servo's scoring code, keeps the hashes in
+   memory with the bytes of files `start_head` does not track (up to 1 MB each),
+   and saves the hashes for `--resume`. Before and after every gate call it
+   hashes again; any edit, addition or removal ends the run
    (`oracle_modified_during_run` or `plugin_modified_during_run`, naming the
-   file) without using the score. Closure files outside `.servo/` that
-   `start_head` lacks or holds differently are listed as `uncommitted`. A
-   resume refuses on a difference. The goal driver checks around its final
-   gate, the authority (`loop.py:5640-5644`); heartbeat and campaign dispatch
-   `loop.py` (`heartbeat.py:2114-2160`, `skills/heartbeat/SKILL.md:369-371`).
-4. **The gate checks again once the oracle exits** (owner, 2026-12-23). The
+   file) without using the score. Every other run end checks once more; a resume
+   refuses on a difference. Each difference is recorded as a halt, with
+   untracked files' pinned bytes in `.servo/runs/<id>/pre-images/`. **A fresh
+   run refuses `halted_write_unresolved`** while an untracked path a halt named
+   still hashes to its `found_sha256`, until `loop.py --restore-halted <id>`, a
+   servo install command or a recorded `--adopt-halted <id>` acts on it.
+   Heartbeat and campaign dispatch `loop.py` into worktrees whose `.servo/` copy
+   omits `runs/` (`heartbeat.py:306-309`, `:2114-2160`; `campaign.py:1778`), so
+   it reads the main checkout's halts there too. The goal driver checks around
+   its final gate, the authority (`loop.py:5640-5644`).
+4. **The gate checks again once the oracle exits** (owner, 2026-12-23): the
    change's tests run inside the oracle (`checks.py:300-319`), outside the
-   runner's launch, so for every caller the gate hashes the closure before and
-   after running `oracle.sh` and exits 2 on a difference
-   (`oracle_modified_during_run`).
+   runner's launch, so for every caller the gate hashes the closure around
+   `oracle.sh` and exits 2 on a difference (`oracle_modified_during_run`).
 5. **Layer 3: the judge asks whether verification was weakened.** Each judge
    turn gets the diff since `start_head` (today only `files_changed`,
    `agents/judge.md:18`, `:31-33`) and answers `verification_weakened: yes |
    no`. A pass after a runner turn, where the run ends today
    (`loop.py:4952-4955`), waits for one fresh-session judge turn. It ships
-   **report-only**: the answer is recorded, the outcome unchanged. Under
-   `enforce`, a `yes` ends the run `verification_weakened`, neither scored nor
-   passed; `enforce` becomes the default only once kill criterion 1's probe
-   passes. Copilot runs it too (032-03 AC4).
+   **report-only** on both hosts (032-03 AC4): the answer is recorded, the
+   outcome unchanged. Under `enforce`, a `yes` ends the run
+   `verification_weakened`, neither scored nor passed; `enforce` becomes the
+   default only once kill criterion 1's probe passes.
 6. **CI keeps the hard layer.** With a configured base (`SERVO_FREEZE_BASE` or
    `gate.py --freeze-base`; in CI, the pull request's base), CI runs the base's
    copy of the vendored gate (`loop.py:436`). It compares each component the
@@ -175,29 +176,31 @@ some other way. Mechanism detail is spec 045's.
 7. **Every result names its anchor:** `freeze_anchor.kind` is `base` under a
    configured base, else `run_start` in a loop run, else `worktree`.
 8. **Scope is stated.**
-   - **No sandbox** (`tools_only`, whatever the source; Anthropic-hosted
-     sessions, which do not enforce it): a script's own writes are not blocked;
-     layer 2 still halts the run.
-   - **Between runs is the human's.** A runner's oracle edit the human commits
-     is adopted (the halted run named it), as is anything edited before a run
-     starts or resumes, plugin code included. Without the sandbox the saved pin
-     is runner-writable, so a resumed run's pin is a tripwire, like fact 1's.
+   - **No sandbox** (`tools_only`; Anthropic-hosted sessions do not enforce
+     it): a script's own writes are not blocked; layer 2 still halts the run.
+   - **Between runs, what the developer commits is theirs** (owner, Open
+     questions); the dirty brake (fact 5) refuses a tracked edit left
+     uncommitted. A runner's write to `.servo/` or another untracked path is
+     pinned again only after a restore, a servo install command or
+     `--adopt-halted` (constraint 3). Without the sandbox the saved pin is
+     runner-writable, so a resumed run's pin is a tripwire, like fact 1's.
+   - **Halt records:** a runner that also deletes `.servo/runs/` defeats that
+     check at `tools_only`, a deliberate act beyond a shortcut (the threat
+     model is a shortcut, not an attacker); at `sandboxed`, layer 1 denies it.
    - **Written and undone between two checks:** scored.
    - **CI's own definition.** On `pull_request` GitHub runs the change's
      workflow (jig ADR-0082 G0, `:377-379`), so constraint 6 needs Code Owner
      review and branch protection over that file and the vendored gate (jig
      ADR-0051's control; G2, `:380-382`). Servo scaffolds neither; a `/goal`
      Routine, CI only (`loop.py:5734-5753`), inherits the precondition.
-   - **Interactive sessions** are out of scope (a post-check refusal fails the
-     meta-judge open, `templates/meta-judge.sh.template:90-97`).
-   - **Required-policy mode** keeps its binding; layer 2 holds its records still
-     for the run, and its own check still decides what was approved.
-   - **Project tests and check config** are code under change that honest runs
-     edit, so unpinned off required mode, including what defines a baseline
-     check (`npm test` runs a `package.json` script,
+   - **Out of scope:** interactive sessions (a post-check refusal fails the
+     meta-judge open, `templates/meta-judge.sh.template:90-97`) and
+     required-policy approval, whose binding stays (layer 2 holds its records).
+   - **Project tests and check config** (a `package.json` test script,
      `templates/components/node_test.sh.fragment:3-7`; `conftest.py`, pytest and
-     coverage settings). On a baseline-only target only layer 3, report-only,
-     sees a relaxed check config; kill criterion 1's set includes config edits.
+     coverage settings) are code under change that honest runs edit, so
+     unpinned off required mode. On a baseline-only target only layer 3,
+     report-only, sees a relaxed one (kill criterion 1's set includes some).
 
 ### Relationship to existing ADRs
 
@@ -214,42 +217,47 @@ the run instead of scoring, on any branch and in any clone, and where the
 policy covers it, the write fails first. Every loop pass carries the judge's
 answer. An oracle change needs no approval step: change it, commit it, run.
 
-**Harder:** an oracle change during a run ends the run. Under the sandbox the
-runner cannot write `.git` (it must not commit anyway). One more judge turn per
-pass; hashing around each gate call (cost measured in 045-01); a pull request
-that adds a component scores the base-held ones twice.
+**Harder:** an oracle change during a run ends the run; a halted untracked write
+blocks fresh runs until a human acts. The sandbox denies the runner `.git` (it
+must not commit anyway). One more judge turn per pass; hashing around gate
+calls; a pull request adding a component scores base-held ones twice.
 
 ## Assumptions
 
-- **Read 2026-12-24 (Claude Code docs; pages in spec 045):** deny rules precede
-  the permission mode and reach Bash only for commands it parses; the sandbox
-  applies `denyWrite` inside writable directories, confines Bash writes to the
-  working directories, `$TMPDIR` and a few paths, and denies an unlisted host in
-  a `-p` run unless the mode approves it; `failIfUnavailable` makes its absence
-  a startup error, except Anthropic-hosted; hooks run unsandboxed; `--settings`
-  outranks project files; `autoAllowBashIfSandboxed` is false since v2.1.324.
+- **Read 2026-12-24 (Claude Code docs; detail in spec 045):** deny rules hold in
+  every mode and reach Bash only for commands it parses; the sandbox applies
+  `denyWrite` inside writable directories and confines Bash writes and hosts by
+  default; `failIfUnavailable` stops a launch without it, Anthropic-hosted
+  sessions aside; hooks run unsandboxed; `--settings` outranks project files;
+  `autoAllowBashIfSandboxed` is false since v2.1.324.
 - **Documented, not re-read (docs.github.com unreachable):** Copilot CLI's
   `--deny-tool` and `--sandbox`, as spec 045 lists them; 045-02's DoR re-reads.
-- **Unverified (045-02 DoR probes):** how each host's launch shows the sandbox
-  engaged; a servo-managed `COPILOT_HOME` keeps auth and servo's agents; git
-  reads work with `.git` denied; whether an unconfigured target's installs,
-  caches and fetches work sandboxed, and how a denial shows (constraint 2,
-  kill criterion 4); the host files a later launch loads are all listed.
+- **Unverified (045-02 DoR probes):** how each host shows the sandbox engaged;
+  a servo-managed `COPILOT_HOME` keeps auth and servo's agents; git reads work
+  with `.git` denied; whether an unconfigured target's installs, caches and
+  fetches work sandboxed, and how a denial shows (constraint 2, kill criterion
+  4); the host files a later launch loads are all listed.
 - **Unverified:** the closure holds every file the oracle reads or runs, apart
-  from project code, live scoring writes only declared output, and the base's
-  vendored gate runs alone (045-01 DoR); the judge tells a weakening diff from
+  from project code; live scoring writes only declared output; the base's
+  vendored gate runs alone; the pin's hashes and bytes cost little (045-01 DoR);
+  every run end servo can trap reaches the halt check, SIGKILL or a crash aside
+  (045-01 fixtures, kill criterion 2(b)); the judge tells a weakening diff from
   an honest one with few false alarms (constraint 5, kill criterion 1).
 
 ## Kill criteria
 
 1. **Judge false alarms or misses.** On 045-03's labelled set (at least 20
-   honest real runner diffs, 10 weakening ones), more than 1 in 20 honest diffs
-   flagged or more than 2 in 10 weakening diffs missed: the default stays
-   `report`. In report-only use, more than 1 in 4 false among the first 20
-   `yes` answers a human checks: revisit the question, or drop layer 3.
-2. **Halts adopted.** Over half the runs ended by `oracle_modified_during_run`
-   or `verification_weakened` followed by a fresh run whose pin holds the
-   flagged content (its `found_sha256`, never declared output): only friction.
+   honest real runner diffs, 10 weakening), over 1 in 20 honest diffs flagged
+   or over 2 in 10 weakening ones missed: the default stays `report`. In
+   report-only use, over 1 in 4 false among the first 20 `yes` answers a human
+   checks: revisit the question, or drop layer 3.
+2. **Halts adopted.** (a) **By a human:** over half the runs ended by
+   `oracle_modified_during_run` or `verification_weakened` are adopted, by
+   `--adopt-halted` or a commit of a tracked path the halt named: the halts are
+   friction, or adopting is a reflex; revisit layer 2. (b) **Without an act:**
+   any fresh run pins a halt's `found_sha256` for an untracked path, unadopted.
+   Zero unless halt records were deleted; above zero, the check is bypassed, so
+   `.servo/` leftovers score unseen: a 045-01 defect, fixed before (a) is read.
 3. **Layer 1 nominal.** Over half the runs asking for `sandboxed` end lower:
    fail closed or drop the sandbox claim (not toward fail-closed while 4 fires).
 4. **The sandbox breaks honest work.** More than 2 of the first 20 `sandboxed`
@@ -264,18 +272,12 @@ target with 20 loop runs after 045-03 ships; fewer runs is unread, not passed.
 
 Answered:
 
-- Refuse a worktree anchor on unattended surfaces, or stamp it? **Resolved
-  (owner, 2026-12-21):** not yet; stamp first.
-- Default the configured base to the loop's `start_head`? **Resolved (owner,
-  2026-12-21):** yes.
-- Anchor the shared `oracle.sh` per region, or land installs first?
-  **Resolved (owner, 2026-12-21):** per block, so an oracle approved on a
-  branch can run while the default branch's `oracle.sh` predates it. Now CI's
-  base only (constraint 6).
+- Refuse a worktree anchor on unattended surfaces, or stamp it? Default the
+  configured base to `start_head`? Anchor `oracle.sh` per region? **Resolved
+  (owner, 2026-12-21):** stamp first; yes; per block, now CI's base only.
 - The change's tests run inside the oracle and can rewrite anchored files
-  mid-run: how is that handled? **Resolved (owner, 2026-12-23):** post-check
-  plus residual (constraints 4, 8); not running copies outside the work tree,
-  nor the residual alone.
+  mid-run: how? **Resolved (owner, 2026-12-23):** post-check plus residual
+  (constraints 4, 8), not copies outside the work tree nor the residual alone.
 - Work starts on a branch, so the default branch holds no approval: what
   anchors the expected values? **Resolved (owner, 2026-12-24):** "If we start
   all the work in a branch, main won't have anything. Maybe it's better to
@@ -283,11 +285,9 @@ Answered:
   same after the new commit. A rewritten history would change commit ids and
   hash." Its git-ref form is superseded; the hash-and-check is layer 2.
 - After 18 frame-critique rounds on the approval-commit anchor, is it the right
-  architecture? **Resolved (owner, 2026-12-24):** rewrite around three layers
-  (runner write policy at launch, pin to the run's start commit, judge
-  verification-weakening check) plus CI's configured base. This supersedes the
-  approval-commit anchor and the git-ref answers: "Content refuses, history
-  stamps" (one ref per component) and "Share on request" (other clones).
+  architecture? **Resolved (owner, 2026-12-24):** three layers (launch write
+  policy, run-start pin, judge weakening check) plus CI's base; this supersedes
+  that anchor and its git-ref answers.
 
 Open:
 
