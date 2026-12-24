@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # 053-02: The worker can ask how much time is left

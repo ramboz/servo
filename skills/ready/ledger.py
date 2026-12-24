@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -410,3 +411,63 @@ def repeat_failure(entries: list, goal: str, fingerprint: str):
     if launched[last[1]].get("fingerprint") != fingerprint:
         return None
     return {"run_id": last[1], "decision": last[2]}
+
+
+# ---------------------------------------------------------------- the time limit (spec 053)
+
+def count(number, unit: str) -> str:
+    return f"{number} {unit}{'' if number == 1 else 's'}"
+
+
+# How `ready launch` starts Claude, up to the prompt: the limit is in the words themselves.
+_LIMITED = re.compile(r"g?timeout -s INT -k \d+ (\d+) claude -p ")
+
+
+def _process(pid: int) -> tuple:
+    """(parent, seconds since it started, command line). One `-o` per column: on macOS the text
+    after a `=` is the header, commas included. `etime` is `[[days-]hours:]minutes:seconds`."""
+    out = subprocess.run(["ps", "-ww", "-o", "ppid=", "-o", "etime=", "-o", "args=",
+                          "-p", str(pid)], capture_output=True, text=True, errors="replace",
+                         timeout=2).stdout
+    parent, elapsed, args = out.split("\n", 1)[0].split(None, 2)
+    days, _, clock = elapsed.rpartition("-")
+    seconds = 0
+    for part in clock.split(":"):
+        seconds = seconds * 60 + int(part)
+    return int(parent), int(days or 0) * 86400 + seconds, args
+
+
+def time_left():
+    """Whole seconds until `timeout` ends the Claude run that this process belongs to, or None if
+    that is not known. Nothing is stored: the run's own `timeout` is above this process, so runs
+    never mix, and nothing in the target can change the answer. Claude, the process below it,
+    started when the limit did; `timeout` itself may be an older shell that became it."""
+    try:
+        pid, age = os.getpid(), None
+        while pid > 0:
+            parent, seconds, args = _process(pid)
+            limit = _LIMITED.match(args)
+            if limit and age is not None:
+                return max(0, int(limit[1]) - age)
+            pid, age = parent, seconds
+    except Exception:  # no `ps`, or one that answers otherwise: never a reason to fail
+        pass
+    return None
+
+
+def time_said():
+    """The time left in words, whole minutes from 60 seconds up, or None."""
+    left = time_left()
+    if left is None:
+        return None
+    return (count(left // 60, "minute") if left >= 60 else count(left, "second")) + " left"
+
+
+def time_note() -> str:
+    """What the Stop hook adds when it blocks: a sentence, or nothing."""
+    said = time_said()
+    return f" {said}." if said else ""
+
+
+if __name__ == "__main__":  # the one command a Claude worker has for this (ready.TIME_LEFT)
+    print(time_said() or "The time left is unknown")
