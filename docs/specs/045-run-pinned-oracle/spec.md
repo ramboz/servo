@@ -34,9 +34,10 @@ start to its last score, in three layers plus CI:
   pinned bytes, and the next fresh run refuses a halted write still in place, or
   a closure change committed during the run, until a human acts. The gate
   re-hashes after `oracle.sh` exits, for every caller. Under a configured base
-  (CI, on a clone that holds `.servo/`), the base's copy of the gate compares
-  the components the base holds with it, and the base's own `oracle.sh` must
-  pass too. Every result names its anchor (`freeze_anchor`).
+  (CI, on a clone that holds `.servo/`), the base's copy of the gate reports
+  where the change alters what the base holds, and whether the base's own
+  `oracle.sh` passes, for the Code Owner review that merges it; it never
+  refuses on them. Every result names its anchor (`freeze_anchor`).
 - **045-02 — runner write policy.** The launcher denies the runner and judge
   writes to the closure, servo's code, `.git` and `.servo/runs/`, and a plain
   `git commit`, with the host's deny rules and its OS sandbox; the sandbox is
@@ -50,7 +51,8 @@ start to its last score, in three layers plus CI:
 **What it replaces.** Earlier drafts anchored the freeze to approval commits
 named by `refs/servo/approved/*`; the owner dropped that design on 2026-12-24
 (ADR-0054 Option G). Nothing here creates refs or approval commits, and
-nothing needs an approval step: change the oracle, commit it, start a run.
+nothing needs an approval step before a run: change the oracle, commit it,
+start a run. Merging it takes Code Owner review (ADR-0054 constraint 8).
 
 **Non-goals.**
 
@@ -60,7 +62,9 @@ nothing needs an approval step: change the oracle, commit it, start a run.
   during a run (servo commits nothing, so those are the runner's), from being
   pinned again without a human act.
 - **Interactive sessions and `/goal` Routines.** The meta-judge `Stop` hook gets
-  only the gate's post-check; a Routine has no servo launcher.
+  only the gate's post-check; a Routine has no servo launcher, so it has CI's
+  report plus Code Owner review, and its commits on its branch still need a
+  reviewed pull request to land.
 - **Required-policy approval.** Unchanged; 045-01 only holds its records still
   for the run.
 - **Project test files and check config** a `command`-family or baseline
@@ -72,10 +76,12 @@ nothing needs an approval step: change the oracle, commit it, start a run.
   it "isn't a security boundary"); a same-user process can still do harm
   outside the paths servo names, the host-CLI runtime outside the target
   (`~/.claude*`, the CLIs, Chromium) included, which 045-01 records unpinned.
-- **Scaffolding CI's precondition.** Code Owner review and branch protection
-  over the workflow file, the vendored gate and the host config, and
-  committing `.servo/` for CI, are the adopter's (ADR-0054 constraints 6, 8);
-  servo scaffolds no workflow or `CODEOWNERS` today.
+- **Scaffolding CI's precondition.** The required check, Code Owner review
+  with stale approvals dismissed over the workflow file, the vendored gate,
+  the host config, `oracle.sh`, the SEED-named directories, the committed
+  `.servo/` and the tracked spec-oracle directories, and committing `.servo/`
+  for CI, are the adopter's (ADR-0054 constraints 6, 8); servo scaffolds no
+  workflow or `CODEOWNERS` today.
 - **Moving run output** (ledgers, `runs/`, design-eval's `shots/`) under
   `.servo/runs/`. Not cheaper: ADR-0023 colocates ledgers, and design-eval's
   judge runs from `shots/`' parent (`skills/design-eval/score.py:226-228`,
@@ -143,7 +149,12 @@ nothing needs an approval step: change the oracle, commit it, start a run.
   Routine checklist asks whether that clone holds `.servo/install.json`
   (`docs/decisions/adr-0008-experiments/v4_routines_probe.md:38-39`), so a
   working Routine commits it although `docs/architecture.md:701` records it as
-  ignored. 045-01 AC1, AC4 and AC7 rely on this.
+  ignored. Every component install rewrites `install.json`'s `components` list
+  (`skills/_common/fidelity_eval.py:459-473`, called from
+  `skills/eval-authoring/eval_authoring.py:1374`, `:1387`), and spec-oracle
+  approval rewrites `checks.json`, stamping `approved_at`
+  (`skills/spec-oracle/oracle_overlay.py:521`). 045-01 AC1, AC4 and AC7 rely
+  on this.
 - **Probed 2026-12-22 and 2026-12-24 (Python 3.13.18, scratch directory):** an
   installed eval `score.py` loads a planted `.servo/_common/fidelity_eval.py`
   over its own copy (`skills/eval-authoring/score.py:132`), and a planted
@@ -264,7 +275,9 @@ nothing needs an approval step: change the oracle, commit it, start a run.
   that live scoring writes only declared output (045-01 DoR trace). That the
   base's vendored-gate directory runs alone outside a checkout (045-01 DoR). The
   hashing cost per gate call and the untracked bytes a pin holds (045-01 DoR).
-  The judge's false-alarm and miss rates (045-03 DoR).
+  The judge's false-alarm and miss rates (045-03 DoR). The GitHub behaviours
+  ADR-0054 constraint 8 rests on, as jig ADR-0082 states them (G0, G2, G9,
+  G10; jig spec 148-02's DoR probes them).
 - **Not enforced:** a write undone between two checks is scored; a runner
   that also deletes `.servo/runs/` halt records defeats 045-01 AC10 at
   `tools_only`; a run killed untrapped (SIGKILL, a crash) records no end and
@@ -278,37 +291,38 @@ SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
   labelled set. Neither blocks 045-01.
 - **Data** (the first split): one closure function and one pin
   (`state.json` `oracle_pin`), shared by the loop, the gate and CI (045-01).
-- **Interfaces:** the gate payload's `freeze_anchor`; reasons
-  `oracle_modified_during_run`, `plugin_modified_during_run`,
-  `oracle_modified_vs_base`, `base_components_below_threshold`,
+- **Interfaces:** the gate payload's `freeze_anchor` (with `findings` and
+  `gate`); reasons `oracle_modified_during_run`, `plugin_modified_during_run`,
   `freeze_base_invalid`, `halted_write_unresolved` (045-01),
-  `verification_weakened`, `verification_unconfirmed` (045-03); the payload's
-  `threshold_source`; `state.json` `oracle_pin`, `oracle_halt`, `write_policy`,
-  `weakening`; the verdict field `verification_weakened`; `--restore-halted`,
-  `--adopt-halted`; `--weakening-check`; `--write-policy` (plan key
-  `write_policy`); `SERVO_FREEZE_BASE` / `--freeze-base`;
+  `verification_weakened`, `verification_unconfirmed` (045-03); report
+  findings `oracle_modified_vs_base`, `base_components_below_threshold` and
+  `gate.py --report` (045-01); the payload's `threshold_source`; `state.json`
+  `oracle_pin`, `oracle_halt`, `write_policy`, `weakening`; the verdict field
+  `verification_weakened`; `--restore-halted`, `--adopt-halted`;
+  `--weakening-check`; `--write-policy` (plan key `write_policy`);
+  `SERVO_FREEZE_BASE` / `--freeze-base`;
   `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` for the oracle (045-01) and each launch
   (045-02).
 - **Paths:** loop and goal drivers; Claude Code and Copilot hosts; fresh,
   `--allow-dirty` and `--resume` runs; a prior halt or in-run commit
   unresolved, restored or adopted, in the target or a dispatch worktree;
   sandbox engaged, unavailable, Anthropic-hosted, or not requested (default,
-  flag or plan); CI base (a clone with or without `.servo/`) or none; non-git
-  target.
+  flag or plan); CI base (a clone with or without `.servo/`, a base with or
+  without the 045 gate) or none; non-git target.
 - **Rules:** any closure change during a run halts it; between runs, what the
   human commits after a run is the oracle, and a halted untracked write or an
-  in-run closure commit needs a human act;
-  `write_policy: none` runs; the sandbox is the
+  in-run closure commit needs a human act; CI's base comparison reports and
+  Code Owner review merges; `write_policy: none` runs; the sandbox is the
   default only if it keeps honest work running; report-only before enforce.
 
 **Anti-horizontal-phasing.** 045-01 alone makes a loop run halt on any oracle or
-scoring-code edit left in place, and gives CI its base check. 045-02 then makes
+scoring-code edit left in place, and gives CI its base report. 045-02 then makes
 built-in edits, and under the sandbox every shell write, fail before they land.
 045-03 adds the one check no file hash gives: whether the change gamed an
 untouched oracle. Each slice ships a behaviour a user sees.
 
 ## Slices
 
-- [045-01 — run-start pin](slice-01-run-start-pin.md) — the oracle closure less declared run output, and the host config its judges load, pinned at run start (judges without auto memory) and checked around every gate call and at run end; a halted untracked write or in-run closure commit refused at the next fresh run until a human acts; the gate's post-check for every caller; CI's configured base, run by the base's gate, with base-held components passing on their own; `freeze_anchor` on every result.
+- [045-01 — run-start pin](slice-01-run-start-pin.md) — the oracle closure less declared run output, and the host config its judges load, pinned at run start (judges without auto memory) and checked around every gate call and at run end; a halted untracked write or in-run closure commit refused at the next fresh run until a human acts; the gate's post-check for every caller; CI's base report, run by the base's gate, including base-held components scored on their own, for Code Owner review; `freeze_anchor` on every result.
 - [045-02 — runner write policy](slice-02-runner-write-policy.md) — the launcher denies runner and judge writes to the closure, servo's code, `.git` and host config; the sandbox by default only if probe A allows; `--write-policy`; `write_policy` level and source recorded per run.
 - [045-03 — judge weakening check](slice-03-judge-weakening-check.md) — the judge sees the diff since run start and answers `verification_weakened`; a pass waits for one confirming judge turn; report-only until the labelled set passes.

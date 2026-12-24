@@ -20,9 +20,10 @@ arch_review: true
 driver hashes the oracle closure, the host config its judges load and servo's
 scoring code at run start and ends the run when any of it changes around a gate
 call. The gate re-hashes once `oracle.sh` exits, for every caller. Under a
-configured base (CI), the base's copy of the gate compares the components the
-base holds with the base, and they must pass on their own. Every gate result
-names its anchor. A halted write to a file `start_head` does not track, or a
+configured base (CI), the base's copy of the gate reports where the change
+alters what the base holds, and whether the base-held components pass on their
+own, to the Code Owner review that merges it; it never refuses on them. Every
+gate result names its anchor. A halted write to a file `start_head` does not track, or a
 closure change committed during the run, is not pinned again by the next fresh
 run without a human act (ADR-0054 constraints 1, 3, 4, 6, 7 and 8).
 
@@ -83,9 +84,10 @@ commits made during the run (spec Assumptions).
   `python3 -I`. It opens nothing outside that directory, the target and the
   engine paths the SEED blocks name. **Fresh clone:** run AC7's CI step on a
   `git clone` of the fixture target, once with `.servo/` committed less run
-  output (it compares and scores), and once without (it exits 2
-  `manifest_missing`, `skills/quality-gate/gate.py:249-261`, never 0). Record
-  the results.
+  output (it reports and scores), once without (it exits 2
+  `manifest_missing`, `skills/quality-gate/gate.py:249-261`, never 0), and
+  once against a base without the 045 gate (it runs the change's copy, `gate:
+  change`). Record the results.
 - ⬜ **Cost.** Time AC1's hashing on that fixture and on servo's own checkout,
   and the bytes AC2 holds; record both. No cache keyed on mtime or size (a
   runner can set both).
@@ -257,81 +259,138 @@ commits made during the run (spec Assumptions).
    goal fixture agent that edits `oracle.sh` ends `oracle_modified_during_run`
    with no score.
 
-7. **A configured base compares what the base holds.** `gate.py --freeze-base
-   <rev>`, or `SERVO_FREEZE_BASE` (the flag wins; the loop's gate calls inherit
-   the variable), resolves `<rev>^{commit}`; failure exits 2,
-   `freeze_base_invalid`. The gate reads the base's `oracle.sh` with `git
-   --no-replace-objects show`, and for each component whose block the base
-   holds, compares the block, its `COMPONENTS` entry and each tracked closure
-   file (AC1, declared run output aside) under the directory it names with the
-   base's blobs. The skeleton check removes the blocks and entries of components
-   the base lacks from the working `oracle.sh` and compares the rest with the
-   base's file (a base with no `oracle.sh` differs). A difference exits 2,
-   `oracle_modified_vs_base`, with `path` and `region` (`skeleton`,
-   `block:<name>` or `components:<name>`); `THRESHOLD` set in the environment
-   exits 2 the same way, `region: environment`. A component the base lacks
-   scores as the branch has it. Untracked files have no base copy and are not
-   compared here (AC4 covers them).
-   **Base-held components pass on their own** (ADR-0044's "a high average
-   still buys off a failed requirement",
+7. **A configured base reports what the change alters in it, and never
+   refuses on it.** `gate.py --freeze-base <rev>`, or `SERVO_FREEZE_BASE` (the
+   flag wins; the loop's gate calls inherit the variable), resolves
+   `<rev>^{commit}`; failure exits 2, `freeze_base_invalid`. The gate reads the
+   base's `oracle.sh` with `git --no-replace-objects show` and compares with the
+   base's blobs, by `region`:
+   - **each component whose block the base holds:** the block
+     (`block:<name>`), its `COMPONENTS` entry (`components:<name>`) and each
+     tracked closure file (AC1, declared run output aside) under the directory
+     it names (`dir:<name>`);
+   - **the skeleton** (`skeleton`): the working `oracle.sh` less the blocks and
+     entries of components the base lacks, against the base's file (a base with
+     no `oracle.sh` differs);
+   - **shared `.servo/` files** (`servo`), the committed files under `.servo/`
+     outside every component directory and declared run output. `install.json`
+     is compared per component entry: a base-held component's entries (its
+     `components` and `unpriced_components` membership) must equal the base's,
+     an entry for a component the base lacks is listed under that component's
+     `branch` stamp, not as a finding, and a base-held entry the change removes
+     is a finding; its other keys are compared whole. `required-policy.json`
+     and every other such file (a planted `.servo/_common/`, required mode's
+     `.servo/required_runtime.py`) are compared whole, and are `added` when the
+     base lacks them. (Every install rewrites `install.json`, spec Assumptions,
+     so comparing it whole would flag every new component.)
+   - **the environment** (`environment`): `THRESHOLD` set there.
+   Each difference is a finding, `oracle_modified_vs_base`, with `path`,
+   `region` and `change` (`modified`, `added`, `removed`). A component the base
+   lacks scores as the branch has it, stamped `branch`. Untracked files have no
+   base copy and are not compared here (AC4 covers them).
+   **A report, not a refusal** (ADR-0054 constraint 6, aligned with jig
+   ADR-0082 point 3). Findings never set the gate's exit, for any caller: the
+   payload lists them in `freeze_anchor.findings`, and the exit is the change's
+   own score under the closed contract (`skills/quality-gate/SKILL.md:228-232`):
+   0 pass, 1 below threshold, 2 env-error. A loop run with a base still halts
+   on any change made during the run (AC3).
+   **Base-held components are scored on their own** (ADR-0044's "a high
+   average still buys off a failed requirement",
    `docs/decisions/adr-0044-required-constraints-cannot-be-averaged-away.md:65`).
    When the branch holds a component the base lacks, the gate also runs the
    base's `oracle.sh`, written to a temporary file, in the change's tree, with
-   AC4's check around it. The checks above make that file the branch's less
-   the branch-only blocks and entries (no block or template line reads its own
-   path, spec Assumptions), so it scores the base-held components with the
-   base's weights, `THRESHOLD` and single-component path. Its composite is
-   recorded as `freeze_anchor.base_composite`; its exit 1 makes the gate exit
-   1, `base_components_below_threshold`, and its exit 2 makes the gate exit 2.
-   Required mode skips this run: its binding pins `oracle.sh`
+   AC4's check around it, whose difference still exits 2 (no block or template
+   line reads its own path, spec Assumptions). It scores the base-held
+   components with the base's blocks, weights, `THRESHOLD` and single-component
+   path; a file a `dir:` or `servo` finding names is scored as the change holds
+   it. Its composite is recorded as `freeze_anchor.base_composite`. Its exit 1, or its exit 2 (as when the
+   change removed a base-held component's files), adds the finding
+   `base_components_below_threshold` (`base_composite: null` on 2) and changes
+   no exit. Required mode skips this run: its binding pins `oracle.sh`
    (`required_runtime.py:740-745`) and its required items already cannot be
    averaged away.
-   **The base's gate runs.** `skills/quality-gate/SKILL.md` gives CI's step:
-   `git --no-replace-objects archive <base> .claude/skills/servo-quality-gate/`
-   into a temporary directory, then `python3 -I -X pycache_prefix=<missing>
+   **CI's step**, which `skills/quality-gate/SKILL.md` gives: `git
+   --no-replace-objects archive <base> .claude/skills/servo-quality-gate/` into
+   a temporary directory, then `python3 -I -X pycache_prefix=<missing>
    <tmp>/.claude/skills/servo-quality-gate/gate.py . --freeze-base <base>
-   --json`. A base without the vendored gate, or with a pre-045 one, fails that
-   step; the pull request that brings it is merged knowingly. **CI's clone must
-   hold what the oracle runs:** without `.servo/install.json` the gate exits 2
-   `manifest_missing` (`skills/quality-gate/gate.py:249-261`), and a missing
-   component exits the oracle 2 (`templates/oracle.sh.template:49-55`,
-   `:77-80`). So `SKILL.md` tells a CI target to commit `.servo/` less run
-   output, as a Routine target must (spec Assumptions), and to install
-   spec-oracle blocks with `--vendor-engine` (`docs/architecture.md:262`); AC7
-   then compares those `.servo/` copies like any tracked closure file. The
-   host config CI's judges load is the change's and is not compared. AC7 holds
-   only under ADR-0054 constraint 8's precondition (Code Owner review and
-   branch protection over the workflow file, the vendored gate and that host
-   config), which servo does not scaffold.
+   --report servo-gate.json >> "$GITHUB_STEP_SUMMARY"`, and upload
+   `servo-gate.json` as an artifact. `--report <file>` writes the JSON payload
+   to `<file>` and prints one Markdown line per finding (`reason`, `path`,
+   `region`, `change`) and both composites to stdout.
+   - **Exit codes.** The step exits as the gate does: 0 or 1 on the change's
+     own score, whatever it reports, and 2 only when it cannot report
+     (`freeze_base_invalid`, `manifest_missing`,
+     `skills/quality-gate/gate.py:249-261`, or another env-error on the
+     change's own score), after writing what it has. ADR-0054 constraint 8
+     requires the check, so a 2 blocks instead of passing unseen, and the pull
+     request that fixes the setup reports.
+   - **A base without the 045 gate** (the archive fails, or lacks AC1's module:
+     the pull request that brings or upgrades the gate) is not a 2, which would
+     deadlock that pull request under a required check. The step runs the
+     change's own `.claude/skills/servo-quality-gate/gate.py` instead, and the
+     payload records `freeze_anchor.gate: change` (else `base`), jig ADR-0082
+     point 1's stated fallback. That pull request edits the vendored gate, a
+     Code Owner path.
+   - **CI's clone must hold what the oracle runs:** without
+     `.servo/install.json` the gate exits 2 `manifest_missing`, and a missing
+     component exits the oracle 2 (`templates/oracle.sh.template:49-55`,
+     `:77-80`). So `SKILL.md` tells a CI target to commit `.servo/` less run
+     output, as a Routine target must (spec Assumptions), and to install
+     spec-oracle blocks with `--vendor-engine` (`docs/architecture.md:262`).
+     The host config CI's judges load is the change's and is not compared.
+   - **The merge control** is ADR-0054 constraint 8's, which `SKILL.md`
+     states and servo does not scaffold: the check required, and Code Owner
+     review from the base `CODEOWNERS`, stale approvals dismissed, over the
+     workflow file, `.claude/skills/servo-quality-gate/`, the host config
+     (AC1), `oracle.sh`, the directories its SEED blocks name, the committed
+     `.servo/` and every tracked `<spec_dir>/oracle/` directory (ADR-0023), so
+     the directory a new spec-oracle block names is owned too.
    *Fixtures:* a branch adding a new component scores with it stamped
-   `branch`; a branch-only component of weight 10 scoring 1.0 beside a failing
-   base-held one exits 1 `base_components_below_threshold` while the branch's
-   composite passes; a base with one component and a branch adding a second
-   scores the base's single-component path; a branch that changes `THRESHOLD`
-   refuses `region: skeleton`; `THRESHOLD=0` in the environment refuses
-   `region: environment`; a branch that relaxes a base-held `checks.json`
-   refuses with its path; a branch that removes a base-held block refuses; a
-   base with no `oracle.sh` refuses `region: skeleton`; the base's gate copy,
-   run on a branch whose own `gate.py` skips the comparison, still refuses; an
-   unknown rev refuses `freeze_base_invalid`; a `git replace` of the base's
-   `oracle.sh` blob does not change the comparison; a clone without `.servo/`
-   exits 2 `manifest_missing`; with `.servo/` committed, a branch that edits a
-   base-held `.servo/<eval>/config.json` refuses with its path, and a line the
-   branch appends to a spec-oracle `ledger.jsonl` does not.
+   `branch`, and its new `install.json` entry is listed under that stamp, not
+   as a finding; a branch-only component of weight 10 scoring 1.0 beside a
+   failing base-held one reports `base_components_below_threshold` and exits 0
+   on the branch's passing composite; a base with one component and a branch
+   adding a second scores the base's single-component path; a branch that
+   changes `THRESHOLD` reports `region: skeleton`; `THRESHOLD=0` in the
+   environment reports `region: environment`; **a legitimate re-approval** (a
+   base-held spec-oracle `checks.json` re-approved, its `approved_at`
+   restamped, `skills/spec-oracle/oracle_overlay.py:521`, with code that passes
+   it) reports `oracle_modified_vs_base` with its path and exits 0; **a
+   runner-relaxed base-held `checks.json`** is reported `oracle_modified_vs_base`,
+   `region: dir:<name>`, with its path; a branch that removes a base-held block
+   reports it, and one that also deletes that component's directory and adds a
+   component reports `base_components_below_threshold` with `base_composite:
+   null`; a base with
+   no `oracle.sh` reports `region: skeleton`; the base's gate copy, run on a
+   branch whose own `gate.py` skips the comparison, still reports; a base
+   without the 045 gate runs the change's copy and records `gate: change`; an
+   unknown rev exits 2 `freeze_base_invalid`; a `git replace` of the base's
+   `oracle.sh` blob does not change the comparison; **a clone without
+   `.servo/` exits 2 `manifest_missing`**; with `.servo/` committed, a branch
+   that edits a base-held `.servo/<eval>/config.json` reports its path, a line
+   appended to a spec-oracle `ledger.jsonl` does not, an eval install leaves
+   the base-held `install.json` entries unreported, and a removed base-held
+   entry, an edited `required-policy.json` and a planted
+   `.servo/_common/fidelity_eval.py` (`added`) are reported; `--report` writes
+   the payload and one summary line per finding; a loop run with
+   `SERVO_FREEZE_BASE` set, whose base-held block changed before the run,
+   scores and records the finding.
 
 8. **Every gate result names its anchor.** The gate payload carries
    `threshold_source: environment | oracle_default` beside `threshold` (required
    mode already records the same as `threshold_override`,
    `skills/quality-gate/required_runtime.py:736-737`) and `freeze_anchor:
-   {kind, commit, caller, components?, base_composite?, start_head?,
-   uncommitted?, write_policy?, reason?}` (both additive, ADR-0002). `kind` is
+   {kind, commit, caller, gate?, components?, findings?, base_composite?,
+   start_head?, uncommitted?, write_policy?, reason?}` (both additive,
+   ADR-0002). `kind` is
    `base` under a configured base (with `components`: `base` or `branch` each),
    else `run_start` when the loop passes its pin label, else `worktree` with
    `reason: no_pin`. The loop passes the label in `SERVO_RUN_PIN` (JSON:
    `caller`, `start_head`, `uncommitted`, `write_policy`), and also when a base
    is configured. Each `oracle_score_history` entry repeats the payload's
    `freeze_anchor` (additive, ADR-0004). Every refusal in this slice carries
-   `reason`, `path`, `caller` and, for AC7, `region`. *Fixtures:* one payload
+   `reason`, `path` and `caller`; every AC7 finding carries `reason`, `path`,
+   `region` and `change`. *Fixtures:* one payload
    per `kind`; the history entry matches the payload; a run with `THRESHOLD`
    set records `threshold_source: environment`.
 
@@ -376,7 +435,8 @@ commits made during the run (spec Assumptions).
       commits stay on its branch, which the next provisioning resets
       (`git worktree add -B`, `skills/heartbeat/heartbeat.py:1839`,
       `skills/heartbeat/campaign.py:1773`); merging that branch is the
-      developer's commit, and AC7 checks it in CI.
+      developer's commit, which AC7 reports in CI to the Code Owner review that
+      merges it.
     - **Restore: `loop.py <target> --restore-halted <id>`**, which starts no
       run. For each untracked path halt `<id>` named that still hashes to
       `found_sha256`, it writes the pre-image back (`modified`, `removed`) or
@@ -475,8 +535,10 @@ eval, edits a hook or CLAUDE.md a judge loads or edits servo's `checks.py`, and
 leaves it in place, ends with that path named instead of a score, on any branch
 and in any clone; the next fresh run refuses a `.servo/` leftover, or an oracle
 edit the runner committed, until a human acts, heartbeat dispatches included;
-and CI, running the base's gate, refuses a pull request that changes a base-held
-component or the skeleton, or whose base-held components fail on their own.
+and CI, running the base's gate, reports a pull request's changes to a
+base-held component, the skeleton or a shared `.servo/` file, and base-held
+components failing on their own, to the Code Owner review that merges it, while
+a legitimate re-approval stays green.
 
 ### Deviation log (after reconciliation)
 
