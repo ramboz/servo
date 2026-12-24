@@ -114,6 +114,8 @@ def test_the_other_hosts_are_told_no_limit(target, tmp_path, host, args):
         out = launch(target, host, *args)
         printed.append(words(out) and out.stdout.replace(ledger_of(target)[-1]["run_id"], "ID"))
     assert printed[0] == printed[1]
+    if host == "codex":
+        assert shlex.split(printed[1])[-3:] == ["codex", "exec", "Make tests pass."]
     for word in ("minute", "interrupted", "timeout -s"):
         assert word not in printed[1], word
 
@@ -189,10 +191,10 @@ def test_long_runs_are_counted_in_days_and_hours(current, tmp_path):
 
 
 def test_each_run_counts_from_its_own_start(current, tmp_path):
-    """Two worktrees of one repository, the same limit, started 5 seconds apart and asked at the
+    """Two worktrees of one repository, the same limit, started 10 seconds apart and asked at the
     same moment. The second command waited since it was printed, in the shell that then became
     it, and still starts with the full limit."""
-    limit(current, 63 / 60)
+    limit(current, 68 / 60)  # room for 8 seconds of a slow machine
     other = tmp_path / "other"
     subprocess.run(["git", "-C", str(current), "worktree", "add", "-q", str(other)], check=True)
     printed = []
@@ -205,7 +207,7 @@ def test_each_run_counts_from_its_own_start(current, tmp_path):
     env = worker(tmp_path, f"touch started\nwhile [ ! -e '{go}' ]; do sleep 0.05; done\n"
                            f"{ready.TIME_LEFT}\n")
     first = start(current, printed[0], env)
-    second = start(other, "sleep 5; exec " + printed[1], env)
+    second = start(other, "sleep 10; exec " + printed[1], env)
     deadline = time.monotonic() + 30
     while not (other / "started").exists() and time.monotonic() < deadline:
         time.sleep(0.05)
