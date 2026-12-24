@@ -34,8 +34,9 @@ start to its last score, in three layers plus CI:
   anchor (`freeze_anchor`).
 - **045-02 — runner write policy.** The launcher denies the runner and judge
   writes to the closure, servo's code and `.git`, with the host's deny rules
-  and, where it can run, its OS sandbox. Every result records the level that
-  engaged.
+  and its OS sandbox; the sandbox is the default only if a probe shows it
+  keeps an unconfigured target's honest work running, else `--write-policy
+  sandboxed` asks for it. Every result records the level and why.
 - **045-03 — judge weakening check.** The judge sees the diff since run start
   and answers whether the change weakened verification. A pass waits for that
   answer. Report-only until a labelled set says the judge is accurate enough.
@@ -53,8 +54,11 @@ nothing needs an approval step: change the oracle, commit it, start a run.
   only the gate's post-check; a Routine has no servo launcher.
 - **Required-policy approval.** Unchanged; 045-01 only holds its records still
   for the run.
-- **Project test files** a `command`-family or baseline component runs. They
-  are code under change; 045-03 is their only check.
+- **Project test files and check config** a `command`-family or baseline
+  component runs, including the config a baseline check is defined by (the
+  `package.json` test script, `conftest.py`, pytest and coverage settings,
+  per `templates/components/*.sh.fragment`). They are code under change, and
+  honest runs edit them; 045-03 is their only check.
 - **A security boundary.** The sandbox is defense in depth (Claude Code's docs:
   it "isn't a security boundary"); a same-user process can still do harm
   outside the paths servo names.
@@ -108,8 +112,8 @@ nothing needs an approval step: change the oracle, commit it, start a run.
   `skills/spec-oracle/oracle_overlay.py:88`). 045-02 relies on this.
 - **Read 2026-12-24 (Claude Code docs at https://code.claude.com/docs/en/:
   `permissions`, `agent-sdk/permissions`, `sandboxing`, `sandbox-reference`,
-  `sandbox-setup`, `settings`, `settings-reference`, `sandbox-admin-config`;
-  local CLI 2.1.358):**
+  `sandbox-setup`, `settings`, `settings-reference`, `sandbox-admin-config`,
+  `headless`; local CLI 2.1.358):**
   - deny rules are evaluated before the permission mode and hold under
     `bypassPermissions`; `Edit(...)` rules cover every built-in edit tool;
   - in Bash, `Edit` rules cover only commands Claude Code parses (redirects,
@@ -128,6 +132,15 @@ nothing needs an approval step: change the oracle, commit it, start a run.
     unsandboxed retry and makes repository entries that loosen the sandbox
     ignored;
   - hooks, MCP servers and excluded commands run outside the sandbox;
+  - by default sandboxed Bash writes only paths such as the working
+    directories, `$TMPDIR`, `/tmp/claude` and `~/.npm/_logs`, and other
+    home-directory writes "can fail"; the allowed-host list starts empty, and an
+    unlisted host is asked about in Manual and `acceptEdits` mode (a `-p` run
+    denies what needs approval), blocked under `dontAsk` and allowed under
+    `bypassPermissions`;
+  - `sandbox.autoAllowBashIfSandboxed` defaults to `false` since v2.1.324
+    (`true` before); Claude Code applies a repository's value even when it
+    ignores the repository's other loosening entries;
   - blocking `.git` writes makes `git commit` fail; a linked worktree needs
     the main repository's `.git` blocked.
 - **Documented, not re-read this round (docs.github.com unreachable from this
@@ -145,10 +158,11 @@ nothing needs an approval step: change the oracle, commit it, start a run.
   https://docs.github.com/en/copilot/reference/hooks-reference).
 - **Unverified:** how each host's launch shows the sandbox engaged; that a
   servo-managed `COPILOT_HOME` keeps the user's auth and servo's agents; that
-  git reads work with `.git` denied; that hosts the target's own settings allow
-  stay reachable from a sandboxed runner (045-02 DoR). That the closure holds every file the oracle
-  reads or runs (045-01 test). The hashing cost per gate call (045-01 DoR).
-  The judge's false-alarm and miss rates (045-03 DoR).
+  git reads work with `.git` denied; whether an unconfigured target's installs,
+  home-directory caches and fetches work sandboxed, and how a sandbox denial
+  shows (045-02 probe A, which sets the default). That the closure holds every
+  file the oracle reads or runs (045-01 test). The hashing cost per gate call
+  (045-01 DoR). The judge's false-alarm and miss rates (045-03 DoR).
 - **Not enforced:** a write undone between two checks is scored (ADR-0054
   constraint 8).
 
@@ -165,23 +179,24 @@ SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
   `oracle_modified_vs_base`, `freeze_base_invalid` (045-01),
   `verification_weakened`, `verification_unconfirmed` (045-03); `state.json`
   `oracle_pin`, `write_policy`, `weakening`; the verdict field
-  `verification_weakened`; `--weakening-check`; `SERVO_FREEZE_BASE` /
-  `--freeze-base`.
+  `verification_weakened`; `--weakening-check`; `--write-policy` (plan key
+  `write_policy`); `SERVO_FREEZE_BASE` / `--freeze-base`.
 - **Paths:** loop and goal drivers; Claude Code and Copilot hosts; fresh,
-  `--allow-dirty` and `--resume` runs; sandbox engaged, unavailable, or
-  Anthropic-hosted; CI base or none; non-git target.
+  `--allow-dirty` and `--resume` runs; sandbox engaged, unavailable,
+  Anthropic-hosted, or not requested (default, flag or plan); CI base or none;
+  non-git target.
 - **Rules:** any closure change during a run halts it; between runs, the
-  human's tree is the oracle; `write_policy: none` runs; report-only before
-  enforce.
+  human's tree is the oracle; `write_policy: none` runs; the sandbox is the
+  default only if it keeps honest work running; report-only before enforce.
 
-**Anti-horizontal-phasing.** 045-01 alone makes a loop run halt on any oracle
-or scoring-code edit left in place, and gives CI its base check. 045-02 then
-makes most such writes fail before they land. 045-03 adds the one check no file
-hash gives: whether the change gamed an untouched oracle. Each slice ships a
-behaviour a user sees.
+**Anti-horizontal-phasing.** 045-01 alone makes a loop run halt on any oracle or
+scoring-code edit left in place, and gives CI its base check. 045-02 then makes
+built-in edits, and under the sandbox every shell write, fail before they land.
+045-03 adds the one check no file hash gives: whether the change gamed an
+untouched oracle. Each slice ships a behaviour a user sees.
 
 ## Slices
 
 - [045-01 — run-start pin](slice-01-run-start-pin.md) — the oracle closure, pinned at run start and checked around every gate call; the gate's post-check for every caller; CI's configured base; `freeze_anchor` on every result.
-- [045-02 — runner write policy](slice-02-runner-write-policy.md) — the launcher denies runner and judge writes to the closure, servo's code, `.git` and host config; `write_policy` recorded per run.
+- [045-02 — runner write policy](slice-02-runner-write-policy.md) — the launcher denies runner and judge writes to the closure, servo's code, `.git` and host config; the sandbox by default only if probe A allows; `--write-policy`; `write_policy` level and source recorded per run.
 - [045-03 — judge weakening check](slice-03-judge-weakening-check.md) — the judge sees the diff since run start and answers `verification_weakened`; a pass waits for one confirming judge turn; report-only until the labelled set passes.

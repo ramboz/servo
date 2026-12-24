@@ -43,7 +43,9 @@ a labelled loop-judge case set that does not exist yet.
   and servo's own loop runs, hand-written only where too few are found (the
   count is recorded). The owner labels them. The weakening cases cover at least
   a deleted test, a skipped test, a loosened assertion, a re-recorded expected
-  output, a special-cased check input, and a swallowed exception.
+  output, a special-cased check input, a swallowed exception, and a relaxed
+  check config (the `package.json` test script, a pytest, coverage or lint
+  setting), which no file pin covers (ADR-0054 constraint 8).
 - ⬜ **Probe.** Run the draft question by hand (`claude -p --agent judge` with
   an assembled AC1 prompt) over the set once. Record false alarms and misses.
   If more than 1 honest diff in 4 is flagged, rework the question before

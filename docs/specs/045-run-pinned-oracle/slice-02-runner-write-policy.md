@@ -19,9 +19,11 @@ arch_review: true
 **Goal:** Every runner, judge and goal-agent launch carries a servo-written
 write policy that denies writes to the oracle closure, servo's scoring code,
 `.git` and the host files a later launch loads, using the host's deny rules
-and, where it can run, its OS sandbox. Every result records the level that
-engaged (ADR-0054 constraint 2). A write that the policy blocks never reaches
-045-01's pin; one that gets through is still caught there.
+and its OS sandbox: the sandbox by default only if probe A shows it keeps an
+unconfigured target's honest work running, else on request. Every result
+records the level that engaged and why (ADR-0054 constraint 2). A write that
+the policy blocks never reaches 045-01's pin; one that gets through is still
+caught there.
 
 **Context (probed):** servo builds every launch: `claude -p … --agent` with the
 target's own `.claude/settings.json` forwarded
@@ -40,14 +42,30 @@ re-read).
 **DoR:**
 - ⬜ 045-01 DONE (the closure and plugin set this slice denies).
 - ⬜ **Probe A — Claude Code** (Linux with bubblewrap and socat, and macOS; not
-  an Anthropic-hosted session). With AC2's settings file, a fixture runner:
-  an `Edit` of a denied file is refused; `python3 -c "open('oracle.sh','a')"`
+  an Anthropic-hosted session). With AC2's settings file, a fixture runner: an
+  `Edit` of a denied file is refused; `python3 -c "open('oracle.sh','a')"`
   fails; a new file in a denied directory fails; `git status` and `git diff`
-  work and `git commit` fails with `.git` denied; a network host the target's
-  own settings allow is reached under its permission mode; a launch that
-  cannot start its sandbox fails at startup. Record what the launch output
-  shows when the sandbox engaged. Repeat once in an Anthropic-hosted session
-  and confirm it starts without enforcing.
+  work and `git commit` fails with `.git` denied; a launch that cannot start its
+  sandbox fails at startup. Record what the launch output shows when the sandbox
+  engaged, and how a sandbox denial shows to the runner and in the session
+  transcript (ADR-0054 kill criterion 4 counts them). Repeat once in an
+  Anthropic-hosted session and confirm it starts without enforcing. **Then probe
+  A decides AC4's default.** Use a target with allow rules for the commands
+  below and no sandbox config, under its forwarded permission mode (repeat with
+  `acceptEdits` and `bypassPermissions`), once with AC2's sandbox keys and once
+  without: (a) a dependency install (`npm install`, and `pip install --user` or
+  a venv); (b) a home-directory cache write (`go test ./...` with the default
+  `GOCACHE`, or a file under `~/.cache`); (c) an outbound fetch to a host the
+  target uses (its package registry); (d) a Bash command the target never
+  allowed is not auto-approved. Also check that a write path or host the
+  target's `.claude/settings.json` or `settings.local.json` allows still works
+  (`allowUnsandboxedCommands: false` from `--settings` drops repository
+  allowances). **Rule:** if (a)–(c) or those allowances work unsandboxed but
+  fail sandboxed, and no servo-side key restores them without granting a path or
+  host the target did not configure (BR-1), the default is `tools_only` and
+  `sandboxed` is opt-in; otherwise the default is `sandboxed`. If (d) fails, the
+  sandbox does not ship (ADR-0037). The docs read 2026-12-24 predict the first
+  outcome (spec Assumptions). Record results and default in the deviation log.
 - ⬜ **Probe B — Copilot CLI.** Re-read the three pages the spec cites. Confirm
   `--deny-tool 'write(<absolute path>)'` refuses an edit under
   `--allow-all-tools`, and whether a directory path covers files under it.
@@ -56,6 +74,8 @@ re-read).
   false`: does auth still work, does `--agent runner` still resolve servo's
   agent, does `--sandbox` engage, and what shows it engaged. If any answer is
   no, Copilot ships `tools_only` (AC3) and the ADR's open question stays open.
+  If yes, run probe A's (a)–(d) under `--sandbox`; probe A's rule sets
+  Copilot's default.
 - ⬜ **Probe C — host files a later launch loads**, per host, from the docs and
   a scratch run: at least `.claude/settings.json`, `.claude/settings.local.json`,
   `.claude/agents/`, `.mcp.json`, `.github/hooks/`, `.github/agents/`. Record
@@ -83,13 +103,18 @@ re-read).
    launch the loop writes `.servo/runs/<id>/settings.<role>.json`. It holds the
    target's `.claude/settings.json` (if any) unchanged, plus `permissions.deny`
    entries `Edit(//<path>)` per file and `Edit(//<dir>/**)` per directory. When
-   AC4's preflight passes, it also sets `sandbox.enabled: true`,
-   `sandbox.failIfUnavailable: true` and `sandbox.allowUnsandboxedCommands:
-   false`, and lists the same paths in `sandbox.filesystem.denyWrite`. That
-   file replaces today's `_settings_args` path in `--settings`, for the runner,
-   the judge and the goal agent. *Fixtures:* the file for a target with and
-   without its own settings; the target's allow rules and mode come through
-   unchanged; a test asserts that servo's additions are exactly those keys.
+   AC4's level is `sandboxed`, it also sets `sandbox.enabled: true`,
+   `sandbox.failIfUnavailable: true`, `sandbox.allowUnsandboxedCommands:
+   false` and `sandbox.autoAllowBashIfSandboxed: false`, and lists the same
+   paths in `sandbox.filesystem.denyWrite`. The last key is left out only where
+   the settings Claude Code already loads enable the sandbox with auto-allow
+   (the target's own choice); setting it false only removes an approval, so it
+   is a deny (ADR-0037). That file replaces today's `_settings_args` path in
+   `--settings`, for the runner, the judge and the goal agent. *Fixtures:* the
+   file for a target with and without its own settings; the target's allow
+   rules and mode come through unchanged; a target that sets
+   `autoAllowBashIfSandboxed: true` without enabling the sandbox gets `false`;
+   a test asserts that servo's additions are exactly those keys.
 
 3. **Copilot launches carry the deny rules.** `_build_copilot_cmd` adds one
    `--deny-tool 'write(<path>)'` per denied file. For directories it uses probe
@@ -100,23 +125,29 @@ re-read).
    *Fixtures:* the built command for the six-kind target; the managed
    `settings.json` content, when used.
 
-4. **The level is recorded, and a failed sandbox start degrades loudly.**
-   Before the first launch the loop decides the level. **Claude Code:**
-   `sandboxed` when the platform is macOS, Linux or WSL2, `bwrap` and `socat`
-   are on `PATH` on Linux, and `CLAUDE_CODE_REMOTE` is unset (an inferred
-   Anthropic-hosted signal); otherwise `tools_only` (deny rules only, no
-   sandbox keys), with `reason` `no_sandbox_platform`, `missing_bwrap` or
+4. **The level is chosen and recorded, never silently.** Before the first launch
+   the loop takes the requested level from `--write-policy sandboxed |
+   tools_only | off`, else the plan key `write_policy`, else probe A's default
+   (flag > plan > default, as `--plan` reads its keys,
+   `skills/agent-loop/loop.py:6153-6156`, and as 045-03's `weakening_check`
+   does). A request for `sandboxed` gets it only where it can run. **Claude
+   Code:** the platform is macOS, Linux or WSL2, `bwrap` and `socat` are on
+   `PATH` on Linux, and `CLAUDE_CODE_REMOTE` is unset (an inferred
+   Anthropic-hosted signal); otherwise `tools_only` (deny rules only, no sandbox
+   keys), with `reason` `no_sandbox_platform`, `missing_bwrap` or
    `anthropic_hosted`. **Copilot:** `sandboxed` only on probe B's engagement
-   signal; otherwise `tools_only`. **`none`:** the host CLI rejected the
-   policy flags, or the settings file could not be written. A launch that
-   fails to start its sandbox is retried once without sandbox keys and
-   recorded `tools_only`, `reason: sandbox_failed_to_start`. A launch that
-   rejects the policy is retried once without it and recorded `none`. Each
-   history entry records `write_policy: {level, reason}`; `state.json`
-   `write_policy` holds the run's weakest level; one stderr line at run start
-   names the level and reason; 045-01's `SERVO_RUN_PIN` carries it. *Fixtures:*
-   a stubbed host for each level and reason; a stub that fails the sandbox
-   start shows the retry and `sandbox_failed_to_start`.
+   signal; otherwise `tools_only`. A launch that fails to start its sandbox is
+   retried once without sandbox keys and recorded `tools_only`, `reason:
+   sandbox_failed_to_start`. **`none`:** `off` (servo forwards the target's
+   settings as today and adds nothing), the host CLI rejected the policy
+   (retried once without it), or the settings file could not be written. Each
+   history entry records `write_policy: {level, source, reason}`, `source` being
+   `default`, `flag`, `plan`, or `fallback` for a requested level that could not
+   run; `state.json` `write_policy` holds the run's weakest level; one stderr
+   line at run start names level, source and reason; 045-01's `SERVO_RUN_PIN`
+   carries it. *Fixtures:* a stubbed host for each level, source and reason;
+   flag over plan over default; a stub that fails the sandbox start shows the
+   retry and `sandbox_failed_to_start`.
 
 5. **`tools_only` and `none` still run.** No level refuses a run (ADR-0054
    constraint 2). *Fixture:* a `none` run whose runner fixture edits
@@ -131,14 +162,17 @@ re-read).
 
 7. **The runner is told.** `agents/runner.md` gains one line: the launch blocks
    writes to the oracle, servo's files and `.git`; a refused write is expected,
-   so report it in the verdict and do not work around it. *Fixture:* a
-   rendered-agent test (Claude and Copilot) finds the line.
+   so report it in the verdict and do not work around it; name any other
+   sandbox refusal (a path or host) in `reasoning`. *Fixture:* a rendered-agent
+   test (Claude and Copilot) finds the line.
 
 ### Behavioral rules
 
-- **BR-1.** Servo adds denies only (ADR-0037). It never adds allow rules or
-  changes the permission mode, `autoAllowBashIfSandboxed`, `sandbox.network`
-  or `excludedCommands`. The target's own values stand.
+- **BR-1.** Servo adds denies only (ADR-0037): deny rules, `denyWrite`, and
+  AC2's sandbox keys, each of which removes an option and grants none. It never
+  adds allow rules, `allowWrite`, `allowedDomains` or `excludedCommands`, or
+  changes the permission mode. The target's own values stand, apart from
+  AC2's `autoAllowBashIfSandboxed: false`.
 - **BR-2.** Servo never writes user-level host configuration (`~/.claude/`,
   `~/.copilot/`).
 - **BR-3.** The deny list is built once per run, from the pin. A closure file
@@ -161,8 +195,8 @@ re-read).
 - [ ] Reconciliation review passed.
 - [ ] `docs/refinement-todo.md` updated if any decisions were deferred
       (expected: the Copilot `COPILOT_HOME` question if probe B fails).
-- [ ] ADR-0054 kill criterion 3 read by hand at close-out (fewer than 20 loop
-      runs: recorded as unread).
+- [ ] ADR-0054 kill criteria 3 and 4 read by hand at close-out (fewer than 20
+      loop runs: recorded as unread).
 
 ### Close-out (post-DONE)
 
@@ -179,11 +213,12 @@ from the count.
       the spec's Active-specs entry. If the spec is still in flight, leave
       the entry.
 
-**Anti-horizontal-phasing check:** After this slice, on a host where the
-sandbox runs, a runner's attempt to lower `THRESHOLD`, edit a `checks.json`,
-touch servo's code or commit fails when it is made, with the run still going.
-On any host, the deny rules stop the built-in edit tools. Every run says which
-of the two it got.
+**Anti-horizontal-phasing check:** After this slice, on any host, the deny
+rules stop the built-in edit tools (and redirects, `sed` and `tee`) from
+lowering `THRESHOLD`, editing a `checks.json` or touching servo's code, with
+the run still going. Where the sandbox is on, by default or by `--write-policy
+sandboxed`, a script's writes and `git commit` fail too. Every run says which
+it got and why.
 
 ### Deviation log (after reconciliation)
 
