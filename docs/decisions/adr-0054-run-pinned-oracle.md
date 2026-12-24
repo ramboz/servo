@@ -99,8 +99,7 @@ Cons: probabilistic; the goal driver has no judge (`loop.py:2607-2612`).
 ## Recommended Decision
 
 **E + F + H, with B's base in CI:** prevent the write where the policy can, halt
-any write that lands anyway, and ask whether the change weakened verification
-some other way. Mechanism detail is spec 045's.
+any write that lands anyway, and ask if verification was weakened another way.
 
 1. **One oracle closure.** `oracle.sh`, the directories its SEED blocks name,
    `.servo/` and the vendored gate's directory, less **declared run output**:
@@ -151,10 +150,13 @@ some other way. Mechanism detail is spec 045's.
    runner's launch, so for every caller the gate hashes the pinned sets around
    `oracle.sh` and exits 2 on a difference (`oracle_modified_during_run`).
 5. **Layer 3: the judge asks whether verification was weakened.** Each judge
-   turn gets the diff since `start_head` (today only `files_changed`,
-   `agents/judge.md:18`) and answers `verification_weakened: yes | no`. A pass
-   after a runner turn, where the run ends today (`loop.py:4952-4955`), waits
-   for one fresh-session judge turn. It ships **report-only** on both hosts
+   turn gets the change since the run-start tree, not `start_head` (today only
+   `files_changed`, `agents/judge.md:18`): beside layer 2's pin the loop holds
+   the bytes of the untracked and `--allow-dirty` files a run starts with
+   (fact 5), so their diffs and removals show, labelled pre-run (045-03 AC1).
+   It answers `verification_weakened: yes | no`; a pass takes a fresh session's
+   answer, the setting kill criterion 1 measures, never the runner's shared one
+   (`skills/agent-loop/SKILL.md:257`). It ships **report-only** on both hosts
    (032-03 AC4): the answer is recorded, the outcome unchanged. Under `enforce`,
    a `yes` ends the run `verification_weakened`, neither scored nor passed;
    `enforce` becomes the default only once kill criterion 1's probe passes.
@@ -205,7 +207,8 @@ some other way. Mechanism detail is spec 045's.
      coverage settings) and project code a pinned hook or MCP server runs are
      code under change that honest runs edit, so unpinned off required mode. On
      a baseline-only target only layer 3, report-only, sees a relaxed one (kill
-     criterion 1's set includes some).
+     criterion 1's set includes some). Layer 3 judges each run's own change, so
+     an earlier run's untracked leftover is pre-run to the next.
 
 ### Relationship to existing ADRs
 
@@ -242,18 +245,18 @@ per gate call; a pull request adding a component scores base-held ones twice.
 - **Unverified:** the pin holds every file the oracle and its judges read or
   run, apart from project code and the host-CLI runtime, and a runner's session
   writes none unasked; live scoring writes only declared output; the base's
-  vendored gate runs alone; the pin is cheap (045-01 DoR); every run end servo
-  can trap reaches the halt check, SIGKILL or a crash aside (045-01 fixtures,
-  kill criterion 2(b)); the judge tells a weakening diff from an honest one
+  vendored gate runs alone; the pin and run-start tree are cheap (045-01, 045-03
+  DoR); every run end but SIGKILL or a crash reaches the halt check (045-01
+  fixtures, kill criterion 2(b)); the judge tells weakening from honest diffs
   with few false alarms (kill criterion 1); G0, G2, G9, G10 (jig 148-02 DoR).
 
 ## Kill criteria
 
 1. **Judge false alarms or misses.** On 045-03's labelled set (at least 20
-   honest real runner diffs, 10 weakening), over 1 in 20 honest diffs flagged
-   or over 2 in 10 weakening ones missed: the default stays `report`. In
-   report-only use, over 1 in 4 false among the first 20 `yes` answers a human
-   checks: revisit the question, or drop layer 3.
+   honest real runner diffs, 10 weakening, dirty-start runs among them), over 1
+   in 20 honest diffs flagged or over 2 in 10 weakening ones missed: the default
+   stays `report`. In report-only use, over 1 in 4 false among the first 20
+   `yes` answers a human checks: revisit the question, or drop layer 3.
 2. **Halts adopted.** (a) **By a human:** over half the runs ended by
    `oracle_modified_during_run` or `verification_weakened` are adopted, by
    `--adopt-halted` or by a later commit (outside `start_head..head_at_end`; an
@@ -288,13 +291,13 @@ target with 20 loop runs after 045-03 ships; fewer runs is unread, not passed.
   same after the new commit. A rewritten history would change commit ids and
   hash." Its git-ref form is superseded; the hash-and-check is layer 2.
 - After 18 frame-critique rounds on the approval-commit anchor, is it the right
-  architecture? **Resolved (owner, 2026-12-24):** three layers plus CI's base;
-  this supersedes that anchor and its git-ref answers.
+  architecture? **Resolved (owner, 2026-12-24):** rewrite around three layers
+  (runner write policy at launch, pin to the run's start commit, judge
+  weakening check) plus CI's configured base; this supersedes the
+  approval-commit anchor and its git-ref answers.
 - Should the goal driver run one judge turn before accepting its final pass?
-- Where `sandboxed` is not the default (Copilot without its own `COPILOT_HOME`;
-  Claude Code per probe A): keep `tools_only`, or write the sandbox policy or
-  allowlist into the user's settings with their consent?
-- CI's base comparison reports and never blocks, mirroring jig ADR-0082
-  (owner, 2026-12-21/22). Keep that, or make it a required blocking check with
-  a named owner bypass (a ruleset bypass list, a departure from jig ADR-0051's
-  no-bypass arming)?
+- Where `sandboxed` is not the default: keep `tools_only`, or write the sandbox
+  policy or allowlist into the user's settings with their consent?
+- CI's base comparison reports and never blocks, mirroring jig ADR-0082 (owner,
+  2026-12-21/22). Keep that, or require it with a named owner bypass (a ruleset
+  bypass list), departing from jig ADR-0051's no-bypass arming?

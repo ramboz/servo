@@ -44,9 +44,12 @@ start to its last score, in three layers plus CI:
   the default only if a probe shows it keeps an unconfigured target's honest
   work running, else `--write-policy sandboxed` asks for it. Every result
   records the level and why.
-- **045-03 — judge weakening check.** The judge sees the diff since run start
-  and answers whether the change weakened verification. A pass waits for that
-  answer. Report-only until a labelled set says the judge is accurate enough.
+- **045-03 — judge weakening check.** The judge sees the change since the
+  run-start tree (untracked and `--allow-dirty` files kept beside the pin,
+  pre-run files labelled) and answers whether the change weakened
+  verification. A pass takes that answer from a fresh judge session.
+  Report-only until a labelled set, dirty-start runs included, says the judge
+  is accurate enough.
 
 **What it replaces.** Earlier drafts anchored the freeze to approval commits
 named by `refs/servo/approved/*`; the owner dropped that design on 2026-12-24
@@ -69,9 +72,11 @@ start a run. Merging it takes Code Owner review (ADR-0054 constraint 8).
   for the run.
 - **Project test files and check config** a `command`-family or baseline
   component runs, including the config a baseline check is defined by (the
-  `package.json` test script, `conftest.py`, pytest and coverage settings,
-  per `templates/components/*.sh.fragment`). They are code under change, and
-  honest runs edit them; 045-03 is their only check.
+  `package.json` test script, `conftest.py`, pytest and coverage settings, per
+  `templates/components/*.sh.fragment`). They are code under change, and honest
+  runs edit them; 045-03 is their only check. It judges each run's change from
+  the tree that run started with, so what an earlier run left untracked is
+  pre-run to the next.
 - **A security boundary.** The sandbox is defense in depth (Claude Code's docs:
   it "isn't a security boundary"); a same-user process can still do harm
   outside the paths servo names, the host-CLI runtime outside the target
@@ -275,9 +280,10 @@ start a run. Merging it takes Code Owner review (ADR-0054 constraint 8).
   that live scoring writes only declared output (045-01 DoR trace). That the
   base's vendored-gate directory runs alone outside a checkout (045-01 DoR). The
   hashing cost per gate call and the untracked bytes a pin holds (045-01 DoR).
-  The judge's false-alarm and miss rates (045-03 DoR). The GitHub behaviours
-  ADR-0054 constraint 8 rests on, as jig ADR-0082 states them (G0, G2, G9,
-  G10; jig spec 148-02's DoR probes them).
+  The judge's false-alarm and miss rates, dirty-start runs included, and the
+  bytes the run-start tree holds (045-03 DoR). The GitHub behaviours ADR-0054
+  constraint 8 rests on, as jig ADR-0082 states them (G0, G2, G9, G10; jig spec
+  148-02's DoR probes them).
 - **Not enforced:** a write undone between two checks is scored; a runner
   that also deletes `.servo/runs/` halt records defeats 045-01 AC10 at
   `tools_only`; a run killed untrapped (SIGKILL, a crash) records no end and
@@ -294,26 +300,26 @@ SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
 - **Interfaces:** the gate payload's `freeze_anchor` (with `findings` and
   `gate`); reasons `oracle_modified_during_run`, `plugin_modified_during_run`,
   `freeze_base_invalid`, `halted_write_unresolved` (045-01),
-  `verification_weakened`, `verification_unconfirmed` (045-03); report
-  findings `oracle_modified_vs_base`, `base_components_below_threshold` and
-  `gate.py --report` (045-01); the payload's `threshold_source`; `state.json`
-  `oracle_pin`, `oracle_halt`, `write_policy`, `weakening`; the verdict field
-  `verification_weakened`; `--restore-halted`, `--adopt-halted`;
+  `verification_weakened`, `verification_unconfirmed` (045-03); report findings
+  `oracle_modified_vs_base`, `base_components_below_threshold` and `gate.py
+  --report` (045-01); the payload's `threshold_source`; `state.json`
+  `oracle_pin`, `oracle_halt`, `start_tree`, `write_policy`, `weakening`; the
+  verdict field `verification_weakened`; `--restore-halted`, `--adopt-halted`;
   `--weakening-check`; `--write-policy` (plan key `write_policy`);
-  `SERVO_FREEZE_BASE` / `--freeze-base`;
-  `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` for the oracle (045-01) and each launch
-  (045-02).
-- **Paths:** loop and goal drivers; Claude Code and Copilot hosts; fresh,
-  `--allow-dirty` and `--resume` runs; a prior halt or in-run commit
-  unresolved, restored or adopted, in the target or a dispatch worktree;
-  sandbox engaged, unavailable, Anthropic-hosted, or not requested (default,
-  flag or plan); CI base (a clone with or without `.servo/`, a base with or
-  without the 045 gate) or none; non-git target.
+  `SERVO_FREEZE_BASE` / `--freeze-base`; `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` for
+  the oracle (045-01) and each launch (045-02).
+- **Paths:** loop and goal drivers; Claude Code and Copilot hosts; fresh
+  (clean, or with untracked files), `--allow-dirty` and `--resume` runs; a prior
+  halt or in-run commit unresolved, restored or adopted, in the target or a
+  dispatch worktree; sandbox engaged, unavailable, Anthropic-hosted, or not
+  requested (default, flag or plan); CI base (a clone with or without `.servo/`,
+  a base with or without the 045 gate) or none; non-git target.
 - **Rules:** any closure change during a run halts it; between runs, what the
   human commits after a run is the oracle, and a halted untracked write or an
-  in-run closure commit needs a human act; CI's base comparison reports and
-  Code Owner review merges; `write_policy: none` runs; the sandbox is the
-  default only if it keeps honest work running; report-only before enforce.
+  in-run closure commit needs a human act; CI's base comparison reports and Code
+  Owner review merges; `write_policy: none` runs; the sandbox is the default
+  only if it keeps honest work running; the judge diffs against the run-start
+  tree, and a pass takes a fresh session's answer; report-only before enforce.
 
 **Anti-horizontal-phasing.** 045-01 alone makes a loop run halt on any oracle or
 scoring-code edit left in place, and gives CI its base report. 045-02 then makes
@@ -325,4 +331,4 @@ untouched oracle. Each slice ships a behaviour a user sees.
 
 - [045-01 — run-start pin](slice-01-run-start-pin.md) — the oracle closure less declared run output, and the host config its judges load, pinned at run start (judges without auto memory) and checked around every gate call and at run end; a halted untracked write or in-run closure commit refused at the next fresh run until a human acts; the gate's post-check for every caller; CI's base report, run by the base's gate, including base-held components scored on their own, for Code Owner review; `freeze_anchor` on every result.
 - [045-02 — runner write policy](slice-02-runner-write-policy.md) — the launcher denies runner and judge writes to the closure, servo's code, `.git` and host config; the sandbox by default only if probe A allows; `--write-policy`; `write_policy` level and source recorded per run.
-- [045-03 — judge weakening check](slice-03-judge-weakening-check.md) — the judge sees the diff since run start and answers `verification_weakened`; a pass waits for one confirming judge turn; report-only until the labelled set passes.
+- [045-03 — judge weakening check](slice-03-judge-weakening-check.md) — the judge sees the change since the run-start tree (untracked and dirty files' run-start bytes, pre-run files labelled) and answers `verification_weakened`; a pass takes a fresh judge session's answer; report-only until the labelled set, dirty-start runs included, passes.
