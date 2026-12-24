@@ -92,11 +92,12 @@ tier scores each case when it does. 047-03's "judge calls avoided" counts feed
 here depends on it. servo [spec 046](../046-commit-bound-eval-evidence/spec.md)
 (commit-bound evaluation evidence) adds the evaluated tree to the same gate
 payload and loop history 047-03 extends — coordinate field placement, no shared
-scope. servo [spec 045](../045-approval-anchored-freeze/spec.md)-02 pins `oracle.sh`
-— including the SEED blocks where 047-01's kind declarations live — to its approval
-commits' copies for unattended scoring, so a run cannot re-label its own components (and a
-skip can never confer a pass in any case). Until 045-02 ships, a `test` label is
-exactly as protected as the test's own score.
+scope. servo [spec 045](../045-run-pinned-oracle/spec.md)-01 pins `oracle.sh`
+— including the SEED blocks where 047-01's kind declarations live — for the length
+of a loop run, and 045-02 denies the runner writes to it, so a run cannot re-label its
+own components (and a skip can never confer a pass in any case); between runs the
+label is whatever was committed. Until 045-01 ships, a `test` label is exactly as
+protected as the test's own score.
 
 **Non-goals.** No floor beyond test components (ADR-0052 Option E): lint and
 spec-oracle checks stay averaged, and per-check must-hold stays ADR-0044's

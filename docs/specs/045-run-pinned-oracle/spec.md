@@ -1,0 +1,187 @@
+---
+status: DRAFT
+skill: spec-oracle
+use_cases: []
+---
+
+<!-- jig self-defining vocabulary (soft, forward-only): expand each acronym on first use and link the term to docs/memory/glossary.md (or jig's lexicon). See docs/workflow.md "Self-defining vocabulary". -->
+
+# Spec 045: Run-pinned oracle
+
+> Implements [ADR-0054](../../decisions/adr-0054-run-pinned-oracle.md)
+> (Proposed). Investigation record:
+> [R-002](https://github.com/ramboz/jig/blob/main/docs/research/R-002-claude-code-verification-assessment.md).
+> **Status: recorded, not yet built.** The ADR must be Accepted before 045-01
+> moves past DRAFT. Sibling for jig's gates:
+> [jig ADR-0082](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0082-base-anchored-gate-definitions.md)
+> / [jig spec 148](https://github.com/ramboz/jig/blob/main/docs/specs/148-base-anchored-gate-definitions/spec.md).
+
+## Overview
+
+"If a change can modify the check that judges it, the check is broken." In a
+servo loop run the runner can edit the check: `oracle.sh` is plain text, and
+the freeze's expected values sit in files the runner can write (ADR-0054
+Context).
+
+**What this spec does.** It keeps a loop run's oracle fixed from the run's
+start to its last score, in three layers plus CI:
+
+- **045-01 — run-start pin.** Each loop driver hashes the oracle closure (the
+  files the oracle reads or runs) and servo's scoring code at run start, and
+  ends the run if any of it changes before or after a gate call. The gate
+  re-hashes after `oracle.sh` exits, for every caller. Under a configured base
+  (CI), components the base holds are compared with it. Every result names its
+  anchor (`freeze_anchor`).
+- **045-02 — runner write policy.** The launcher denies the runner and judge
+  writes to the closure, servo's code and `.git`, with the host's deny rules
+  and, where it can run, its OS sandbox. Every result records the level that
+  engaged.
+- **045-03 — judge weakening check.** The judge sees the diff since run start
+  and answers whether the change weakened verification. A pass waits for that
+  answer. Report-only until a labelled set says the judge is accurate enough.
+
+**What it replaces.** Earlier drafts anchored the freeze to approval commits
+named by `refs/servo/approved/*`; the owner dropped that design on 2026-12-24
+(ADR-0054 Option G). Nothing here creates refs or approval commits, and
+nothing needs an approval step: change the oracle, commit it, start a run.
+
+**Non-goals.**
+
+- **Between runs.** What the human commits or edits before a run starts or
+  resumes is the oracle that run uses (ADR-0054 constraint 8).
+- **Interactive sessions and `/goal` Routines.** The meta-judge `Stop` hook gets
+  only the gate's post-check; a Routine has no servo launcher.
+- **Required-policy approval.** Unchanged; 045-01 only holds its records still
+  for the run.
+- **Project test files** a `command`-family or baseline component runs. They
+  are code under change; 045-03 is their only check.
+- **A security boundary.** The sandbox is defense in depth (Claude Code's docs:
+  it "isn't a security boundary"); a same-user process can still do harm
+  outside the paths servo names.
+- **Moving run output** (`ledger.jsonl`, `runs/`) under `.servo/`, as ADR-0023
+  decided. A follow-up; 045 skips it by name.
+
+## Assumptions
+
+<!-- Spec 064-02 / ADR-0020 — grounding-by-probe (risk-gated). -->
+
+- **Probed 2026-12-21 (code read):** both loop drivers refuse a fresh run on
+  dirty tracked files unless `--allow-dirty`, then record `start_head`
+  (`skills/agent-loop/loop.py:4446-4455`, `:4501`; goal driver `:5396-5403`,
+  `:5452`); the dirty check skips untracked files (`:2068-2097`); a resume
+  keeps the persisted values (`:4499`). Both drivers' gate calls go through
+  `_invoke_gate` (`:3776`; `:4866`, `:5644`). Heartbeat dispatches `loop.py`
+  and never passes `--allow-dirty` (`skills/heartbeat/heartbeat.py:2114-2160`;
+  `docs/refinement-todo.md:516`). The meta-judge fails open on any gate
+  env-error (`templates/meta-judge.sh.template:90-97`).
+- **Probed 2026-12-23 (bash 5.2, `oracle.sh` built from the template):** a
+  component's code written over the closing lines
+  (`templates/oracle.sh.template:91-93`) runs after every component and can
+  print a passing composite; left in place, the file differs when the oracle
+  exits; it can also restore the original bytes first. Scoring itself writes
+  only ledgers and required mode's `runs/`
+  (`skills/spec-oracle/checks.py:1074`, `skills/_common/fidelity_eval.py:365`,
+  `skills/quality-gate/required_runtime.py:594`). 045-01 AC4 relies on this.
+- **Probed 2026-12-22 and 2026-12-24 (Python 3.13.18, scratch directory):** an
+  installed eval `score.py` loads a planted `.servo/_common/fidelity_eval.py`
+  over its own copy (`skills/eval-authoring/score.py:132`), and a planted
+  `json.py` beside a script is imported unless run `-I`; both are additions to
+  the closure. A planted `.pyc` with the source's mtime and size runs instead
+  of the source; `PYTHONPYCACHEPREFIX` naming a missing path makes Python read
+  the source, `-I` ignores that variable, and `-I -X pycache_prefix=<missing>`
+  reads the source. 045-01 AC4 relies on this.
+- **Probed 2026-12-24 (code read):** the judge has `Read`, `Glob` and `Grep`
+  only and sees the seed prompt, the last oracle JSON and the runner's own
+  `files_changed`, no diff (`agents/judge.md:4-7`, `:18`, `:27-33`). It gets a
+  fresh session only when a models block is set
+  (`skills/agent-loop/SKILL.md:257`). An oracle pass ends the run at once
+  (`loop.py:4952-4955`), so no judge sees a passing runner turn. The verdict
+  parser accepts extra `key: value` lines under `schema_version: 1`
+  (`loop.py:611-673`). The goal driver has no judge role (`loop.py:2607-2612`)
+  and runs the gate inside the agent's transcript (`:5111`); its final gate is
+  the authority (`:5640-5644`). 045-03 relies on this.
+- **Probed 2026-12-24 (code read):** the Claude runner launch forwards only the
+  target's `.claude/settings.json` (`loop.py:3654-3659`, `:2890-2903`; goal
+  `:5196`); the Copilot launch is `copilot -p … -s --allow-all-tools --agent`
+  (`:2931-2933`). A spec-oracle block exits 2 when it cannot write its ledger,
+  which lives in the overlay directory (`checks.py:1071-1081`;
+  `skills/spec-oracle/oracle_overlay.py:88`). 045-02 relies on this.
+- **Read 2026-12-24 (Claude Code docs at https://code.claude.com/docs/en/:
+  `permissions`, `agent-sdk/permissions`, `sandboxing`, `sandbox-reference`,
+  `sandbox-setup`, `settings`, `settings-reference`, `sandbox-admin-config`;
+  local CLI 2.1.358):**
+  - deny rules are evaluated before the permission mode and hold under
+    `bypassPermissions`; `Edit(...)` rules cover every built-in edit tool;
+  - in Bash, `Edit` rules cover only commands Claude Code parses (redirects,
+    `sed`, `tee` and the like), not a script that opens files itself;
+  - a `--settings` file resolves relative rules against its own directory, so
+    servo writes `//`-absolute paths; precedence is managed > `--settings` >
+    project local > project > user, and list keys merge;
+  - the sandbox (macOS; Linux and WSL2 with bubblewrap and socat; no native
+    Windows) applies `sandbox.filesystem.denyWrite`, with `Edit` rules merged
+    in, to Bash and its children, inside writable directories too; Linux takes
+    only a trailing `/**` glob, exact paths work;
+  - `failIfUnavailable: true` makes an unavailable sandbox a startup error, but
+    a session in an Anthropic-hosted environment "can start anyway and doesn't
+    enforce your sandbox rules";
+  - `allowUnsandboxedCommands: false` set by `--settings` removes the
+    unsandboxed retry and makes repository entries that loosen the sandbox
+    ignored;
+  - hooks, MCP servers and excluded commands run outside the sandbox;
+  - blocking `.git` writes makes `git commit` fail; a linked worktree needs
+    the main repository's `.git` blocked.
+- **Documented, not re-read this round (docs.github.com unreachable from this
+  session; 045-02's DoR re-reads it):** Copilot CLI's `--deny-tool
+  'write(<path>)'` matches an exact path or trailing segments, no globs, beats
+  `--allow-all-tools`, and covers built-in edit tools only; `--sandbox` (Linux
+  bubblewrap ≥ 0.5, macOS Seatbelt) reads `sandbox.userPolicy.filesystem`
+  `readonlyPaths` / `deniedPaths` (absolute, no `**`, protected only if present
+  at launch) from `$COPILOT_HOME/settings.json`, which repository settings
+  cannot set; `sandbox.allowBypass` defaults to true; `failIfUnavailable` is
+  admin-only, so the sandbox can fall back silently; `preToolUse` hooks can
+  deny
+  (https://docs.github.com/en/copilot/concepts/security-governance-and-network-settings/understanding-local-sandboxing,
+  https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#tool-permission-patterns,
+  https://docs.github.com/en/copilot/reference/hooks-reference).
+- **Unverified:** how each host's launch shows the sandbox engaged; that a
+  servo-managed `COPILOT_HOME` keeps the user's auth and servo's agents; that
+  git reads work with `.git` denied; that hosts the target's own settings allow
+  stay reachable from a sandboxed runner (045-02 DoR). That the closure holds every file the oracle
+  reads or runs (045-01 test). The hashing cost per gate call (045-01 DoR).
+  The judge's false-alarm and miss rates (045-03 DoR).
+- **Not enforced:** a write undone between two checks is scored (ADR-0054
+  constraint 8).
+
+## Decomposition
+
+SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
+
+- **Spike:** 045-02's host probes (sandbox signal, `COPILOT_HOME`) and 045-03's
+  labelled set. Neither blocks 045-01.
+- **Data** (the first split): one closure function and one pin
+  (`state.json` `oracle_pin`), shared by the loop, the gate and CI (045-01).
+- **Interfaces:** the gate payload's `freeze_anchor`; reasons
+  `oracle_modified_during_run`, `plugin_modified_during_run`,
+  `oracle_modified_vs_base`, `freeze_base_invalid` (045-01),
+  `verification_weakened`, `verification_unconfirmed` (045-03); `state.json`
+  `oracle_pin`, `write_policy`, `weakening`; the verdict field
+  `verification_weakened`; `--weakening-check`; `SERVO_FREEZE_BASE` /
+  `--freeze-base`.
+- **Paths:** loop and goal drivers; Claude Code and Copilot hosts; fresh,
+  `--allow-dirty` and `--resume` runs; sandbox engaged, unavailable, or
+  Anthropic-hosted; CI base or none; non-git target.
+- **Rules:** any closure change during a run halts it; between runs, the
+  human's tree is the oracle; `write_policy: none` runs; report-only before
+  enforce.
+
+**Anti-horizontal-phasing.** 045-01 alone makes a loop run halt on any oracle
+or scoring-code edit left in place, and gives CI its base check. 045-02 then
+makes most such writes fail before they land. 045-03 adds the one check no file
+hash gives: whether the change gamed an untouched oracle. Each slice ships a
+behaviour a user sees.
+
+## Slices
+
+- [045-01 — run-start pin](slice-01-run-start-pin.md) — the oracle closure, pinned at run start and checked around every gate call; the gate's post-check for every caller; CI's configured base; `freeze_anchor` on every result.
+- [045-02 — runner write policy](slice-02-runner-write-policy.md) — the launcher denies runner and judge writes to the closure, servo's code, `.git` and host config; `write_policy` recorded per run.
+- [045-03 — judge weakening check](slice-03-judge-weakening-check.md) — the judge sees the diff since run start and answers `verification_weakened`; a pass waits for one confirming judge turn; report-only until the labelled set passes.

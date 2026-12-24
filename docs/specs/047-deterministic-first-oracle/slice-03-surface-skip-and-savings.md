@@ -40,7 +40,7 @@ frozen definitions, never in dollars. Built second (after 047-01, before
    `skipped: [{"component": <name>, "reason": <reason>}]` only when non-empty;
    text mode appends `skipped=<names>`. A run with no skip prints byte-for-byte
    the payload without this slice's fields (other specs' additive fields, such
-   as 046-01's `evaluated_tree` or 045-02's `freeze_anchor`, may already be
+   as 046-01's `evaluated_tree` or 045-01's `freeze_anchor`, may already be
    there), under the `schema_version` 047-01 set.
 2. **Loop records skips per iteration.** The per-iteration JSON line and the
    `oracle_score_history` entry in `state.json` (`loop.py:4910-4917`) carry

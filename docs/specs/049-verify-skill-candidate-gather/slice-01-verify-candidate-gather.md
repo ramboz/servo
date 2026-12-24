@@ -29,12 +29,12 @@ reuse in 049-02 — while every case and eval without it behaves exactly as toda
   `verify-command:` until that trigger fires (jig ADR-0073 point 4).
 - ⬜ **Protection decided** (jig ADR-0073 Open questions). Before this slice
   moves past DRAFT, decide whether a verify-sourced case needs the project's
-  `verify` skill protected (read from its approval commit, as spec 045 / ADR-0054 read
-  `checks.json`): in the unattended loop a runner iteration can edit the
+  `verify` skill protected (pinned for the run and denied to the runner, as spec 045 /
+  ADR-0054 do for the oracle closure): in the unattended loop a runner iteration can edit the
   script whose stdout this slice judges, a check that judges itself (jig
   R-002 item 9, `docs/research/R-002-claude-code-verification-assessment.md:84-87`).
   Record the answer here and, on a yes, where it is built (spec 045's
-  anchored files, or jig ADR-0082).
+  oracle closure, 045-01 AC1, or jig ADR-0082).
 - ⬜ jig [ADR-0073](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0073-repo-verify-skill-contract.md)
   Accepted and the jig slice that adds `verify-command:` to the stub DONE, so
   the declaration format (top-level `verify-command:` or
