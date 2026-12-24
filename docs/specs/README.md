@@ -184,10 +184,10 @@
 | [047-deterministic-first-oracle](047-deterministic-first-oracle/spec.md) | 047-01 — plain-oracle-skip | DRAFT |  |
 | [047-deterministic-first-oracle](047-deterministic-first-oracle/spec.md) | 047-02 — required-runtime-skip | DRAFT |  |
 | [047-deterministic-first-oracle](047-deterministic-first-oracle/spec.md) | 047-03 — surface-skip-and-savings | DRAFT |  |
-| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-01 — regression-store | DRAFT |  |
-| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-02 — rescore-and-compare | DRAFT |  |
-| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-03 — refreeze-needs-fresh-regression | DRAFT |  |
-| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-04 — loop-judge-recall | DRAFT |  |
+| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-01 — regression-store | DEFERRED |  |
+| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-02 — rescore-and-compare | DEFERRED |  |
+| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-03 — refreeze-needs-fresh-regression | DEFERRED |  |
+| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-04 — loop-judge-recall | DEFERRED |  |
 | [049-verify-skill-candidate-gather](049-verify-skill-candidate-gather/spec.md) | 049-01 — verify-candidate-gather | DRAFT |  |
 | [049-verify-skill-candidate-gather](049-verify-skill-candidate-gather/spec.md) | 049-02 — preset-verify-discovery | DRAFT |  |
 
@@ -205,6 +205,10 @@
 | [031-edit-permission-wall-diagnosis](031-edit-permission-wall-diagnosis/spec.md) | 031-03 — goal-driver-advisory-preflight | Field data shows walled **goal-driver** runs waste |
 | [034-copilot-installed-runtime](034-copilot-installed-runtime/spec.md) | 034-03 - native-loop-and-consumers | An executed native hard-budget contract, or an explicit |
 | [034-copilot-installed-runtime](034-copilot-installed-runtime/spec.md) | 034-07 - native-stop-continuation | Live CLI evidence proves per-turn continuation decisions |
+| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-01 — regression-store | a real eval whose human-`fail` labels reach 048-02's minimum, or a servo judge-code or transport change that a user reports moved scores, whichever comes first. Then ADR-0053 is revised, weighing servo-owned labeled sets per eval kind for servo's own machinery (its twelfth review), and re-reviewed before this slice re-opens via DEFERRED → DRAFT. |
+| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-02 — rescore-and-compare | re-opens with 048-01 (ADR-0053 parked 2026-12-24; see 048-01's trigger). |
+| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-03 — refreeze-needs-fresh-regression | re-opens with 048-01 (ADR-0053 parked 2026-12-24; see 048-01's trigger). |
+| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-04 — loop-judge-recall | re-opens with 048-01 (ADR-0053 parked 2026-12-24; see 048-01's trigger). |
 
 ## Abandoned slices
 

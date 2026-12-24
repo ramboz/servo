@@ -1,5 +1,5 @@
 ---
-status: DRAFT
+status: DEFERRED
 dependencies: [adr-0053]
 last_verified: 2026-12-21
 ---
@@ -14,6 +14,8 @@ last_verified: 2026-12-21
      never assert an unverified claim as fact. -->
 
 ## Slice 048-04 — loop-judge-recall
+
+**Resolution trigger:** re-opens with 048-01 (ADR-0053 parked 2026-12-24; see 048-01's trigger).
 
 **Goal:** The loop's judge (`agents/judge.md`) is scored against a labeled case
 set — runner changes with a seeded defect and a one-sentence answer key, plus

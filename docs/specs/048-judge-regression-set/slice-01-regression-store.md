@@ -1,5 +1,5 @@
 ---
-status: DRAFT
+status: DEFERRED
 dependencies: [adr-0053]
 last_verified: 2026-12-23
 arch_review: true
@@ -15,6 +15,10 @@ arch_review: true
      never assert an unverified claim as fact. -->
 
 ## Slice 048-01 — regression-store
+
+**Resolution trigger:** a real eval whose human-`fail` labels reach 048-02's minimum, or a servo judge-code or transport change that a user reports moved scores, whichever comes first. Then ADR-0053 is revised, weighing servo-owned labeled sets per eval kind for servo's own machinery (its twelfth review), and re-reviewed before this slice re-opens via DEFERRED → DRAFT.
+
+Parked 2026-12-24 (owner): ADR-0053 left Proposed; see its Status.
 
 **Goal:** Each eval can hold a regression set — frozen candidate artifacts,
 each with a frozen copy of the reference it is judged against, a human label

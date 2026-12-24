@@ -37,7 +37,8 @@ three slices:
   layered anchor resolver the other two slices reuse, `gate.py --freeze-anchor
   base` (and the meta-judge's `stamp`, which records what it would refuse and
   never refuses) and the unattended callers that pass it, and has the loop
-  drivers hand it their start commit.
+  drivers hand it their start commit and pin servo's own scoring code for
+  the run (045-01 AC11, the one list of that code).
 - **045-02** — unattended scoring refuses an `oracle.sh` that differs from its
   anchor copies, region by region: each component's SEED block and COMPONENTS
   entry at the commit that anchors that component's own definition (else
@@ -131,12 +132,14 @@ required mode (045-01 AC9).
   resumed loop is bypassed by a new commit plus an edit to its `state.json`; a
   caller with no start commit, by a commit on the default branch (stamped
   `merge_base_is_head` when it is `HEAD`) or by moving the default ref back to
-  an ancestor with a weaker approval (a rollback); a file planted at an engine
-  path that names nothing on this machine runs as the engine; an opt-in
-  vendored `checks.py` loads a module planted beside it; a test the oracle
-  runs can rewrite an anchored file and restore it before the post-check
-  (ADR-0054 constraint 6). The runner is told not to
-  commit or push (`agents/runner.md:92`); only a branch or `HEAD` moved through
+  an ancestor with a weaker approval (a rollback); servo's plugin code edited
+  or added to before a loop starts or resumes, or before the gate starts for
+  another caller (045-01 AC11); a `checks.py` block, run without `-I`, loads
+  a module planted beside a vendored copy, bytecode in the install's
+  `__pycache__` or a user site-packages hook; a test the oracle runs can
+  rewrite a file the post-check covers and restore it first (ADR-0054
+  constraint 6). The runner is told not to commit or push, nor edit servo's
+  files (`agents/runner.md:92`, `:97`); only a branch or `HEAD` moved through
   git shows in the reflog. It is not prevented.
 - Changing *what* is hashed (ADR-0022, ADR-0005 clause 2 stay as they are),
   beyond reading a referenced engine path as a placeholder (045-01 AC9).
@@ -196,7 +199,14 @@ required mode (045-01 AC9).
   driver and heartbeat run servo's own `gate.py` (`loop.py:411`,
   `heartbeat.py:317`); the goal driver's final gate and the meta-judge run the
   untracked copy vendored into the target (`loop.py:5409`, `:5644`;
-  `docs/specs/003-agent-loop/slice-07-portable-guardrails.md:125`).
+  `docs/specs/003-agent-loop/slice-07-portable-guardrails.md:125`). The runner
+  can write servo's plugin install (servo's own fix hint grants it Bash and
+  Edit/Write, `loop.py:327-334`; Copilot runs `--allow-all-tools`, `:2931`),
+  and `_invoke_gate` starts `gate.py` afresh on every call (`:3805`), so an
+  edit between iterations is what scores the next one; and (probed
+  2026-12-24, Python 3.13, scratch plugin copy) a `json.py` planted beside
+  `gate.py` loads unless the gate runs `-I`, under which it scores as usual.
+  045-01 AC11 relies on this.
 - **Probed 2026-12-21 (git 2.43, scratch repo):** with `main` checked out,
   `git merge-base HEAD main` after a commit is that commit, while
   `git merge-base <start> main` stays at the start commit. On a branch, both
@@ -282,7 +292,9 @@ required mode (045-01 AC9).
   AC1) by reason and region, with post-check refusals
   (`oracle_modified_during_run`, 045-01 AC10) and the meta-judge's
   `unenforced` records (045-01 AC8) apart. ADR-0054 kill criterion 1 reads
-  that count.
+  that count once 046-02 is built, on the first target where a caller logs 20
+  unattended evaluations; 045 does not wait for 046. The ledger is
+  runner-writable, so the counts describe honest use, not tampering.
 - **Unverified:** `merge_base_is_head` is a coarse signal: it also fires when
   no commit was made (a fresh branch, heartbeat's dispatch worktree) and misses
   a commit that reaches the branch through a merge. It is read only as "not a
@@ -310,7 +322,8 @@ SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
   merge-base equal to `HEAD` with no start commit / absent at every
   layer / no anchor at all; for a spec-oracle block, an engine path from
   another install; for an eval, its installed runtime edited or shadowed; an
-  anchored file rewritten while the oracle runs, left in place or restored.
+  anchored file rewritten while the oracle runs, left in place or restored;
+  for a loop, servo's own scoring code edited between iterations.
 - **Data:** tracked artifacts are anchored; an eval-authoring runtime is pinned
   by hash from its anchored block; other untracked `.servo/` copies are stamped
   and named as the residual.
@@ -322,7 +335,8 @@ SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
 
 **Anti-horizontal-phasing.** 045-01 alone stops a branch or a loop run scored
 unattended from relaxing an approved spec-oracle and rewriting its hash,
-whichever servo installed its block. 045-02 alone stops a run
+whichever servo installed its block, and a loop run from editing servo's
+checker instead. 045-02 alone stops a run
 from editing its own `oracle.sh`, and closes the bypass 045-01 leaves open: a
 block edited to score without the engine. 045-03 alone does the same for judged
 eval-authoring definitions and the runtime that scores them. Each ships a
@@ -331,6 +345,6 @@ make mid-run and leave in place.
 
 ## Slices
 
-- [045-01 — spec-oracle-base-anchor](slice-01-spec-oracle-base-anchor.md) — layered anchor resolver (layer 2 from both default refs, computed from the start commit, once at run start, when there is one) + the gate checks each spec-oracle component against the anchor copy's approval record (engine path read as a placeholder); unattended callers pass `--freeze-anchor base` and the loop its start commit; explicit start-commit / `merge_base_is_head` / worktree stamps; the meta-judge stamp-only; anchored files re-hashed once the oracle exits.
+- [045-01 — spec-oracle-base-anchor](slice-01-spec-oracle-base-anchor.md) — layered anchor resolver (layer 2 from both default refs, computed from the start commit, once at run start, when there is one) + the gate checks each spec-oracle component against the anchor copy's approval record (engine path read as a placeholder); unattended callers pass `--freeze-anchor base` and the loop its start commit; explicit start-commit / `merge_base_is_head` / worktree stamps; the meta-judge stamp-only; anchored files re-hashed once the oracle exits; the loop pins servo's scoring code from run start.
 - [045-02 — oracle-sh-base-anchor](slice-02-oracle-sh-base-anchor.md) — unattended gate calls refuse an `oracle.sh` region that differs from its anchor copy (component blocks where their definition or block is, the skeleton at the first layer); a component no layer holds is stamped, not refused, unless a loop run added it; refusals carry the region; threshold source recorded.
 - [045-03 — eval-freeze-base-anchor](slice-03-eval-freeze-base-anchor.md) — eval-authoring definitions anchored to their tracked anchor copy, and their installed runtime pinned by its block's judge-code hash; presets stamped worktree-anchored.

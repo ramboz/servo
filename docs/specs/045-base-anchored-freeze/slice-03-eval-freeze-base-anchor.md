@@ -49,8 +49,10 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
   holds a different block.
 - ⬜ The judge-code hash (AC6) is one function with spec 048-02's (ADR-0053
   constraint 3), in the shared harness and loadable from `gate.py`'s portable
-  closure like 045-01's resolver; its file list covers every file the
-  installed runtime loads. Whichever of 045-03 and 048-02 lands first ships it.
+  closure like 045-01's resolver, so its directory is one of 045-01 AC11's
+  pinned directories; its file list covers every file the installed runtime
+  loads. Whichever of 045-03 and 048-02 lands first ships it (048 is parked,
+  2026-12-24, so 045-03 does).
 
 **Acceptance Criteria:**
 

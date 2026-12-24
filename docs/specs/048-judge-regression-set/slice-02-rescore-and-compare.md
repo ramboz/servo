@@ -1,5 +1,5 @@
 ---
-status: DRAFT
+status: DEFERRED
 dependencies: [adr-0053, 048-01]
 last_verified: 2026-12-23
 arch_review: true
@@ -16,6 +16,8 @@ arch_review: true
 
 ## Slice 048-02 — rescore-and-compare
 
+**Resolution trigger:** re-opens with 048-01 (ADR-0053 parked 2026-12-24; see 048-01's trigger).
+
 **Goal:** `eval_authoring.py audit --regression` re-runs the eval's own judge
 (the judge code copied into the eval) over 048-01's regression set,
 reporting a threshold-free separation measure beside the existing audit
@@ -23,7 +25,9 @@ metrics, an over-flagging control and a per-stage miss rate (agreement at the
 authored threshold), and compares two judges by separation and signed
 per-label score deltas, re-running the earlier judge's machinery in the same
 invocation and marking a signal `worse` only beyond a bound estimated from
-the two arms, in ledger records bound to the definition, both judge
+the two arms (or, when that machinery can no longer run, printing the new
+numbers beside the stored ones, unmarked), in ledger records bound to the
+definition, both judge
 fingerprint halves (judge code included) and the set they measured. A record
 can leave out the labels of a change's author, and a machinery comparison
 leaves out cases marked as assertion gaps (ADR-0053 constraints 3–4).
@@ -42,9 +46,10 @@ leaves out cases marked as assertion gaps (ADR-0053 constraints 3–4).
   (`eval_authoring.py:1581-1777`), and the three kinds' `judge()` signatures
   and where each reads its reference (spec Overview).
 - ⬜ Both fingerprint halves' field lists per kind are agreed at arch-review.
-  *Machinery:* judge model, decoding and transport; samples (`n`, `k`,
-  `delta`); the judge-code hash — sha256 over the runtime files the kind's
-  judge path loads from the eval's copy (at least the copied `score.py`,
+  *Machinery:* judge model, decoding and transport (copilot's
+  `runtime_version` included); samples (`n`, `k`, `delta`); the judge-code
+  hash — sha256 over the runtime files the kind's judge path loads from the
+  eval's copy (at least the copied `score.py`,
   `fidelity_eval.py` and `copilot_eval.py`; the list per kind, and where each
   kind's copy lives — eval-authoring's is the installed component,
   `<target>/.servo/<component>/`, `eval_authoring.py:1377-1380` — are agreed
@@ -63,6 +68,11 @@ leaves out cases marked as assertion gaps (ADR-0053 constraints 3–4).
   in each kind's `score.py`, and design-eval's `_scoring_prompt`, have changed
   since the kind first shipped, so the re-scorer can drive older copies,
   its own kept ones included (ADR-0053 Assumptions).
+- ⬜ Probed per transport: how a refusal of machinery that can no longer run
+  reaches the re-scorer — copilot's `CopilotError.reason`, kept as the
+  `EnvError`'s cause (`_common/fidelity_eval.py:81-90`), and a retired model
+  under `api` (an HTTP error, `:345-347`) and `cli` — so AC2's forced
+  reasons are matched, not guessed.
 
 **Acceptance Criteria:**
 
@@ -97,22 +107,36 @@ leaves out cases marked as assertion gaps (ADR-0053 constraints 3–4).
    (like-for-like on what servo runs, ADR-0053 constraint 3; a judge-code-only
    difference counts as one); or `assertion change` whenever the assertion
    half differs, whatever the machinery, printed as not like-for-like
-   (agreement with the labels, not a judge comparison). A threshold or
-   CLI-version difference alone is `no change`, with both versions printed. On
-   a `machinery change` the same invocation also re-scores the earlier
+   (agreement with the labels, not a judge comparison). A threshold
+   difference alone is `no change`, and so is a `claude --version` difference
+   alone under `cli`, which pins no version (both versions printed). copilot's
+   `runtime_version` is a machinery field (it sits in the judge block), so a
+   copilot CLI update is a `machinery change`. On a `machinery change` the
+   same invocation also re-scores the earlier
    record's machinery — its verbatim fields and its kept judge-code copy, on
-   the current set — alternating the two arms case by case, so both share the
-   CLI, user config, serving window and working directory that no hash covers.
+   the current set — alternating the two arms case by case, so both share
+   the CLI, user config, serving window and working directory that no hash
+   covers.
    It appends both arms' records, baseline first, with `baseline_of` naming
    the earlier record's `at` (both or neither, AC8); the earlier record is
    kept for audit, never compared directly. A missing kept copy is an
-   `EnvError`. When the baseline's judge can no longer be reached (a retired
-   model, say), `--no-baseline` records the new arm alone, marked uncompared,
-   and prints no `no worse`. The output prints, for both arms, separation and
-   the agreement numbers (pass-miss at both stages and control over-flag, AC5)
-   re-read from each arm's per-case samples at the config's threshold, and two
-   **signed deltas**, each the mean new-minus-baseline per-case score over the
-   counted test cases: **Δfail** over human-`fail` cases and **Δpass** over
+   `EnvError`. **Forced.** If the baseline arm is refused on its first call
+   because its machinery can no longer run — copilot's
+   `copilot_runtime_mismatch` (`_common/copilot_eval.py:139-143`) after a CLI
+   update, or a model the transport no longer serves (the earlier record ran
+   on it, so it was retired), as the DoR's probe names them — the invocation
+   drops that arm and appends the new arm alone, with `forced` holding the
+   refusal reason and the earlier record's `at`. It prints the new arm's
+   separation, agreement numbers and mean score per label beside the same
+   numbers re-read from the earlier record's stored per-case samples at the
+   config's threshold, with both set hashes, labelled `forced`, not
+   like-for-like, and with no `worse` mark or `no worse`. Any other baseline
+   failure is an `EnvError` (AC8). Otherwise the output prints, for both
+   arms, separation and the agreement numbers (pass-miss at both stages and
+   control over-flag, AC5) re-read from each arm's per-case samples at the
+   config's threshold, and two **signed deltas**, each the mean
+   new-minus-baseline per-case score over the counted test cases: **Δfail**
+   over human-`fail` cases and **Δpass** over
    human-`pass` cases (controls included). All leave out assertion-gap cases
    whose mark matches the current assertion fingerprint (AC3). Separation,
    Δfail and Δpass each have a harmful direction (separation falls, Δfail
@@ -172,7 +196,8 @@ leaves out cases marked as assertion gaps (ADR-0053 constraints 3–4).
    and without current gap cases, each number's `size` (AC8), and, when it
    was compared (AC2, AC7), the other arm's `at`, Δfail, Δpass, the marks, α,
    the resample count and the seed, so the comparison reproduces from the two
-   records. It carries no `auto` or `confirmed-only` recommendation. The
+   records; a forced record (AC2) stores `forced` instead. It carries no
+   `auto` or `confirmed-only` recommendation. The
    existing `audit` (no `--regression`) output is byte-identical to today's.
 7. **Tuning stays apart from test; the first re-score repeats.** `--split
    tuning` scores only tuning cases and records `split: tuning`; such records
@@ -188,8 +213,9 @@ leaves out cases marked as assertion gaps (ADR-0053 constraints 3–4).
 8. **Honest failure, and too few cases.** An unreachable judge, a malformed
    reply, or a missing or hash-mismatched candidate, reference or kept
    judge-code copy is an `EnvError` (exit 2) and writes no record — never
-   partial metrics. An empty test split reports every metric as `n/a` with a
-   stated note, like the existing empty-denominator handling. Each number
+   partial metrics — save a baseline arm refused as forced (AC2). An empty
+   test split reports every metric as `n/a` with a stated note, like the
+   existing empty-denominator handling. Each number
    whose unit 048-01 AC4 counts as `insufficient` (with `--author` applied,
    AC4) prints `insufficient` with its count beside it, never a `worse`
    mark, and the record stores that number's `size` as `insufficient` with
@@ -198,7 +224,9 @@ leaves out cases marked as assertion gaps (ADR-0053 constraints 3–4).
    `oracle.sh`, nor any gate result (the 008-06 AC4 proof, extended).
 10. **Docs.** `skills/eval-authoring/SKILL.md` documents the two fingerprint
     halves and which comparisons are like-for-like, that a machinery
-    comparison re-runs the earlier judge in the same invocation, that it
+    comparison re-runs the earlier judge in the same invocation (and that a
+    forced change, whose earlier judge can no longer run, prints side by
+    side, unmarked), that it
     calls a swap no worse on separation (does the ordering change) and the
     signed deltas (does the `fail` or `pass` level move the harmful way),
     each marked only beyond a bootstrap bound (cases for the deltas;
@@ -225,7 +253,13 @@ leaves out cases marked as assertion gaps (ADR-0053 constraints 3–4).
       copied `score.py` alone reads as an `assertion change`, and a reworded
       reply-format line alone as a `machinery change` whose baseline arm runs
       the kept copy of the old file (a fixture copy that tags its scores shows
-      both ran); a `claude --version` difference alone reads `no change`; a
+      both ran); a `claude --version` difference alone reads `no change`
+      under `cli`; a copilot fixture whose earlier record pins a stale
+      `runtime_version` reads as a `machinery change`, its baseline arm is
+      refused as `copilot_runtime_mismatch`, and the run appends one record
+      marked `forced`, whose numbers print beside the earlier record's stored
+      ones with no `worse` mark or `no worse`, while a baseline call that
+      fails for another reason (a timeout) writes no record; a
       fixture judge that lifts human-`fail` near-misses over the authored bar
       but keeps them below the control on their screen has the same
       separation, reads `worse` on Δfail, and prints its higher pass-miss

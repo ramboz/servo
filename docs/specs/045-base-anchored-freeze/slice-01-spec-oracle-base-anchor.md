@@ -28,7 +28,8 @@ install's, keyed by version, so it would be whichever servo installed the
 block. A change that edits a check and rewrites its recorded hash in the same
 file is then refused, also when its tests make the edit mid-run and leave it
 (AC10). Where no layer has a copy, the gate checks the working tree as
-`checks.py` does today and says so.
+`checks.py` does today and says so. A loop run also pins servo's own scoring
+code from its start, so a runner cannot edit the checker instead (AC11).
 
 **DoR:**
 - ⬜ [ADR-0054](../../decisions/adr-0054-base-anchored-freeze.md) Accepted.
@@ -185,10 +186,13 @@ file is then refused, also when its tests make the edit mid-run and leave it
    resumed run's `start_head` and layer-2 commit read from `state.json`; for
    callers with no start commit, a default ref moved back to an older
    ancestor; a direct write under `.git/`, such as an overwritten object
-   file; a file planted at an engine path that names nothing on this
-   machine; an anchored file rewritten during the oracle run and restored
-   before the post-check). The `agents/runner.md:96` bullet says edits are
-   judged against the committed copy.
+   file; servo's plugin code edited or added to outside a loop run or before
+   it starts (AC11); for a `checks.py` block, which runs without `-I`, a file
+   planted beside a vendored one, bytecode in the install's `__pycache__` or
+   a user site-packages hook; a file the post-check covers rewritten during
+   the oracle run and restored before it), and the loop's plugin pin (AC11).
+   The `agents/runner.md:96` bullet says edits are judged against the
+   committed copy.
 8. **Unattended callers ask for the anchor.** `loop.py`'s `_invoke_gate`
    (`loop.py:3776`, both drivers: `:4866`, `:5644`) and heartbeat's
    `_run_gate_json` (`skills/heartbeat/heartbeat.py:1707`, which campaign's
@@ -244,10 +248,12 @@ file is then refused, also when its tests make the edit mid-run and leave it
     (whatever its exit code) and before it reports, the gate re-hashes the bytes
     of every file it read for AC2 or AC4's worktree check (each `checks.json`,
     recorded hash included; `oracle.sh.fragment`; a vendored `checks.py`) and
-    compares them with what it read then; 045-02 AC8 and 045-03 AC8 add
-    `oracle.sh` and the eval runtime. Any difference exits 2 with `status:
-    env_error`, `reason: oracle_modified_during_run`, `path` (target-relative)
-    and `region` (the component the file belongs to), with `caller` (AC4) and
+    of AC11's pinned directories, hashed before the oracle ran, and compares
+    them with what it read then; 045-02 AC8 and 045-03 AC8 add `oracle.sh` and
+    the eval runtime. Any difference exits 2 with `status: env_error`,
+    `reason: oracle_modified_during_run`, `path` (target-relative, absolute
+    outside the target) and `region` (the component the file belongs to, if
+    any), with `caller` (AC4) and
     no composite or `freeze_anchor`, so nothing records the run as anchored. It
     runs for every caller AC8 lists (the meta-judge records it as `unenforced`)
     and for a bare `--freeze-anchor base` call.
@@ -260,7 +266,53 @@ file is then refused, also when its tests make the edit mid-run and leave it
     - the same, with a later `command` check of the older restoring the
       original bytes: the relaxed check still scores. That is ADR-0054
       constraint 6's restore-in-flight residual, asserted so it stays
-      documented.
+      documented;
+    - a `command` check of the newer edits the `checks.py` the older's block
+      names (AC11's scratch plugin copy) so every check passes, and leaves it:
+      `oracle_modified_during_run` naming that `checks.py`.
+11. **The loop pins servo's scoring code.** The runner can write servo's
+    plugin install (`skills/agent-loop/loop.py:327-334`, `:2931`), and
+    `_invoke_gate` starts `gate.py` afresh on every call (`:3805`). So right
+    after recording `start_head`, both loop drivers hash every file, by path
+    and bytes, in the **pinned directories** and keep the hashes in memory
+    only. This is the one list of them; a slice that has `gate.py` load a
+    module from another directory adds it here:
+    - `gate.py`'s own directory, `skills/quality-gate/` (`GATE_PATH`,
+      `loop.py:411`; it holds `required_runtime.py`, which
+      `skills/quality-gate/gate.py:449` loads), and each other directory from
+      which `gate.py` loads a module by path (this slice's resolver and
+      comparison, 045-03's judge-code hash);
+    - the directory of servo's own `skills/spec-oracle/checks.py`, and of each
+      `checks.py` a SEED block of the working tree's `oracle.sh` names outside
+      the target (a vendored one is anchored instead), a missing directory
+      recorded as missing.
+
+    `__pycache__` is left out. Before each `_invoke_gate` (`loop.py:3776`)
+    runs the gate, the driver rehashes them. On any difference (a file
+    changed, added or removed), or a block naming a `checks.py` outside them,
+    `_invoke_gate` returns `status: env_error`, `reason:
+    plugin_modified_during_run` and `path` without running the gate, and the
+    run ends on that reason, as it does on an unpriced oracle
+    (`loop.py:3794-3804`, `:4889-4899`). It runs the gate as `python3 -I -X
+    pycache_prefix=<a path that cannot exist>`. A resumed run hashes afresh.
+    The gate loads its closure before the oracle runs, and AC10's post-check
+    covers these directories for every caller. Heartbeat, campaign re-checks,
+    the meta-judge and a bare CI gate call get no pin of their own (ADR-0054
+    constraint 6). Fixtures, each with servo's skills copied to a scratch
+    plugin path the target's blocks name, and an overlay approved and
+    committed on `main`:
+    - under each driver, a runner that edits that copy's `checks.py` so every
+      check passes, `checks.json` untouched: before this AC the loop records a
+      pass; after, it ends on `plugin_modified_during_run` naming `checks.py`,
+      and the edited code never scores;
+    - the same for `gate.py` (edited to skip the anchored check), for
+      `required_runtime.py`, and for a `json.py` planted beside `gate.py` or
+      beside `checks.py`;
+    - a runner that plants a `checks.py` at a block's engine path where none
+      existed at run start ends the same way;
+    - a test traces imports (`python3 -v`) while `gate.py` and servo's
+      `checks.py` score an anchored fixture and fails on any module loaded
+      from outside the standard library and the pinned directories.
 
 ### Behavioral rules
 
@@ -281,6 +333,7 @@ file is then refused, also when its tests make the edit mid-run and leave it
 | BR-13 | layer 2 | gate / loop | neither merge-base is an ancestor of the other | layer 2 not used; layer 3 or worktree with reason `default_ref_diverged` | no guess between diverged default refs | AC1, AC4 |
 | BR-14 | post-check | gate | once the oracle exits, a file the gate checked before the oracle ran differs from what it read then | rc=2 `oracle_modified_during_run`, no score, no `freeze_anchor` | the change's tests rewrote a component's oracle mid-run; one restored before then is a stated residual | AC10 |
 | BR-15 | stamp-only score | gate (meta-judge) | `--freeze-anchor stamp`; a refusal this spec defines would fire | no refusal; `freeze_anchor.unenforced` names it; the oracle scores as today | the hook fails open on any refusal, so refusing would only stop it blocking | AC8 |
+| BR-16 | before each gate call | loop drivers | a pinned directory differs from its run-start hashes (a file changed, added or removed), or a block names a `checks.py` outside them | the gate is not run; the run ends on `plugin_modified_during_run` | servo's scoring code is in the run's write reach; the hashes are not | AC11 |
 
 **DoD:**
 - [ ] All ACs pass; full test suite green (no regressions).
@@ -291,7 +344,7 @@ file is then refused, also when its tests make the edit mid-run and leave it
       feature, watch the test go red, restore).
 - [ ] Host packages regenerated (`build_host_packages.py`) and `--check`
       clean, since `gate.py`, `loop.py`, `heartbeat.py` and the meta-judge
-      template change (AC1, AC8).
+      template change (AC1, AC8, AC11).
 - [ ] Reviewed by `reviewer` subagent. Reviewer prompt built by
       `review.py`.
 - [ ] Implementation review passed.
@@ -323,8 +376,10 @@ its block, and one committed
 only on the branch can no longer be by a loop run, even
 when the runner commits the edit, moves `main` back, or the loop runs on `main`
 itself, or its tests make the edit mid-run and leave it; the refusal names the
-commit it checked against. An edit its tests undo before the oracle exits
-still scores (stated residual). Dropping
+commit it checked against. A loop run whose runner edits servo's own scoring
+code ends before that code scores (AC11). An edit its tests undo before the
+oracle exits still scores, and so does plugin code edited outside a loop
+(stated residuals). Dropping
 `--enforce-freeze` from the block no longer skips it (the gate runs the check);
 the remaining bypass — editing the spliced block in `oracle.sh` to score
 without the engine — is stated in the docs and closed by 045-02.

@@ -1,5 +1,5 @@
 ---
-status: DRAFT
+status: DEFERRED
 dependencies: [adr-0053, 048-02]
 last_verified: 2026-12-21
 arch_review: true
@@ -15,6 +15,8 @@ arch_review: true
      never assert an unverified claim as fact. -->
 
 ## Slice 048-03 — refreeze-needs-fresh-regression
+
+**Resolution trigger:** re-opens with 048-01 (ADR-0053 parked 2026-12-24; see 048-01's trigger).
 
 **Goal:** When an eval that has a regression set is re-frozen with a changed
 judge fingerprint, the freeze requires a test-split regression record for the
@@ -50,9 +52,10 @@ untouched (ADR-0053 constraint 5).
    them with those in the `regression_audit` stamp of its last approval. If
    either differs, or there is no earlier stamp, freeze looks for a
    `mode: regression`, `split: test` record whose two fingerprint halves and
-   set hash match the eval being frozen. With none, freeze refuses with an
-   `EnvError` that names the command to run (`audit <eval> --regression`) and
-   the acknowledgement flag.
+   set hash match the eval being frozen; a `forced` record (048-02 AC2)
+   matches like any other. With none, freeze refuses with an `EnvError` that
+   names the command to run (`audit <eval> --regression`) and the
+   acknowledgement flag.
 3. **An assertion change needs non-author labels.** When the assertion half
    differs — or there is no earlier stamp, which covers a first approval and an
    eval approved before this slice — the matching record must have a non-null
@@ -61,9 +64,9 @@ untouched (ADR-0053 constraint 5).
 4. **Freshness, not a pass mark.** A matching record lets freeze proceed
    whatever its metrics say. Freeze prints them and stamps `regression_audit`
    (record timestamp, both fingerprint halves, set hash,
-   `change: machinery|assertion`, `author`, separation, the record's Δfail,
-   Δpass and `worse` marks when it holds a comparison (048-02 AC6), each
-   number's `size`,
+   `change: machinery|assertion|forced`, `author`, separation, the record's
+   Δfail, Δpass and `worse` marks when it holds a comparison (048-02 AC6),
+   each number's `size`,
    the agreement numbers re-read from the record's per-case samples at the
    threshold being frozen, with that threshold, no judge call; and the
    `THRESHOLD` default and this eval's and the total `COMPONENTS` weight from
@@ -71,16 +74,16 @@ untouched (ADR-0053 constraint 5).
    eval-authoring) on the config beside the other approval fields — outside
    `definition_hash`. The weights let a reader estimate the composite shift per
    label, as Δfail or Δpass × weight ÷ total weight (ADR-0053 constraint 5).
-   For an assertion change, freeze prints, and the stamp records, that the
-   numbers are not like-for-like with the previous stamp. For each number
-   below 048-01's minimum (048-01 AC4), freeze prints that it is too small to
-   read, and the stamp records its `size: insufficient` with the count. The
-   stamp carries its own `stamped_at`; freeze also prints, and the stamp
-   lists, every case retired or relabeled since the last stamp's `stamped_at`
-   (all of them when there is none), with who did it and the reason or basis
-   (048-01 AC3). A stamp kept as it was (AC6) keeps its `stamped_at`, so a
-   change made before such a re-freeze shows on the next new stamp. The list
-   never refuses a freeze.
+   For an assertion or a forced change, freeze prints, and the stamp records,
+   that the numbers are not like-for-like with the previous stamp. For each
+   number below 048-01's minimum (048-01 AC4), freeze prints that it is too
+   small to read, and the stamp records its `size: insufficient` with the
+   count. The stamp carries its own `stamped_at`; freeze also prints, and the
+   stamp lists, every case retired or relabeled since the last stamp's
+   `stamped_at` (all of them when there is none), with who did it and the
+   reason or basis (048-01 AC3). A stamp kept as it was (AC6) keeps its
+   `stamped_at`, so a change made before such a re-freeze shows on the next
+   new stamp. The list never refuses a freeze.
 5. **Explicit acknowledgement.** `--acknowledge-no-regression` (or its
    environment-variable twin, mirroring design-eval's
    `SERVO_DESIGN_EVAL_ACK_EXCLUSIONS`) lets freeze proceed and stamps
@@ -110,10 +113,11 @@ untouched (ADR-0053 constraint 5).
    "Judge-audit → composite gating" is untouched.
 9. **Docs.** The eval-authoring, design-eval and content-fidelity `SKILL.md`
    freeze sections describe the check, the two fingerprint halves (judge code
-   included), the non-author rule for assertion changes, the acknowledgement,
-   the re-copy report, that a threshold change needs no new record, that the
-   stamp's agreement numbers read the authored threshold while the gate reads
-   `oracle.sh`'s `THRESHOLD`, and that it does not gate on the numbers.
+   included), the non-author rule for assertion changes, that a `forced`
+   record counts, the acknowledgement, the re-copy report, that a threshold
+   change needs no new record, that the stamp's agreement numbers read the
+   authored threshold while the gate reads `oracle.sh`'s `THRESHOLD`, and
+   that it does not gate on the numbers.
    Surface-tested.
 
 **DoD:**

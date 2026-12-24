@@ -12,9 +12,9 @@ use_cases: []
 > (Proposed). Investigation record: jig
 > [R-002](https://github.com/ramboz/jig/blob/main/docs/research/R-002-claude-code-verification-assessment.md),
 > item 12 ("Review the reviewers").
-> **Status: recorded, not yet built** — reserved alongside the ADR so the
-> decision has a home for its build; the ADR must be Accepted before 048-01
-> moves past DRAFT.
+> **Status: parked (owner, 2026-12-24)** — ADR-0053 is left Proposed and
+> unaccepted (see its Status), and every slice is `DEFERRED`; 048-01's
+> resolution trigger says what re-opens it.
 
 ## Overview
 
@@ -60,7 +60,10 @@ authored bar** (pass-miss, control over-flag at the eval's `threshold`). A swap
 reads as no worse only if separation does not fall and neither delta moves its
 harmful way, each beyond a bound that a bootstrap sets from the per-case
 scores of two arms re-scored in one invocation; agreement is reported beside
-them. A case where the assertion does not ask what its label answers can be
+them. When the earlier judge can no longer run (a copilot CLI update, which its
+pinned `runtime_version` refuses, or a retired model), the change is
+**forced**: the new arm's numbers print beside the earlier record's, unmarked.
+A case where the assertion does not ask what its label answers can be
 marked an **assertion gap**, so a machinery comparison does not credit a
 judge for ignoring the assertion.
 
@@ -106,7 +109,8 @@ Current state (probed 2026-11-21, working tree at `3e92dfc`):
   (`eval_authoring.py:1377-1380`); `oracle.sh` runs the copy
   (`design_eval.py:56`, `eval_authoring.py:1333`). No hash covers the copies
   (`fidelity_eval.py:245-299`). copilot pins its CLI's `runtime_version`
-  (`_common/copilot_eval.py:111-115`, `:138-143`); `cli` does not pin
+  and refuses any other on every call (`_common/copilot_eval.py:111-115`,
+  `:139-143`); `cli` does not pin
   `claude`, and `claude -p` runs from a working directory the copy picks
   (`design-eval/score.py:808-809`) or inherits
   (`content-fidelity/score.py:220-223`), so the project context it loads is
@@ -209,6 +213,13 @@ blocking on metric values; no automatic labeling; no CI-required billed runs
 - **Unverified — eval copies keep a drivable `judge()`.** The re-score runs the
   eval's copy, and a baseline arm a kept copy, either possibly older than
   servo's tree (048-02 DoR).
+- **Probed — the earlier judge does not always still run.** copilot refuses
+  all but its pinned binary on every call (`_common/copilot_eval.py:139-143`,
+  from `judge()`, `:179-181`), resolves one binary per process (`:28-36`;
+  `eval-authoring/score.py:275-277`) and updates itself outside servo's
+  calls (`--no-auto-update`, `:16`, `:73`); models retire (ADR-0053
+  Assumptions). 048-02 AC2 records such a change as `forced`, side by side
+  and unmarked; ADR-0053's acknowledgement kill criterion does not count it.
 - **Unverified — the loop judge's code is a few functions.** 048-04 hashes the
   source of the loop functions that build, invoke and parse the judge, not all
   of `loop.py`; a helper the list misses would change the judge unseen
@@ -272,8 +283,10 @@ the label-supply question is 048-02's DoR, answered by 048-01's output.
   machinery, re-run in one invocation beside its baseline, by same-reference
   separation and signed per-label score deltas, each marked `worse` only
   beyond a bootstrap bound, with agreement at the authored bar reported
-  beside them, all without marked assertion gaps; it makes no trust
-  recommendation, and a set's first re-score runs twice, checking the bound.
+  beside them, all without marked assertion gaps (a baseline that can no
+  longer run gives a `forced` record, side by side, unmarked); it makes no
+  trust recommendation, and a set's first re-score runs twice, checking the
+  bound.
 - **048-03 (Rules)** — a re-freeze whose judge fingerprint changed needs a
   matching regression record (one that left out the author's labels, when the
   assertion half changed), or an explicit acknowledgement recorded as
@@ -293,7 +306,7 @@ usable on its own.
 
 ## Slices
 
-- [048-01 — regression-store](slice-01-regression-store.md) — frozen labeled set per eval (candidate + reference + label + definition hash, tuning/test), seeded from today's audit labels, attributed relabel/retire, `regression status` label-supply counts with no judge call.
-- [048-02 — rescore-and-compare](slice-02-rescore-and-compare.md) — DoR: a real set reaches the minimum on Δfail. Assertion-gap marks, `audit --regression` on the eval's copied judge code, machinery comparisons that re-run the baseline in the same invocation, same-reference separation and signed per-label deltas (Δfail, Δpass) marked `worse` only beyond a bootstrap bound, agreement at the authored bar (per-stage pass-miss, control over-flag) reported, records bound to definition + both fingerprint halves (judge code included) + set, non-author labels on request.
-- [048-03 — refreeze-needs-fresh-regression](slice-03-refreeze-needs-fresh-regression.md) — judge-fingerprint change at re-freeze requires a matching regression record (non-author labels for an assertion change) or a recorded unaudited acknowledgement; the stamp lists cases retired or relabeled since the last one; a judge-code re-copy reports a stale stamp; advisory on the composite.
-- [048-04 — loop-judge-recall](slice-04-loop-judge-recall.md) — `agents/judge.md` evaluated against labeled cases with per-stage recall and over-flagging controls; stale when its prompt, tools, model or loop code changes.
+- [048-01 — regression-store](slice-01-regression-store.md) — **DEFERRED (parked).** frozen labeled set per eval (candidate + reference + label + definition hash, tuning/test), seeded from today's audit labels, attributed relabel/retire, `regression status` label-supply counts with no judge call.
+- [048-02 — rescore-and-compare](slice-02-rescore-and-compare.md) — **DEFERRED (parked).** DoR: a real set reaches the minimum on Δfail. Assertion-gap marks, `audit --regression` on the eval's copied judge code, machinery comparisons that re-run the baseline in the same invocation (`forced`, side by side and unmarked, when it can no longer run), same-reference separation and signed per-label deltas (Δfail, Δpass) marked `worse` only beyond a bootstrap bound, agreement at the authored bar (per-stage pass-miss, control over-flag) reported, records bound to definition + both fingerprint halves (judge code included) + set, non-author labels on request.
+- [048-03 — refreeze-needs-fresh-regression](slice-03-refreeze-needs-fresh-regression.md) — **DEFERRED (parked).** judge-fingerprint change at re-freeze requires a matching regression record (non-author labels for an assertion change; a `forced` one counts) or a recorded unaudited acknowledgement; the stamp lists cases retired or relabeled since the last one; a judge-code re-copy reports a stale stamp; advisory on the composite.
+- [048-04 — loop-judge-recall](slice-04-loop-judge-recall.md) — **DEFERRED (parked).** `agents/judge.md` evaluated against labeled cases with per-stage recall and over-flagging controls; stale when its prompt, tools, model or loop code changes.

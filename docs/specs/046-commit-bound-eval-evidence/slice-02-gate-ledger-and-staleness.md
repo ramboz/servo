@@ -80,15 +80,17 @@ a turn "is **not completion attestation**" (`skills/oracle-hook/SKILL.md:81-82`)
    dispatch worktrees and campaign worktrees, `skills/heartbeat/heartbeat.py:247`,
    `:300-308`), an identical line once (dispatch provisioning copies
    `.servo/` files into the worktree, `heartbeat.py:1860-1871`). Per `caller`,
-   it prints how many `freeze_anchor` stamps (the skeleton's and each
-   component's) have each `kind`/`source`, `reason` and `local_behind_remote`,
-   how many `unenforced` records carry each reason, and how many spec 045
-   refusals carry each `reason` and `region`, for ADR-0054 kill criterion 1;
-   `--json` carries
-   the same counts. A removed worktree takes its rows with it, and a CI run
-   counts only if it keeps its ledger. Fixture: two records in the target's
-   ledger, plus one in a dispatch worktree's ledger beside a copy of the
-   target's two, count three.
+   it prints how many records it counted and how many of them carry, in any
+   `freeze_anchor` stamp (the skeleton's or a component's), each
+   `kind`/`source`, `reason` and `local_behind_remote`, each `unenforced`
+   reason, and each spec 045 refusal `reason` and `region`; a record counts
+   once per value, so a share of a caller's records is a share of its
+   evaluations. ADR-0054 kill criterion 1 is read from this once this slice is
+   built; `--json` carries the same counts. A removed worktree takes its rows
+   with it, and a CI run counts only if it keeps its ledger. Fixtures: two
+   records in the target's ledger, plus one in a dispatch worktree's ledger
+   beside a copy of the target's two, count three; one record whose two
+   components both stamp `start_commit` counts once under it.
 4. **Closed exit codes (ADR-0002).** 0 only for `current` with outcome `pass`;
    1 for `stale`, `none`, or a current non-pass outcome; 2 when the ledger is
    unreadable or the target is not a git work tree. `--summary` exits 0 once
@@ -117,7 +119,7 @@ a turn "is **not completion attestation**" (`skills/oracle-hook/SKILL.md:81-82`)
 | BR-4 | `gate.py evidence` | any reader | record exists; none of the above | `stale` + changed paths | an out-of-date pass means nothing | AC3 |
 | BR-5 | `gate.py evidence` | any reader | no record | `none` | "none" is queryable, not missing | AC3 |
 | BR-6 | `gate.py <target>` | any caller | oracle missing / env-error | recorded with `reason` | not-evaluable is a recorded outcome | AC1 |
-| BR-7 | `gate.py evidence --summary` | any reader | ledgers under `<target>/.servo/` | per-caller counts of anchor stamps, `unenforced` records and refusals; an identical line once | ADR-0054 kill criterion 1 reads these | AC3 |
+| BR-7 | `gate.py evidence --summary` | any reader | ledgers under `<target>/.servo/` | per caller, the records counted and how many carry each stamp value, `unenforced` reason and refusal; an identical line once | ADR-0054 kill criterion 1 reads these | AC3 |
 
 **DoD:**
 - [ ] All ACs pass; full test suite green (no regressions).
