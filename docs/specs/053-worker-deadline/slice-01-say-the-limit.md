@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # 053-01: The worker is told its limit

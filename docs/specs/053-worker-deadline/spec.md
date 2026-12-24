@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # Spec 053: the worker knows its time limit
