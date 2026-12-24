@@ -53,7 +53,7 @@ The loop makes no git writes, so a `head_at_end` other than `start_head` means
 commits made during the run (spec Assumptions).
 
 **DoR:**
-- ⬜ ADR-0054 Accepted.
+- ✅ ADR-0054 Accepted (2026-12-24).
 - ⬜ **Closure trace, live.** For a fixture target with one component of each
   kind (spec-oracle overlay, eval-authoring, design-eval and content-fidelity
   presets, the baseline lint and test blocks, required-policy mode), score each
@@ -71,8 +71,8 @@ commits made during the run (spec Assumptions).
   auto memory, Chromium and `node_modules/playwright`. The runtime is recorded
   and fails nothing (ADR-0054 constraint 8). **The probe fails** if a read fits
   none of these; if a judge's session reads a target file under `.claude/` or
-  `.github/`, a `.mcp.json`, a `CLAUDE.md` or `CLAUDE.local.md` or a file one
-  imports, that AC1's host config lacks; if a judge reads auto memory
+  `.github/`, a `.mcp.json`, a `CLAUDE.md` or `CLAUDE.local.md` or a Markdown
+  file one imports, that AC1's host config lacks; if a judge reads auto memory
   (`~/.claude/projects/*/memory/`); if a closure or host-config path is
   written that AC1 does not declare as run output (the runner turn included);
   or if a declared path is read before that score wrote it. A kind that cannot
@@ -131,8 +131,10 @@ commits made during the run (spec Assumptions).
    target file a host session loads at launch: `.claude/settings.json`,
    `.claude/settings.local.json`, every file under `.claude/agents/`,
    `.claude/skills/`, `.claude/commands/` and `.claude/hooks/`, `.mcp.json`,
-   `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, each file one of these
-   imports with `@`, and Copilot's `.github/hooks/` and `.github/agents/`
+   `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, each Markdown file one
+   of these imports with `@` (a non-Markdown import, such as `@package.json`,
+   is project content an honest install rewrites: unpinned, and the judge
+   reads it as it reads the source it judges), and Copilot's `.github/hooks/` and `.github/agents/`
    (spec Assumptions; 045-02 probe C adds what a host loads beyond these). The
    judged kinds' `cli` judges load it: content-fidelity's and eval-authoring's
    in the gate's `cwd`, the target, and design-eval's from

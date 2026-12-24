@@ -1,7 +1,7 @@
 ---
-status: Proposed
+status: Accepted
 dependencies: [adr-0005, adr-0022, adr-0023, adr-0024]
-last_verified: 2026-12-21
+last_verified: 2026-12-24
 frame_review: true
 ---
 
@@ -9,7 +9,8 @@ frame_review: true
 
 ## Status
 
-Proposed (2026-11-21). Investigation record:
+Accepted (2026-12-24; proposed 2026-11-21). **Recorded, not yet built.**
+Investigation record:
 [R-002](https://github.com/ramboz/jig/blob/main/docs/research/R-002-claude-code-verification-assessment.md)
 (jig). Implemented by [spec 045](../specs/045-run-pinned-oracle/spec.md).
 Sibling for jig's own gates:
@@ -224,7 +225,7 @@ run instead of scoring, on any branch and in any clone, or fails first where the
 policy covers it. Every pass carries the judge's answer; runs need no approval.
 
 **Harder:** an oracle or host-config change ends the run (a loop run cannot work
-on `.claude/` or CLAUDE.md); a halted untracked write or in-run oracle commit
+on `.claude/`, CLAUDE.md or the Markdown it imports); a halted untracked write or in-run oracle commit
 blocks fresh runs until a human acts; the sandbox denies the runner `.git`; CI
 needs `.servo/` committed and Code Owners. One more judge turn per pass; hashing
 per gate call; a pull request adding a component scores base-held ones twice.

@@ -79,7 +79,7 @@ re-read).
   Copilot's default.
 - ⬜ **Probe C — host files a later launch loads**, per host, from the docs and
   a scratch run: check 045-01 AC1's host-config list (`.claude/` settings,
-  agents, skills, commands and hooks, `.mcp.json`, `CLAUDE.md` and its imports,
+  agents, skills, commands and hooks, `.mcp.json`, `CLAUDE.md` and its Markdown imports,
   `.github/hooks/`, `.github/agents/`) and add any target file a host loads
   that it lacks to `host_config`, so 045-01 pins it and AC1 denies it. Record
   the list.
