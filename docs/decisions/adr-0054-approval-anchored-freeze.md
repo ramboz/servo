@@ -131,15 +131,15 @@ loop records once a fresh run passes its dirty check (`loop.py:4501`, `:5452`).
   (`:2068-2097`), and `--allow-dirty` and a resume (from a runner-writable
   `state.json`) weaken it.
 
-### Option G: Approval-commit anchoring — `approve` commits the oracle and a git ref names the commit (chosen)
-`approve` commits the approved oracle on the current branch and points
-`refs/servo/approved/<component>` at that commit; gates read the expected
-values from that commit's copy.
+### Option G: Approval-commit anchoring — approving commits the oracle and a git ref names the commit (chosen)
+The command that completes an approval commits the approved oracle on the
+current branch and points `refs/servo/approved/<component>` at that commit;
+gates read the expected values from that commit's copy.
 - **Pros:** works on any branch of the approving clone, with no default
-  branch, fetch or land step, in servo's documented flow (`SKILL.md:84-98`);
-  the commit's copy is the hash the owner asked to check: every edit since
-  approval is refused, committed or not, while a rebase or squash that keeps
-  the content is only stamped; no edit or commit moves the ref.
+  branch, fetch or land step, in servo's documented flows (`SKILL.md:84-98`,
+  `:206`); the commit's copy is the hash the owner asked to check: every edit
+  since approval is refused, committed or not, while a rebase or squash that
+  keeps the content is only stamped; no edit or commit moves the ref.
 - **Cons:** locally a deliberateness gate, since a same-user run can re-point
   the ref, and a fresh clone (CI, a scheduler) has no refs unless it fetches
   them (constraints 2, 6); one ref serves every branch (constraint 4); an
@@ -156,19 +156,27 @@ home, field names, environment plumbing) is spec 045's work, under test.
    — is read from that copy, never the working tree's. *What* the freeze hashes
    does not change (ADR-0022, ADR-0005 clause 2) beyond constraint 2's blob
    identity and constraint 5's pins and engine-path placeholder.
-2. **The anchor is the approval commit, named by a ref.** `spec-oracle
-   approve`, and from 045-03 eval-authoring's `emit --target`, commits the
-   approved oracle's authored files and `oracle.sh`, by path, on the current
-   branch (fact 3's run output stays untracked, which the dirty check skips:
-   Option F) and points `refs/servo/approved/<component>` at the commit: one
-   ref per component, named by its SEED block (`oracle_overlay.py:123-133`),
-   as the owner's "per block" asks; `approve` runs only on the user's
-   instruction (`SKILL.md:91`), so the commit is theirs, hooks and signing
-   included, and an ignored path fails it by name (045-01 AC3). A component's
-   anchor is a configured base that holds its copy (`SERVO_FREEZE_BASE` or
-   `loop.py --freeze-base`, resolved to a commit at run start and recorded;
-   one that does not resolve is an error), else its approval commit, else the
-   working tree (constraint 3).
+2. **The anchor is the approval commit, named by a ref.** The command that
+   completes an approval commits the oracle's authored files and `oracle.sh`,
+   by path, on the current branch (fact 3's run output stays untracked, which
+   the dirty check skips: Option F) and points
+   `refs/servo/approved/<component>` at the commit: one ref per component,
+   named by its SEED block (`oracle_overlay.py:123-133`), as the owner's "per
+   block" asks. That is `spec-oracle approve`, 045-03's `emit --target` after
+   its splice, or for a `required_policy` plan the `install --enable-required`
+   that must follow approval (`SKILL.md:206`): it checks the approved binding
+   by hash, then splices the block and, on first enable, the driver
+   (`oracle_overlay.py:319-322`, `:392`). There `approve` commits but writes no
+   ref, which would name an `oracle.sh` lacking the approved block. (Not a
+   second `approve`, which kill criterion 2 counts, nor one that splices,
+   taking over install's `--weight` and preflight.) Only the user runs these
+   (`SKILL.md:91`; 045-01 AC7), never the runner, so the commit is theirs,
+   hooks and signing included, and an ignored path fails it by name (045-01
+   AC3); a plain reinstall, `uninstall`, preset install or re-scaffold writes
+   no ref (045-02 AC1). A component's anchor is a configured base that holds
+   its copy (`SERVO_FREEZE_BASE` or `loop.py --freeze-base`, resolved at run
+   start and recorded; one that does not resolve is an error), else its
+   approval commit, else the working tree (constraint 3).
 
    **Content refuses, history stamps** (owner, 2026-12-24). The gate refuses
    (exit 2) when a component's anchored files at `HEAD` or in the working tree
@@ -190,28 +198,26 @@ home, field names, environment plumbing) is spec 045's work, under test.
    `campaign.py:1773`), which share `refs/` (probed).
 
    **Locally the ref is a deliberateness gate, not tamper resistance:** a
-   deliberate `git update-ref` or `approve`, which a same-user run can make,
-   re-points it, as with jig's spec gate
+   deliberate `git update-ref` or approving command, which a same-user run can
+   make, re-points it, as with jig's spec gate
    ([jig ADR-0011](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0011-spec-gate-model.md)).
-   Refs under `refs/servo/` are not pushed or cloned by default (probed). CI's
-   hard layer, a base configured to the pull request's base commit, covers
+   CI's hard layer, a base configured to the pull request's base commit, covers
    only the components that base has; one the branch introduces, the usual case,
    falls back to its approval ref if fetched (`source: approval`: never weaker
    than the worktree, and the skeleton stays at the base, constraint 5).
 3. **Fallback is explicit, never silent.** A component with no anchor (no
    copy at a configured base and no approval ref) scores against the working
    tree as today, and says so on every result (`kind: worktree`, with a
-   reason) and in one stderr line. A stamp comes from the code that ran the
-   anchored check (constraint 5).
+   reason) and in one stderr line.
 4. **The approval commit is authoritative.** A newer approval counts only once
-   `approve` re-points the ref; an anchor copy that is draft, stale or approved
-   with different hashes is refused, never replaced by the working tree's.
-   Workflow implication: **approve before a run relies on it**, as the
-   documented flow does, and re-approve when, and only when, the oracle's
-   content changes, its `oracle.sh` regions included (constraint 5): a rebase,
-   amend or squash merge that keeps it needs none, and a re-approval that
-   changes it refuses other lines of history until re-approved there. Or
-   configure the base to a reviewed commit.
+   it re-points the ref (constraint 2); an anchor copy that is draft, stale or
+   approved with different hashes is refused, never replaced by the working
+   tree's. Workflow implication: **complete the approval before a run relies
+   on it**, as the documented flows do, and re-approve when, and only when,
+   the oracle's content changes, its `oracle.sh` regions included (constraint
+   5): a rebase, amend or squash merge that keeps it needs none, and a
+   re-approval that changes it refuses other lines of history until
+   re-approved there. Or configure the base to a reviewed commit.
 5. **Servo's gate anchors unattended scoring; `oracle.sh` region by region.**
    The loop and the heartbeat and campaign re-checks ask the gate to anchor
    the score, with the refs their clone holds (in a fresh clone, none:
@@ -223,7 +229,7 @@ home, field names, environment plumbing) is spec 045's work, under test.
    edit the vendored `gate.py` it runs.
 
    Each component's SEED block and COMPONENTS entry is compared at its own
-   anchor, whose `oracle.sh` holds the block (`approve` commits it); the
+   anchor, whose `oracle.sh` holds the block (constraint 2); the
    skeleton (`THRESHOLD`, the driver) and each block that names no definition
    (baseline and preset blocks), at a configured base that holds `oracle.sh`,
    else at the newest of those anchors by commit time, whatever `HEAD`'s
@@ -285,7 +291,8 @@ home, field names, environment plumbing) is spec 045's work, under test.
 6. **Scope is stated, not implied.** Tracked artifacts with an anchor, each
    eval-authoring component's installed runtime and, in a loop run from its
    start, servo's plugin code and `oracle.sh` (constraint 5). Other untracked
-   `.servo/` copies (preset configs and runtimes, `install.json`,
+   `.servo/` copies (preset configs and runtimes, the `required_runtime.py`
+   the required driver runs, `required_runtime.py:20-22`, `install.json`,
    `required-policy.json`) stay tripwire-only, and off required mode
    (`assertion_closure`, `required_runtime.py:342-365`) nothing pins the files
    a `command`-family or baseline component runs (tests and their config,
@@ -303,10 +310,10 @@ home, field names, environment plumbing) is spec 045's work, under test.
    fresh loop run nothing done through git, and no edit left in place to
    servo's scoring code or `oracle.sh`, changes the check (constraints 2, 5).
    What still gets past: a direct write under `.git/` (an overwritten object is
-   served as-is); an approval ref re-pointed (`git update-ref`, or `approve` on
+   served as-is); an approval ref re-pointed (`git update-ref`, or approving
    a relaxed oracle) before a loop starts or resumes, or any time for a caller
-   reading it per call (logged in the reflog `approve` starts, unless the ref
-   is deleted and recreated: probed); servo's plugin code edited or added to
+   reading it per call (logged in the reflog its first write starts, unless the
+   ref is deleted and recreated: probed); servo's plugin code edited or added to
    before a loop starts or resumes, or before the gate starts for any other
    caller (heartbeat, the meta-judge, campaign re-checks, a bare CI gate),
    where an edited `checks.py` passes every check and an edited `gate.py` can
@@ -352,14 +359,12 @@ Nothing is superseded.
   into evaluation evidence.
 
 **Becomes harder:**
-- `approve` makes a commit and moves a ref; on the default branch the commit
-  stays local until pushed (jig's land sync skips until then, jig
-  `skills/slice-land/land.py:1396-1408`; a `pull --rebase` over it stamps). A
-  content change, the skeleton's included, needs a re-approval (constraint 4);
-  a loop cannot change the servo install it runs from, nor `oracle.sh`.
-- Approval refs live in one clone: elsewhere (CI, a scheduler's fresh clone) a
-  component scores `worktree` unless a configured, fetched base holds it or
-  its ref is fetched with an explicit `refs/servo/*` refspec (constraint 6).
+- Approving makes a commit and moves a ref, in that clone only (constraint 6);
+  on the default branch the commit stays local until pushed (jig's land sync
+  skips until then, jig `skills/slice-land/land.py:1396-1408`; a `pull
+  --rebase` over it stamps). A content change, the skeleton's included, needs a
+  re-approval (constraint 4); a loop cannot change the servo install it runs
+  from, nor `oracle.sh`.
 - Each enforced score adds a few read-only git processes per component and
   re-hashes before and after the oracle (cost unmeasured).
 
@@ -378,7 +383,9 @@ Nothing is superseded.
 - **Probed 2026-12-22 to 12-24 (scratch targets and plugin copy, Python 3.13,
   bash 5.2; detail in spec 045 Assumptions):** an install adds one SEED block
   (byte-equal to `oracle.sh.fragment`) and one COMPONENTS entry and leaves
-  every other non-blank line alone; a spec-oracle block's only absolute text
+  every other non-blank line alone (a first required install also swaps the
+  driver; besides installs only `uninstall` and a re-scaffold write the file:
+  code read); a spec-oracle block's only absolute text
   is its version-keyed engine path unless its spec dir is outside the target
   (`oracle_overlay.py:79-92`, `:148-149`); an installed `score.py` loads a
   planted `.servo/_common/fidelity_eval.py` over its own copy, it and
@@ -388,14 +395,14 @@ Nothing is superseded.
   `oracle.sh`'s closing lines (`templates/oracle.sh.template:91-93`) runs
   after every component, can pass a failing score and restore the file;
   scoring writes only run output (fact 3; `.servo/` ledgers, `score.py:662`),
-  which nothing hashes. Constraint 5 relies on this. **Unverified until
+  which nothing hashes. Constraints 2 and 5 rely on this. **Unverified until
   045-01 AC11's test:** the pinned directories hold all plugin code it loads.
 - **Unverified:** every supported host runs the oracle with git on `PATH` and
   the object database readable (else the worktree fallback).
 - **Unverified, and load-bearing for constraint 2:** in a persistent clone
   where unattended runs score, each oracle was approved in that clone, so a
-  ref exists, before they score it, as the documented flow has it
-  (`skills/spec-oracle/SKILL.md:84-98`). A fresh clone is constraint 6's
+  ref exists, before they score it, as the documented flows have it
+  (`skills/spec-oracle/SKILL.md:84-98`, `:206`). A fresh clone is constraint 6's
   stated scope, not this assumption. No committed overlay exists to check (no
   `*/oracle/*/checks.json` in servo's or jig's `git ls-files`, 2026-12-24).
   Kill criterion 1 says when, where and what falsifies it.
@@ -408,11 +415,11 @@ Nothing is superseded.
   ledger (constraint 6). **Read** with 046-02's `gate.py evidence --summary` on
   the first target where a caller has scored 5 distinct components unattended
   with 045-01 and 046-02 built, then at each later 045 slice; 045 does not wait
-  for 046-02, and no such target means unread, not passed. Since `approve`
-  writes the ref or fails aloud (045-01 AC3) and an unapproved spec-oracle
+  for 046-02, and no such target means unread, not passed. Since approving
+  writes the ref or fails aloud (constraint 2) and an unapproved spec-oracle
   refuses (`skills/spec-oracle/SKILL.md:116-118`), it is **falsified** by an
   installed component whose latest stamp is `no_approval_ref` at two successive
-  reads: its approval (pre-045, from another clone, or a failed `approve`)
+  reads: its approval (pre-045, from another clone, or one that failed)
   never became a ref there. Revisit: refuse unapproved components (stamp first,
   Open questions) or share refs. Another worktree reason on over half the
   distinct components a caller scored (5 or more): the anchor protects nothing

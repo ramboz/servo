@@ -62,10 +62,13 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
    under 045-02 a run cannot point it elsewhere and the region is compared at
    the component's anchor. `emit` is the eval's human-approval gate
    (`eval_authoring.py:75-80`); with `--target` it now also does what 045-01
-   AC3's `approve` does, under the same commit rules. It commits, by path, the
-   definition's approval set (`config.json`, the one file `emit` hashes since
-   the rubric and cases are inline, `skills/eval-authoring/score.py:110-117`;
-   plus `rubric.md`, `dataset.md` and `oracle.sh`) and points
+   AC3's `approve` does, under the same commit rules, once `install_component`
+   has spliced `oracle.sh` (`eval_authoring.py:1444-1446`; `emit` without
+   `--target` installs nothing, so it commits nothing and writes no ref). It
+   commits, by path, the definition's approval set (`config.json`, the one
+   file `emit` hashes since the rubric and cases are inline,
+   `skills/eval-authoring/score.py:110-117`; plus `rubric.md`, `dataset.md`
+   and `oracle.sh`) and points
    `refs/servo/approved/<component>` at the commit, so a reinstall is a
    re-approval. The `ledger.jsonl` that `audit` appends there
    (`eval_authoring.py:1775`) is never staged; the installed copies and their

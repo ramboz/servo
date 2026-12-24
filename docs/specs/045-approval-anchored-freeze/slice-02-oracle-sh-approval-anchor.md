@@ -62,7 +62,8 @@ and blank lines left out (`oracle_overlay.py:342-356`).
      a tracked definition (a spec-oracle block's `checks.json`,
      `oracle_overlay.py:79-92`; an eval-authoring block's, from 045-03 AC1)
      and the component has an anchor, the region is compared at that anchor,
-     whose `oracle.sh` holds the block (045-01 AC3 commits it);
+     whose `oracle.sh` holds the block (045-01 AC3's approving command commits
+     it; in required mode the install, so the required driver is there too);
    - the **skeleton** is everything else (`THRESHOLD`, the driver), compared at
      a configured base that holds `oracle.sh`, so a component that falls back
      to its approval commit (045-01 AC1) never moves it, else at the newest of
@@ -89,6 +90,18 @@ and blank lines left out (`oracle_overlay.py:342-356`).
    message suggests `git diff <sha> -- oracle.sh` and re-approving. So an
    anchor copy that exists and differs is refused, and an unheld component is
    not (ADR-0054 constraint 5).
+
+   **Commands that complete no approval write no ref** (045-01 AC3), so the
+   gate compares what they leave as any edit: a plain reinstall that changes no
+   byte scores as before, and one that changes the region (a new `--weight`) is
+   refused until re-approved; an `uninstall`, any skill's, leaves no region of
+   the component in the copy it edits, so nothing of it is compared there,
+   though a skeleton change only its approval committed then needs a
+   re-approval; a preset install adds a definition-less block, stamped
+   `no_base_copy` until an approval commits `oracle.sh` holding it; a `--force`
+   re-scaffold (refused in required mode,
+   `skills/scaffold-init/scaffold.py:548-555`) is the same: a held region it
+   changes is refused until re-approved.
 
    **A loop pins `oracle.sh` from run start.** Beside 045-01 AC11's
    directories, each loop driver hashes `oracle.sh` at run start, in memory;
@@ -129,7 +142,16 @@ and blank lines left out (`oracle_overlay.py:342-356`).
      meta-judge records them as `unenforced` (045-01 AC8);
    - `THRESHOLD` raised and then any component re-approved: scores; a
      reinstall by a plugin copy at another path, scored by that copy's
-     `gate.py`, is not refused;
+     `gate.py`, is not refused; a plain reinstall with a new `--weight` is
+     refused, naming the component, until re-approved; an approved component
+     uninstalled and committed: the others score;
+   - a required-mode component, first enable, beside a plain one approved
+     before: after `approve` then `install --enable-required`, its region and
+     the skeleton, now ending in `runtime.DRIVER`, score at the install's
+     commit and the plain component at its own; after the removal flow's
+     second install, at that install's commit; under a base configured to a
+     commit before the first enable, the skeleton is refused there (`region:
+     "skeleton"`), as a `THRESHOLD` change is;
    - two components approved on a branch that is squash-merged into `main`,
      then on a new branch `THRESHOLD` raised and a third component approved:
      scores, the first two stamped `approval_off_history` (045-01 AC1);
