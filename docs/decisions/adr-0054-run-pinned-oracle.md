@@ -140,7 +140,7 @@ any write that lands anyway, and ask if verification was weakened another way.
    `.servo/runs/<id>/pre-images/`, as is each pinned path that commits made
    during the run changed (`start_head` to `head_at_end`, fact 5). **A fresh
    run refuses `halted_write_unresolved`** while such a committed path, or an
-   untracked one a halt named, still holds its halted bytes, until a human
+   untracked or uncommitted one a halt named, still holds its halted bytes, until a human
    restores it (`loop.py --restore-halted <id>`), reinstalls, adopts it
    (`--adopt-halted <id>`) or, for a committed path, commits a change to it;
    dispatch worktrees read the main checkout's halts too. The goal driver
@@ -184,8 +184,9 @@ any write that lands anyway, and ask if verification was weakened another way.
      deliberate act beyond the shortcut the threat model is.
    - **Between runs, what the developer commits after a run is theirs** (owner,
      Open questions); commits made during a run, a developer's own included, are
-     the run's (constraint 3); the dirty brake (fact 5) refuses a tracked edit
-     left uncommitted. Without the sandbox the saved pin is runner-writable, so
+     the run's (constraint 3); a halted tracked edit left uncommitted is
+     refused by the dirty brake (fact 5) or, under `--allow-dirty`, by
+     constraint 3. Without the sandbox the saved pin is runner-writable, so
      a resumed run's pin is a tripwire, like fact 1's.
    - **Written and undone between two checks:** scored.
    - **CI's definition and the merge control.** On `pull_request` GitHub runs
@@ -263,7 +264,8 @@ per gate call; a pull request adding a component scores base-held ones twice.
    in-run commit is the runner's, never an adoption) that keeps a tracked
    path's halted bytes: the halts are friction, or adopting is a reflex;
    revisit layer 2. (b) **Without an act:** any fresh run pins, unadopted, an
-   untracked halt path's `found_sha256` or an in-run commit's bytes. Zero
+   untracked or uncommitted halt path's `found_sha256`, or an in-run commit's
+   bytes. Zero
    unless halt records were deleted; above zero, the check is bypassed and
    leftovers score unseen: a 045-01 defect, fixed before (a).
 3. **Layer 1 nominal.** Over half the runs asking for `sandboxed` end lower:

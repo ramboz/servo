@@ -409,8 +409,9 @@ commits made during the run (spec Assumptions).
       re-create each dispatch worktree and copy `.servo/` into it without
       `runs/` (spec Assumptions), so the main checkout's leftover reaches the
       worktree and its halt record does not. A halt path is unresolved while all
-      three hold: its change is `committed`, or the new `start_head` does not
-      track it; it still hashes to `found_sha256` (for `removed` or a null
+      three hold: its change is `committed`, the new `start_head` does not
+      track it, or it is tracked and dirty against the new `start_head` (only
+      possible under `--allow-dirty`); it still hashes to `found_sha256` (for `removed` or a null
       `found_sha256`, it is still absent); and no run's `oracle_pin.adopted`
       names that halt. On the clean tree the dirty brake requires, a `committed`
       path's bytes are the new `start_head`'s. Any unresolved path refuses the
@@ -430,8 +431,11 @@ commits made during the run (spec Assumptions).
       hashes only, so it needs no list of servo commands. A command that
       reproduces the halted bytes exactly leaves the path unresolved, and the
       message says to adopt it. A tracked path the halted run did not commit is
-      outside the check: the developer's commit after the run adopts it, and the
-      dirty brake refuses it uncommitted. In a dispatch worktree the runner's
+      adopted by the developer's commit after the run (it is then the new
+      `start_head`'s and clean); left uncommitted, the dirty brake refuses it,
+      and under `--allow-dirty` (which the `dirty_tree` message suggests,
+      `skills/agent-loop/loop.py:2329-2330`) this check does, so the flag never
+      adopts a halted write. In a dispatch worktree the runner's
       commits stay on its branch, which the next provisioning resets
       (`git worktree add -B`, `skills/heartbeat/heartbeat.py:1839`,
       `skills/heartbeat/campaign.py:1773`); merging that branch is the
@@ -468,7 +472,9 @@ commits made during the run (spec Assumptions).
     restore deletes it; a re-freeze through eval-authoring's `emit` resolves the
     halt; a dispatch worktree provisioned from a main checkout with an
     unresolved halt refuses; an `oracle.sh` edit a halt named, then committed
-    after the run, does not refuse; a runner fixture that lowers `THRESHOLD` and
+    after the run, does not refuse; the same edit left uncommitted refuses run
+    N+1 under `--allow-dirty`, and AC3's restore line resolves it; a runner
+    fixture that lowers `THRESHOLD` and
     runs `git commit` halts run N with `oracle.sh` `committed`, and run N+1
     refuses; AC3's restore line for `oracle.sh` and a plain `git commit` resolve
     it, as does `--adopt-halted N`, while a later commit touching only other
