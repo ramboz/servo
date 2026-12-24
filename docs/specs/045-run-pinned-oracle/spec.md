@@ -27,11 +27,12 @@ Context).
 start to its last score, in three layers plus CI:
 
 - **045-01 — run-start pin.** Each loop driver hashes the oracle closure (the
-  files the oracle reads or runs) and servo's scoring code at run start, and
-  ends the run if any of it changes before or after a gate call. The gate
-  re-hashes after `oracle.sh` exits, for every caller. Under a configured base
-  (CI), components the base holds are compared with it. Every result names its
-  anchor (`freeze_anchor`).
+  files the oracle reads or runs, less each component kind's declared run
+  output) and servo's scoring code at run start, and ends the run if any of it
+  changes before or after a gate call. The gate re-hashes after `oracle.sh`
+  exits, for every caller. Under a configured base (CI), the base's copy of the
+  gate compares the components the base holds with it, and the base's own
+  `oracle.sh` must pass too. Every result names its anchor (`freeze_anchor`).
 - **045-02 — runner write policy.** The launcher denies the runner and judge
   writes to the closure, servo's code and `.git`, with the host's deny rules
   and its OS sandbox; the sandbox is the default only if a probe shows it
@@ -62,8 +63,13 @@ nothing needs an approval step: change the oracle, commit it, start a run.
 - **A security boundary.** The sandbox is defense in depth (Claude Code's docs:
   it "isn't a security boundary"); a same-user process can still do harm
   outside the paths servo names.
-- **Moving run output** (`ledger.jsonl`, `runs/`) under `.servo/`, as ADR-0023
-  decided. A follow-up; 045 skips it by name.
+- **Scaffolding CI's precondition.** Code Owner review and branch protection
+  over the workflow file and the vendored gate are the adopter's (ADR-0054
+  constraint 8); servo scaffolds no workflow or `CODEOWNERS` today.
+- **Moving run output** (ledgers, `runs/`, design-eval's `shots/`) under
+  `.servo/runs/`. Not cheaper: ADR-0023 colocates ledgers, and design-eval's
+  judge runs from `shots/`' parent (`skills/design-eval/score.py:226-228`,
+  `:809`). 045 declares the output instead (045-01 AC1).
 
 ## Assumptions
 
@@ -82,10 +88,35 @@ nothing needs an approval step: change the oracle, commit it, start a run.
   component's code written over the closing lines
   (`templates/oracle.sh.template:91-93`) runs after every component and can
   print a passing composite; left in place, the file differs when the oracle
-  exits; it can also restore the original bytes first. Scoring itself writes
-  only ledgers and required mode's `runs/`
-  (`skills/spec-oracle/checks.py:1074`, `skills/_common/fidelity_eval.py:365`,
-  `skills/quality-gate/required_runtime.py:594`). 045-01 AC4 relies on this.
+  exits; it can also restore the original bytes first.
+- **Corrected 2026-12-24 (code read, not a probe):** the earlier claim that
+  scoring writes only ledgers and required mode's `runs/` came from reading
+  three writers (`skills/spec-oracle/checks.py:1074`,
+  `skills/_common/fidelity_eval.py:365`,
+  `skills/quality-gate/required_runtime.py:594`), not from tracing a score. It
+  missed design-eval, which runs from `.servo/design-eval/`
+  (`skills/design-eval/design_eval.py:56`, `score.py:1288`), keeps a new
+  `shots/app-<id>-<stamp>.png` on every live score (`score.py:226-232`,
+  `:567-568`, `:970-982`; fake scores write none, `:975-980`), and writes
+  `subagent/request.json` in its attended subagent read (`:1069-1089`).
+  Content-fidelity `command` sources and design-eval `command` captures run
+  project code from the eval directory (`skills/content-fidelity/score.py:146-147`,
+  `skills/design-eval/score.py:250`). 045-01's DoR traces live writes; AC1's
+  declared output rests on it.
+- **Probed 2026-12-24 (code read):** the gate passes the oracle no environment
+  of its own outside required mode (`skills/quality-gate/gate.py:529-531`;
+  required mode adds two variables, `required_runtime.py:846-849`), so
+  `THRESHOLD` (`templates/oracle.sh.template:25`) comes from the caller. No
+  loop, heartbeat or hook sets it, but the template documents the override
+  (`:19-21`), required mode records its source (`required_runtime.py:736-737`)
+  and servo's gate tests set it (`skills/quality-gate/test_gate_consumers.py:44`,
+  `skills/spec-oracle/test_required_gate.py:95`), so 045-01 keeps it. The
+  vendored gate is a directory: `gate.py`, `required_runtime.py` and
+  `gate_consumer.py`, stdlib only, loaded by path from that directory
+  (`skills/agent-loop/loop.py:3758-3770`, `gate.py:449`, `:487`,
+  `skills/quality-gate/gate_consumer.py:31`). No block or template line reads
+  `oracle.sh`'s own path (`$0`, `BASH_SOURCE`). Servo scaffolds no CI workflow
+  or `CODEOWNERS` (none under `skills/` or `templates/`).
 - **Probed 2026-12-22 and 2026-12-24 (Python 3.13.18, scratch directory):** an
   installed eval `score.py` loads a planted `.servo/_common/fidelity_eval.py`
   over its own copy (`skills/eval-authoring/score.py:132`), and a planted
@@ -161,8 +192,10 @@ nothing needs an approval step: change the oracle, commit it, start a run.
   git reads work with `.git` denied; whether an unconfigured target's installs,
   home-directory caches and fetches work sandboxed, and how a sandbox denial
   shows (045-02 probe A, which sets the default). That the closure holds every
-  file the oracle reads or runs (045-01 test). The hashing cost per gate call
-  (045-01 DoR). The judge's false-alarm and miss rates (045-03 DoR).
+  file the oracle reads or runs, and that live scoring writes only declared
+  output (045-01 DoR trace). That the base's vendored-gate directory runs alone
+  outside a checkout (045-01 DoR). The hashing cost per gate call (045-01 DoR).
+  The judge's false-alarm and miss rates (045-03 DoR).
 - **Not enforced:** a write undone between two checks is scored (ADR-0054
   constraint 8).
 
@@ -176,8 +209,10 @@ SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
   (`state.json` `oracle_pin`), shared by the loop, the gate and CI (045-01).
 - **Interfaces:** the gate payload's `freeze_anchor`; reasons
   `oracle_modified_during_run`, `plugin_modified_during_run`,
-  `oracle_modified_vs_base`, `freeze_base_invalid` (045-01),
-  `verification_weakened`, `verification_unconfirmed` (045-03); `state.json`
+  `oracle_modified_vs_base`, `base_components_below_threshold`,
+  `freeze_base_invalid` (045-01), `verification_weakened`,
+  `verification_unconfirmed` (045-03); the payload's `threshold_source`;
+  `state.json`
   `oracle_pin`, `write_policy`, `weakening`; the verdict field
   `verification_weakened`; `--weakening-check`; `--write-policy` (plan key
   `write_policy`); `SERVO_FREEZE_BASE` / `--freeze-base`.
@@ -197,6 +232,6 @@ untouched oracle. Each slice ships a behaviour a user sees.
 
 ## Slices
 
-- [045-01 — run-start pin](slice-01-run-start-pin.md) — the oracle closure, pinned at run start and checked around every gate call; the gate's post-check for every caller; CI's configured base; `freeze_anchor` on every result.
+- [045-01 — run-start pin](slice-01-run-start-pin.md) — the oracle closure less declared run output, pinned at run start and checked around every gate call; the gate's post-check for every caller; CI's configured base, run by the base's gate, with base-held components passing on their own; `freeze_anchor` on every result.
 - [045-02 — runner write policy](slice-02-runner-write-policy.md) — the launcher denies runner and judge writes to the closure, servo's code, `.git` and host config; the sandbox by default only if probe A allows; `--write-policy`; `write_policy` level and source recorded per run.
 - [045-03 — judge weakening check](slice-03-judge-weakening-check.md) — the judge sees the diff since run start and answers `verification_weakened`; a pass waits for one confirming judge turn; report-only until the labelled set passes.

@@ -91,8 +91,9 @@ re-read).
    **Where scoring writes:** under the loop driver, the runner never scores, so
    `.servo/` and the spec-oracle overlay directories are denied whole. Under the
    goal driver, the agent scores in its own session, and the gate writes
-   ledgers, `.servo/gate-runs/` and `runs/` there
-   (`skills/quality-gate/gate_consumer.py:43`, `checks.py:1071-1081`). So those
+   045-01 AC1's declared run output there (ledgers, `runs/`,
+   `.servo/gate-runs/`, design-eval's `shots/`;
+   `skills/quality-gate/gate_consumer.py:43`, `checks.py:1071-1081`). So those
    directories are denied by file, the closure files only. All paths are
    absolute.
    *Fixtures:* the deny list for 045-01's six-kind target equals a
