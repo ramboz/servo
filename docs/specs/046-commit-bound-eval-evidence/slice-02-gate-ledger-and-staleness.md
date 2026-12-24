@@ -86,15 +86,20 @@ a turn "is **not completion attestation**" (`skills/oracle-hook/SKILL.md:81-82`)
    in any stamp, each `unenforced` reason and each refusal `reason`; a
    component counts once per value, so a share is a share of the oracles the
    caller scored, not of its evaluations, and one slice's many loop
-   iterations count once. ADR-0054 kill criterion 1 is read from this once
-   this slice is built; `--json` carries the same counts. A removed worktree
-   takes its rows with it, and a CI run counts only if it keeps its ledger.
+   iterations count once. It also lists each component installed in the
+   target's working-tree `oracle.sh` (its `# SEED:start` names) with, per
+   caller, the stamp or refusal reason of its latest record (by `at`), so an
+   installed component still scored `no_approval_ref` shows. ADR-0054 kill
+   criterion 1 is read from this once this slice is built; `--json` carries
+   the same counts. A removed worktree takes its rows with it, and a CI run
+   counts only if it keeps its ledger.
    Fixtures: two records in the target's ledger, plus one in a dispatch
    worktree's ledger beside a copy of the target's two, count three records;
    three records naming component A stamped `approval`, one of them also
    `approval_off_history` (a `reason` on a `kind: base` stamp), and one naming
    B stamped `no_approval_ref` count two components: A once under each of its
-   two values, B once.
+   two values, B once; with A and B installed in `oracle.sh`, B's latest is
+   `no_approval_ref`, and `approval` once a later record stamps it so.
 4. **Closed exit codes (ADR-0002).** 0 only for `current` with outcome `pass`;
    1 for `stale`, `none`, or a current non-pass outcome; 2 when the ledger is
    unreadable or the target is not a git work tree. `--summary` exits 0 once
@@ -123,7 +128,7 @@ a turn "is **not completion attestation**" (`skills/oracle-hook/SKILL.md:81-82`)
 | BR-4 | `gate.py evidence` | any reader | record exists; none of the above | `stale` + changed paths | an out-of-date pass means nothing | AC3 |
 | BR-5 | `gate.py evidence` | any reader | no record | `none` | "none" is queryable, not missing | AC3 |
 | BR-6 | `gate.py <target>` | any caller | oracle missing / env-error | recorded with `reason` | not-evaluable is a recorded outcome | AC1 |
-| BR-7 | `gate.py evidence --summary` | any reader | ledgers under `<target>/.servo/` | per caller, the records counted, the distinct components named and how many carry each stamp value, `unenforced` reason and refusal; an identical line once | ADR-0054 kill criterion 1 counts oracles, not evaluations | AC3 |
+| BR-7 | `gate.py evidence --summary` | any reader | ledgers under `<target>/.servo/` | per caller, the records counted, the distinct components named and how many carry each stamp value, `unenforced` reason and refusal, and each component installed in `oracle.sh` with its latest stamp; an identical line once | ADR-0054 kill criterion 1 counts oracles, not evaluations, and sees an installed component left unanchored | AC3 |
 
 **DoD:**
 - [ ] All ACs pass; full test suite green (no regressions).

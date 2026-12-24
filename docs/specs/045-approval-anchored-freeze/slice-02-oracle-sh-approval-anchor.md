@@ -17,10 +17,10 @@ arch_review: true
 ## Slice 045-02 — oracle-sh-approval-anchor
 
 **Goal:** Unattended scoring refuses when the working tree's or `HEAD`'s
-`oracle.sh` differs from its anchor copies (045-01's anchor: a configured
-base, else each component's approval commit), compared region by region
-(ADR-0054 constraint 5), so a run cannot change the threshold default, the
-component weights or list, or the spliced score functions (including the
+`oracle.sh` differs from its anchor copies (045-01's anchor: a configured base
+that holds a copy, else each component's approval commit), compared region by
+region (ADR-0054 constraint 5), so a run cannot change the threshold default,
+the component weights or list, or the spliced score functions (including the
 engine each spec-oracle block runs) that judge it, before the oracle runs or,
 left in place, during it (AC8), while an oracle installed and approved on a
 branch scores at its approval commit. A loop also refuses any change to
@@ -64,14 +64,16 @@ and blank lines left out (`oracle_overlay.py:342-356`).
      and the component has an anchor, the region is compared at that anchor,
      whose `oracle.sh` holds the block (045-01 AC3 commits it);
    - the **skeleton** is everything else (`THRESHOLD`, the driver), compared at
-     the newest of those anchors by committer time (`git show -s
-     --format=%ct`), whatever `HEAD`'s history (at each, on a tie). A block
-     that names no definition (scaffolded baseline blocks, presets, and, until
-     045-03, eval-authoring blocks), or a component with no anchor whose block
-     the skeleton's anchor holds, is compared with the skeleton;
+     a configured base that holds `oracle.sh`, so a component that falls back
+     to its approval commit (045-01 AC1) never moves it, else at the newest of
+     those anchors by committer time (`git show -s --format=%ct`), whatever
+     `HEAD`'s history (at each, on a tie). A block that names no definition
+     (scaffolded baseline blocks, presets, and, until 045-03, eval-authoring
+     blocks), or a component with no anchor whose block the skeleton's anchor
+     holds, is compared with the skeleton;
    - any other component region is **unheld**: it is left out of every
-     comparison and scores, stamped (AC3). With no anchored component, the
-     skeleton is unheld too.
+     comparison and scores, stamped (AC3). With no anchored component and no
+     configured base that holds `oracle.sh`, the skeleton is unheld too.
 
    Each region of the working tree's `oracle.sh` and of `HEAD`'s must hold
    the same non-blank lines in the same order as at its anchor. A spec-oracle
@@ -130,7 +132,11 @@ and blank lines left out (`oracle_overlay.py:342-356`).
      `gate.py`, is not refused;
    - two components approved on a branch that is squash-merged into `main`,
      then on a new branch `THRESHOLD` raised and a third component approved:
-     scores, the first two stamped `approval_off_history` (045-01 AC1).
+     scores, the first two stamped `approval_off_history` (045-01 AC1);
+   - a base configured to a commit before a component approved on the branch,
+     its refs fetched, whose approval commit also lowers `THRESHOLD`: the
+     component's region scores at its approval commit, and the skeleton is
+     refused at the base (`region: "skeleton"`).
 5. **Attended default unchanged.** `gate.py <target>` without the flag produces
    the same payload and exit code as today and makes no git call.
 6. **Threshold source is visible.** When anchored, the payload records
