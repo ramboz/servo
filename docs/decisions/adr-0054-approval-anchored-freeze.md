@@ -103,9 +103,8 @@ authentication code), verified with a key from user config or the OS keychain.
   keychain the scorer can read is readable by the runner — the protection is
   nominal without privilege separation servo does not have (ADR-0049 found no
   servo-held secret either), and it adds key distribution for teams and CI.
-  G shares the same-user weakness for writes outside the target (servo's
-  plugin install, a re-pointed ref; constraints 2, 5–6): its edge, a write
-  rather than a read, holds only under a host sandbox that also guards `.git/`.
+  G shares that weakness for writes outside the target (constraints 2, 5–6);
+  its edge (a write, not a read) holds only in a sandbox that guards `.git/`.
 
 ### Option D: External approval store (service, pushed git notes, or a forge check/status)
 - **Pros:** the anchor sits outside the change's reach; can carry reviewer
@@ -139,8 +138,8 @@ Gates read the expected values from the approval commit's copy (constraint 2).
   stamped; no edit or commit moves the ref.
 - **Cons:** locally a deliberateness gate, since a same-user run can re-point
   the ref; anchoring holds only in clones that hold the ref, approved there or
-  fetched (constraints 2, 6); one ref serves every branch (constraint 4); an
-  oracle nobody approved has no anchor.
+  fetched (constraints 2, 6); one ref per component, and the skeleton's,
+  serves every branch (constraints 4, 5); an oracle nobody approved has none.
 
 ## Recommended Decision
 
@@ -211,7 +210,8 @@ home, field names, environment plumbing) is spec 045's work, under test.
    which teammates and schedulers run and heartbeat's recipes add at build
    time (045-01 AC7); nothing is pushed automatically. Pushed refs are as
    writable as branches, so this stays a deliberateness gate (both refspecs
-   force: the last push wins, and a stale ref refuses newer content).
+   force: the last push wins, and a stale ref refuses newer content; a fetched
+   skeleton ref refuses a branch without its skeleton, as Y is: constraint 5).
    CI's hard layer, a base configured to the pull request's base commit, covers
    only the components that base has; one the branch introduces, the usual case,
    falls back to its approval ref if fetched (`source: approval`: never weaker
@@ -227,9 +227,9 @@ home, field names, environment plumbing) is spec 045's work, under test.
    on it**, as the documented flows do, and re-approve when, and only when,
    the oracle's content changes, its `oracle.sh` regions included (constraint
    5): a rebase, amend or squash merge that keeps it needs none, and a
-   re-approval that changes it refuses other lines of history until
-   re-approved there, and other clones until they fetch. Or configure the base
-   to a reviewed commit.
+   re-approval that changes it refuses other lines of history until they
+   merge it or re-approve, and other clones until they fetch. Or configure the
+   base to a reviewed commit.
 5. **Servo's gate anchors unattended scoring; `oracle.sh` region by region.**
    The loop and the heartbeat and campaign re-checks ask the gate to anchor
    the score, with the refs their clone holds (constraint 6); an attended bare
@@ -241,19 +241,30 @@ home, field names, environment plumbing) is spec 045's work, under test.
 
    Each component's SEED block and COMPONENTS entry is compared at its own
    anchor, whose `oracle.sh` holds the block (constraint 2); the skeleton
-   (`THRESHOLD`, the driver) and each block that names no definition (baseline
-   and preset blocks), at a configured base that holds `oracle.sh`, else at
-   the newest of those anchors by commit time, whatever `HEAD`'s history (at
-   each, on a tie). **A copy that exists and differs is refused;
-   no copy is stamped.** Differs: a region changed, moved or removed, in the
-   working tree or at `HEAD` (`oracle_modified_vs_base`, naming it), so a
-   skeleton change counts once a re-approval accepts it. No copy: a component
-   with no anchor, or a definition-less block absent from the skeleton's
-   anchor, scores as `kind: worktree` (`no_approval_ref`, `no_base_copy`),
-   left out of the comparison (constraint 3; stamp first, Open questions);
-   with neither an anchored component nor such a base, so does the skeleton.
-   A block is bash and can reach the whole file, so when any component sits
-   on the worktree, all of `oracle.sh` is unchecked; the stamp shows it.
+   (`THRESHOLD`, the driver, and blocks that name no definition: baseline and
+   preset ones) at a configured base that holds `oracle.sh`, else at the
+   commit one more ref names, `refs/servo/approved/_skeleton` (045-02 AC1). A
+   completing command moves it only on the clone's first approval or to
+   accept a skeleton difference: under `--accept-oracle-sh`, or in required
+   mode the `THRESHOLD` and driver swap its binding holds. **A copy that
+   exists and differs is refused; no copy is stamped.** Differs: a region
+   changed, moved or removed, or a definition-less block the skeleton's commit
+   lacks (a merged preset), in the working tree or at `HEAD`
+   (`oracle_modified_vs_base`, naming the region). No copy: a component with
+   no anchor scores as `kind: worktree` (`no_approval_ref`), left out of the
+   comparison (constraint 3; stamp first, Open questions); so, with neither a
+   skeleton ref nor such a base, do the skeleton and its blocks
+   (`no_base_copy`). A block is bash and can reach the whole file, so while
+   any block sits on the worktree, all of `oracle.sh` is unchecked; the stamp
+   shows it.
+
+   **Parallel branches:** once branch X accepts a raised `THRESHOLD`, branch Y,
+   forked before, is refused (`region: "skeleton"`; approving,
+   `oracle_sh_unreviewed`) until it merges X or accepts the difference, as
+   constraint 4's other lines of history are. With both merged, `main` matches
+   X and scores, whichever approved last, unless Y accepted the difference. A
+   skeleton refusal offers restoring its hunks, which reverts to the last
+   accepted skeleton, or re-approving with the diff reviewed and the flag.
 
    **The gate also runs constraint 1's spec-oracle check.** A referenced block
    names `checks.py` by the plugin install's absolute, version-keyed path
@@ -302,7 +313,7 @@ home, field names, environment plumbing) is spec 045's work, under test.
    eval-authoring component's installed runtime and, in a loop run from its
    start, servo's plugin code and `oracle.sh` (constraint 5). An approval adopts
    only its checked block and printed entry, the hunks accepted with
-   `--accept-oracle-sh` and, with no anchor yet, `HEAD`'s `oracle.sh`
+   `--accept-oracle-sh` and, with no skeleton ref yet, `HEAD`'s skeleton
    (constraint 2); an unapproved component's block stays unchecked (constraint
    5). Other untracked `.servo/` copies (preset configs and runtimes, the
    `required_runtime.py` the required driver runs, `required_runtime.py:20-22`,
@@ -383,32 +394,33 @@ Nothing is superseded.
   linked worktree; a `refs/servo/` ref is shared with linked worktrees, kept
   by `git reset --hard`, carried by no default push or clone (`--depth 1`
   too) but by `git fetch origin '+refs/servo/*:refs/servo/*'`, and keeps its
-  commit and commit time through a rebase or squash merge that takes it off
+  commit through a rebase or squash merge that takes it off
   `HEAD`'s history (blobs unchanged), branch deletion and `gc --prune=now`;
   `update-ref --create-reflog` starts a reflog later updates append to; a
   replace ref changes what `show` returns unless disabled; an overwritten
   loose object is served as-is. Constraints 2, 5 and 6 rely on this.
 - **Probed 2026-12-22 to 12-24 (scratch targets and plugin copy, Python 3.13,
   bash 5.2; detail in spec 045 Assumptions):** an install adds one SEED block
-  (byte-equal to `oracle.sh.fragment`) and one COMPONENTS entry and leaves
-  every other non-blank line alone (a first required install also swaps the
-  driver; besides installs only `uninstall` and a re-scaffold write the file:
-  code read); a spec-oracle block's only absolute text is its version-keyed
-  engine path unless its spec dir is outside the target
-  (`oracle_overlay.py:79-92`, `:148-149`); an installed `score.py` loads a
-  planted `.servo/_common/fidelity_eval.py` over its own copy, it and
-  `gate.py` a planted `json.py` unless run `-I` (both score as usual under
-  it), and `score.py` a planted `.pyc` unless `-X pycache_prefix` names a
-  path that cannot exist (`score.py:69-79`, `:121-142`); code written over
-  `oracle.sh`'s closing lines (`templates/oracle.sh.template:91-93`) runs
-  after every component, can pass a failing score and restore the file;
-  scoring writes only run output (fact 3; `.servo/` ledgers, `score.py:662`),
-  which nothing hashes. Constraints 2 and 5 rely on this. **Unverified until
-  045-01 AC11's test:** the pinned directories hold all plugin code it loads.
+  (byte-equal to `oracle.sh.fragment`) and one COMPONENTS entry and leaves every
+  other non-blank line alone (a first required install also swaps the driver;
+  besides installs only `uninstall` and a re-scaffold write the file: code
+  read); a spec-oracle block's only absolute text is its version-keyed engine
+  path unless its spec dir is outside the target (`oracle_overlay.py:79-92`,
+  `:148-149`); an installed `score.py` loads a planted
+  `.servo/_common/fidelity_eval.py` over its own copy, and a planted `.pyc` or
+  `json.py` unless run `-I` with no cached bytecode, as `gate.py` a `json.py`
+  (both score as usual then; `score.py:69-79`, `:121-142`); code written over
+  `oracle.sh`'s closing lines (`templates/oracle.sh.template:91-93`) runs after
+  every component, can pass a failing score and restore the file; scoring writes
+  only run output (fact 3; `.servo/` ledgers, `score.py:662`), which nothing
+  hashes. Constraints 2 and 5 rely on this. **Unverified until 045-01 AC11's
+  test:** the pinned directories hold all plugin code it loads.
 - **Unverified:** every supported host runs the oracle with git on `PATH` and
   the object database readable (else the worktree fallback); today's
   `extract_acs` reads an unchanged AC as its plan recorded it, older plans
-  too, else `approve` refuses for a re-plan (spec 045 Assumptions; 045-01 AC9).
+  too, else `approve` refuses for a re-plan (spec 045 Assumptions; 045-01 AC9);
+  other branches merge an accepted skeleton change before they score
+  unattended, else they refuse (constraint 5; kill criterion 2).
 - **Unverified, and load-bearing for constraint 2:** unattended runs score
   each oracle in a clone that holds its ref (approved there or fetched), as
   the documented flows and the printed fetch have it (`SKILL.md:84-98`,
@@ -438,8 +450,8 @@ Nothing is superseded.
   that writes it (constraint 6): the counts measure honest use.
   `approval_off_history` alone triggers no revisit.
 - **The base is routinely configured to the branch tip, or refusals met by
-  re-approving or `--accept-oracle-sh`,** to get past them (the ref's reflog
-  counts re-approvals, the approval commits' messages the flag): anchoring
+  re-approving or `--accept-oracle-sh`,** to get past them (the refs' reflogs
+  count re-approvals, the approval commits' messages the flag): anchoring
   has then degenerated to the status quo with extra steps.
 - **A supported host cannot run read-only git** in the scoring process.
 
@@ -460,9 +472,11 @@ Nothing is superseded.
   **Resolved (owner, 2026-12-21):** per block, so an oracle approved on a
   branch can run while the default branch's `oracle.sh` predates it
   (constraint 5). *Superseded in part (2026-12-24, below):* one ref per
-  component; the skeleton at the newest approval commit, or a configured base.
+  component, the skeleton its own ref, or a configured base.
 - Preset eval configs and runtimes are untracked: give them a tracked home
-  (ADR-0023-style)? A follow-up.
+  (ADR-0023-style)? A follow-up. Their blocks are refused until an approval
+  accepts them with `--accept-oracle-sh`, which kill criterion 2 counts
+  (constraint 5): should a preset install accept its own block?
 - The `checks.py` a block runs need not be the gate's servo: a referenced one
   may be another version (`docs/refinement-todo.md:719`), and a vendored one
   loads modules planted beside it (`checks.py:96-103`; constraint 6). Require

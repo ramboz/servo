@@ -18,15 +18,15 @@ arch_review: true
 
 **Goal:** Unattended scoring refuses when the working tree's or `HEAD`'s
 `oracle.sh` differs from its anchor copies (045-01's anchor: a configured base
-that holds a copy, else each component's approval commit), compared region by
-region (ADR-0054 constraint 5), so a run cannot change the threshold default,
-the component weights or list, or the spliced score functions (including the
-engine each spec-oracle block runs) that judge it, before the oracle runs or,
-left in place, during it (AC8), while an oracle installed and approved on a
-branch scores at its approval commit. A loop also refuses any change to
-`oracle.sh` during its run, and approving anchors no other `oracle.sh` change
-the user was not shown (AC9). Attended `gate.py` runs are unchanged: the
-developer owns `oracle.sh` (`docs/product-vision.md:176`).
+that holds a copy, else each component's approval commit, and the skeleton's own
+ref), compared region by region (ADR-0054 constraint 5), so a run cannot change
+the threshold default, the component weights or list, or the spliced score
+functions (including the engine each spec-oracle block runs) that judge it,
+before the oracle runs or, left in place, during it (AC8), while an oracle
+installed and approved on a branch scores at its approval commit. A loop also
+refuses any change to `oracle.sh` during its run, and approving anchors no other
+`oracle.sh` change the user was not shown (AC9). Attended `gate.py` runs are
+unchanged: the developer owns `oracle.sh` (`docs/product-vision.md:176`).
 
 **Context (probed):** on the ordinary path, nothing pins `oracle.sh`. The
 `THRESHOLD` default (`templates/oracle.sh.template:25`) and `COMPONENTS` weights
@@ -67,15 +67,20 @@ and blank lines left out (`oracle_overlay.py:342-356`).
      it; in required mode the install, so the required driver is there too);
    - the **skeleton** is everything else (`THRESHOLD`, the driver), compared at
      a configured base that holds `oracle.sh`, so a component that falls back
-     to its approval commit (045-01 AC1) never moves it, else at the newest of
-     those anchors by committer time (`git show -s --format=%ct`), whatever
-     `HEAD`'s history (at each, on a tie). A block that names no definition
-     (scaffolded baseline blocks, presets, and, until 045-03, eval-authoring
-     blocks), or a component with no anchor whose block the skeleton's anchor
-     holds, is compared with the skeleton;
+     to its approval commit (045-01 AC1) never moves it, else at the commit
+     `refs/servo/approved/_skeleton` names, whatever `HEAD`'s history (no
+     component name starts with `_`: `skills/spec-oracle/oracle_overlay.py:63`,
+     `:133`; `skills/eval-authoring/eval_authoring.py:646`, `:1287`). Only AC9
+     moves that ref; the loops read it with the others (045-01 AC1's map
+     carries it as `_skeleton`). A block that names no definition (scaffolded
+     baseline blocks, presets, and, until 045-03, eval-authoring blocks), or a
+     component with no anchor whose block the skeleton's anchor holds, is
+     compared with the skeleton, so a definition-less block the skeleton's
+     anchor lacks is a skeleton difference, refused, never unheld;
    - any other component region is **unheld**: it is left out of every
-     comparison and scores, stamped (AC3). With no anchored component and no
-     configured base that holds `oracle.sh`, the skeleton is unheld too.
+     comparison and scores, stamped (AC3). With no skeleton ref and no
+     configured base that holds `oracle.sh`, the skeleton is unheld too, with
+     its definition-less blocks.
 
    Each region of the working tree's `oracle.sh` and of `HEAD`'s must hold
    the same non-blank lines in the same order as at its anchor. A spec-oracle
@@ -88,21 +93,23 @@ and blank lines left out (`oracle_overlay.py:342-356`).
    running the oracle; the payload's `freeze_anchor` names the commit and
    source compared with and adds `region` (the component's name when the
    differing lines are in a component region, else `"skeleton"`), and the
-   message prints `git diff <sha> -- oracle.sh` and suggests reverting the
-   edit (`git restore --source=<sha> -p oracle.sh`, hunk by hunk, since other
-   regions may be newer than `<sha>`) or, for a wanted change, re-approving
-   with the diff reviewed (AC9); it never suggests a bare re-approval. So an
+   message prints `git diff <sha> -- oracle.sh` and offers two actions:
+   restore the hunks (`git restore --source=<sha> -p oracle.sh`, hunk by hunk,
+   since other regions may be newer than `<sha>`), which for the skeleton, it
+   says plainly, reverts to the last accepted skeleton, the ref's; or, for a
+   wanted change, re-approve with the diff reviewed (AC9; for the skeleton,
+   with `--accept-oracle-sh`). It never suggests a bare re-approval. So an
    anchor copy that exists and differs is refused, and an unheld component is
    not (ADR-0054 constraint 5).
 
-   **Commands that complete no approval write no ref** (045-01 AC3), so the
-   gate compares what they leave as any edit: a plain reinstall that changes no
-   byte scores as before, and one that changes the region (a new `--weight`) is
+   **Commands that complete no approval write no ref** (045-01 AC3), so the gate
+   compares what they leave as any edit: a plain reinstall that changes no byte
+   scores as before, and one that changes the region (a new `--weight`) is
    refused until re-approved (AC9); an `uninstall`, any skill's, leaves no
    region of the component in the copy it edits, so nothing of it is compared
-   there, though a skeleton change only its approval committed then needs a
-   re-approval; a preset install adds a definition-less block, stamped
-   `no_base_copy` until an approval accepts it (AC9); a `--force`
+   there (removing a definition-less block is a skeleton difference); a preset
+   install adds a definition-less block, refused until an approval accepts it
+   (AC9), or stamped `no_base_copy` in a clone with no skeleton ref; a `--force`
    re-scaffold (refused in required mode,
    `skills/scaffold-init/scaffold.py:548-555`) is the same: a held region it
    changes is refused until re-approved (AC9).
@@ -121,10 +128,10 @@ and blank lines left out (`oracle_overlay.py:342-356`).
    `schema_version` stays 1.
 3. **Explicit fallback.** An unheld component (AC1) carries 045-01 AC4's
    worktree stamp under `freeze_anchor.components` (`reason: "no_approval_ref"`
-   when its block names a definition, else `"no_base_copy"`), and an unheld
-   skeleton carries it as the payload's own `freeze_anchor`; stderr carries
-   one line for each. With no copy of `oracle.sh` at any anchor, the oracle
-   runs as today, worktree-anchored.
+   when its block names a definition, else `"no_base_copy"`, only beside an
+   unheld skeleton), and an unheld skeleton carries it (`no_base_copy`) as the
+   payload's own `freeze_anchor`; stderr carries one line for each. With no copy
+   of `oracle.sh` at any anchor, the oracle runs as today, worktree-anchored.
 4. **Unattended callers get the region check.** The callers 045-01 AC8 lists
    run it through the same `--freeze-anchor` flag (the meta-judge's `stamp`),
    with the same anchors. Fixtures, each with one component approved before
@@ -141,7 +148,8 @@ and blank lines left out (`oracle_overlay.py:342-356`).
    - the same edits made before the run, committed or not, and under
      heartbeat (whose dispatch worktree gets the target's live `oracle.sh`,
      `skills/heartbeat/heartbeat.py:1853-1856`): `oracle_modified_vs_base`
-     naming the region (`skeleton` for `THRESHOLD`; an added block naming a
+     naming the region (`skeleton` for `THRESHOLD`, whose message says that
+     restoring reverts to the last accepted skeleton; an added block naming a
      definition with no ref is stamped `no_approval_ref` instead); the
      meta-judge records them as `unenforced` (045-01 AC8);
    - `THRESHOLD` raised and then any component re-approved with
@@ -156,12 +164,30 @@ and blank lines left out (`oracle_overlay.py:342-356`).
      refused, naming the component, until re-approved with the flag; an
      approved component uninstalled and committed: the others score;
    - a required-mode component, first enable, beside a plain one approved
-     before: after `approve` then `install --enable-required`, its region and
-     the skeleton, now ending in `runtime.DRIVER`, score at the install's
-     commit and the plain component at its own; after the removal flow's
-     second install, at that install's commit; under a base configured to a
+     before: after `approve` then `install --enable-required`, the skeleton
+     ref names the install's commit, and its region and the skeleton, now
+     ending in `runtime.DRIVER`, score there, the plain component at its own;
+     after the removal flow's second install, its region scores at that
+     install's commit, the skeleton ref unmoved; under a base configured to a
      commit before the first enable, the skeleton is refused there (`region:
      "skeleton"`), as a `THRESHOLD` change is;
+   - in one clone, branches X and Y forked from `main`, each approving its own
+     component: X's approval accepts a raised `THRESHOLD` with the flag, moving
+     the skeleton ref to X's commit; Y is then refused `region: "skeleton"`,
+     and its approval without the flag `oracle_sh_unreviewed`, until it merges
+     X (then approves with no flag, the ref unmoved) or accepts the
+     difference; with Y approved before X or after merging it, `main` with both
+     merged scores, each component at its own commit and the skeleton at X's;
+     with Y's acceptance instead, the ref names Y's commit and the merged
+     `main` is refused `region: "skeleton"`, restoring offered as a revert to
+     Y's skeleton;
+   - a preset block installed on a branch and merged into `main`, never
+     accepted: refused `region: "skeleton"` on both, not stamped
+     `no_base_copy`; once an approval accepts it with the flag, it scores;
+   - a clone holding only 045-01's refs: the skeleton and its blocks stamped
+     `no_base_copy`; its first approval shows the skeleton against `HEAD`'s
+     copy and writes the skeleton ref at its commit, after which they score
+     anchored; a second approval with no skeleton difference leaves the ref;
    - two components approved on a branch that is squash-merged into `main`,
      then on a new branch `THRESHOLD` raised and a third component approved
      with the flag: scores, the first two stamped `approval_off_history`
@@ -185,7 +211,8 @@ and blank lines left out (`oracle_overlay.py:342-356`).
    "until 045-02" residual and says that an unheld component is bash that can
    reach the whole file, that approving shows any other `oracle.sh` change and
    anchors it only under `--accept-oracle-sh` (AC9), so a skeleton change
-   counts once a re-approval accepts it, that a loop pins `oracle.sh` from run
+   counts once a re-approval accepts it and moves the skeleton ref, refusing
+   other branches until they merge it, that a loop pins `oracle.sh` from run
    start, that the meta-judge only stamps and runs the target's vendored
    `gate.py`, and that an `oracle.sh` rewritten mid-run and restored before the
    post-check (AC8) still scores.
@@ -206,30 +233,35 @@ and blank lines left out (`oracle_overlay.py:342-356`).
    component's own block; this AC covers whatever else its commit would anchor
    (ADR-0054 constraint 2). Before any write, each command that completes an
    approval (045-01 AC3; 045-03 AC1) splits the working tree's `oracle.sh`,
-   after its own splice, as AC1 does, and compares each region with the copy
-   the gate would compare it with now: another anchored component's region at
-   that component's anchor; the skeleton, with the blocks AC1 compares with it,
-   at the skeleton's anchor, else at `HEAD`'s copy (none there: all of it
-   differs); its own COMPONENTS entry at its own anchor, when it has one (a
-   first approval prints the weight it adds). An unheld component (AC1) is left
-   to its own approval (045-01 AC3's block check); this commit may hold its
-   block, but it scores `no_approval_ref` until then (AC3). Required mode
-   exempts nothing, but splits the check: a required plan's `approve` binds the
-   working tree's `THRESHOLD` (`skills/spec-oracle/oracle_overlay.py:517-519`)
-   and servo's driver (`driver_hash`,
-   `skills/quality-gate/required_runtime.py:452-453`), so before it writes
-   `checks.json` it runs this check on the skeleton (`THRESHOLD` and the
-   driver) and, on first enable, prints the `THRESHOLD` it binds once; the
-   install that completes the approval checks the rest of the file, the
-   skeleton being pinned by that binding and the install's driver prefix hash
-   (`oracle_overlay.py:328-367`), its own swap to `runtime.DRIVER` included.
-   On any difference the command prints
-   `git diff <anchor> -- oracle.sh` for those hunks and exits non-zero with
-   `oracle_sh_unreviewed`, naming each region, with no commit and no ref,
-   unless the user passes `--accept-oracle-sh`; it then commits as 045-01 AC3
-   says, and the commit message names the flag (ADR-0054 kill criterion 2
-   counts it). A differing region of another anchored component refuses even
-   with the flag: only that component's own approval re-anchors it (AC1).
+   after its own splice, as AC1 does, and compares each region with the copy the
+   gate would compare it with now: another anchored component's region at that
+   component's anchor; the skeleton, with the blocks AC1 compares with it, at
+   the skeleton's anchor, else, with no skeleton ref, at `HEAD`'s copy (none
+   there: all of it differs); its own COMPONENTS entry at its own anchor, when
+   it has one (a first approval prints the weight it adds). An unheld component
+   (AC1) is left to its own approval (045-01 AC3's block check); this commit may
+   hold its block, but it scores `no_approval_ref` until then (AC3). Required
+   mode exempts nothing, but splits the check: a required plan's `approve` binds
+   the working tree's `THRESHOLD`
+   (`skills/spec-oracle/oracle_overlay.py:517-519`) and servo's driver
+   (`driver_hash`, `skills/quality-gate/required_runtime.py:452-453`), so before
+   it writes `checks.json` it runs this check on the skeleton (`THRESHOLD` and
+   the driver) and, on first enable, prints the `THRESHOLD` it binds once; the
+   install that completes the approval checks the rest of the file, the skeleton
+   being pinned by that binding and the install's driver prefix hash
+   (`oracle_overlay.py:328-367`), its own swap to `runtime.DRIVER` included, so
+   it accepts that swap and the bound `THRESHOLD` as skeleton differences. On
+   any difference the command prints `git diff <anchor> -- oracle.sh` for those
+   hunks and exits non-zero with `oracle_sh_unreviewed`, naming each region,
+   with no commit and no ref, unless the user passes `--accept-oracle-sh`; it
+   then commits as 045-01 AC3 says, and the commit message names the flag
+   (ADR-0054 kill criterion 2 counts it). A differing region of another anchored
+   component refuses even with the flag: only that component's own approval
+   re-anchors it (AC1). **Only this moves the skeleton ref.** Beside the
+   component's ref, under 045-01 AC3's rules, the command runs `git update-ref
+   --create-reflog refs/servo/approved/_skeleton HEAD` when the clone has no
+   skeleton ref or it accepted a skeleton difference (with the flag, or in
+   required mode as above); any other approval leaves the ref where it is.
    Fixtures (AC4 has the `THRESHOLD` and other-component ones):
    - plan, install and approve with nothing else changed: no diff, no flag
      needed, and a second component installed and approved likewise;

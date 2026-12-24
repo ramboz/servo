@@ -237,9 +237,9 @@ so a runner can move neither the anchor nor the checker (AC1, AC11).
    worktree (<reason>)`), and the gate payload carries
    `freeze_anchor.components.<name>: {kind: "worktree", reason}` (an additive
    field under ADR-0002 clause 2; absent means unanchored). `reason` is one of
-   `not_a_git_work_tree`, `no_approval_ref` (no ref, and no copy at a
-   configured base), `no_base_copy` (045-02: a block naming no definition that
-   the skeleton's anchor lacks), `base_object_missing` (a ref naming a missing
+   `not_a_git_work_tree`, `no_approval_ref` (no ref, and no copy at a configured
+   base), `no_base_copy` (045-02: a block naming no definition, with no skeleton
+   ref or base to compare it at), `base_object_missing` (a ref naming a missing
    commit), `unrecognised_block` (AC9). An anchored component prints no notice
    line (a refusal still names its anchor, AC2) and stamps `{kind: "base", ref:
    <sha>, source: "configured" | "approval"}`, plus `reason:
@@ -249,8 +249,8 @@ so a runner can move neither the anchor nor the checker (AC1, AC11).
    `gate`), passed in by the caller; a call that passes none records `gate`.
    Fixture: an overlay approved before this slice (its record in `checks.json`,
    no ref) stamps `no_approval_ref` and prints its line; after `approve` (no
-   re-plan though its slice has advanced: AC9), it stamps `source:
-   "approval"` and prints nothing.
+   re-plan though its slice has advanced: AC9), it stamps `source: "approval"`
+   and prints nothing.
 5. **Required mode reads the same anchor copy.** For a required-mode plan,
    the gate passes the anchor copy's `approved_required_binding` to
    `validate_binding` (`skills/quality-gate/required_runtime.py:457-485`) as

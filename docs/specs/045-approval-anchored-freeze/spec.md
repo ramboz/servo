@@ -46,11 +46,12 @@ in three slices:
 - **045-02** — unattended scoring refuses an `oracle.sh` that differs from its
   anchor copies, region by region: each component's SEED block and COMPONENTS
   entry at its own approval commit, the rest (blocks that name no definition
-  included) at a configured base that holds it, else the newest of those by
-  commit time; a component with no anchor is stamped worktree-anchored instead,
-  and a loop refuses any change to `oracle.sh` during its run. That pins the
-  threshold default, component weights and list, and the spliced score
-  functions (including the freeze flag itself).
+  included) at a configured base that holds it, else at the commit
+  `refs/servo/approved/_skeleton` names, which only an approval that accepts a
+  skeleton change (or a clone's first) moves; a component with no anchor is
+  stamped worktree-anchored instead, and a loop refuses any change to
+  `oracle.sh` during its run. That pins the threshold default, component weights
+  and list, and the spliced score functions (including the freeze flag itself).
 - **045-03** — eval-authoring components' `validate_freeze` reads its frozen
   definition from the anchor copy of the tracked spec-dir config, whose
   `emit --target` writes the ref, and each component's block pins the
@@ -67,9 +68,9 @@ rewrite a component's files mid-run. A write left in place is refused
 
 1. a configured base (`SERVO_FREEZE_BASE`, or `loop.py --freeze-base`) that
    holds the component's copy; one that does not resolve is an error;
-2. the component's approval commit, named by `refs/servo/approved/<component>`,
-   in `HEAD`'s history or not (one that is not is stamped
-   `approval_off_history`);
+2. the component's approval commit, named by `refs/servo/approved/<component>`
+   (for the skeleton, `refs/servo/approved/_skeleton`: 045-02), in `HEAD`'s
+   history or not (one that is not is stamped `approval_off_history`);
 3. the working tree, never silently.
 
 The working tree's and `HEAD`'s copies must match the anchor's, by blob id (an
@@ -99,14 +100,14 @@ To score an oracle anchored:
    the commit and the ref, on whatever branch is checked out, as the user
    would commit (hooks and signing apply), and prints the push and fetch that
    share the ref with teammates and schedulers (045-01 AC3). Then
-2. re-approve after any change to its content, its `oracle.sh` regions
-   included: until then the component is refused. An approval anchors only
-   the block it checked against its fragment and the other `oracle.sh`
-   changes it shows and the user accepts with `--accept-oracle-sh` (045-01
-   AC3, 045-02 AC9). A rebase, amend or squash
-   merge that keeps the content needs none, and a slice transition needs no
-   re-plan: `approve` compares parsed ACs, not the slice's bytes (ADR-0022;
-   045-01 AC3). Or
+2. re-approve after any change to its content, its `oracle.sh` regions included:
+   until then the component is refused. An approval anchors only the block it
+   checked against its fragment and the other `oracle.sh` changes it shows and
+   the user accepts with `--accept-oracle-sh` (045-01 AC3, 045-02 AC9); a
+   skeleton change accepted on one branch refuses the others until they merge
+   it. A rebase, amend or squash merge that keeps the content needs none, and a
+   slice transition needs no re-plan: `approve` compares parsed ACs, not the
+   slice's bytes (ADR-0022; 045-01 AC3). Or
 3. pass `--freeze-base <ref>` naming a reviewed commit that carries the
    approval (in CI, the pull request's base); a component it lacks, such as
    one the branch adds, falls back to its approval ref when that is fetched.
@@ -224,8 +225,8 @@ another machine or in CI, is not an oracle change outside required mode
   merge, `git merge-base --is-ancestor <approval> HEAD` fails though the files
   are unchanged: `git rev-parse <approval>:<path>` equals `HEAD`'s blob and
   `git hash-object` of the working-tree file, and once the branch is deleted
-  and `git gc --prune=now` runs the ref still serves the commit, its copy and
-  its committer time. `update-ref --create-reflog` starts the ref's reflog and
+  and `git gc --prune=now` runs the ref still serves the commit and its copy.
+  `update-ref --create-reflog` starts the ref's reflog and
   a later plain `update-ref` appends to it; a ref made without it has none
   (`core.logAllRefUpdates=true` logs only branches, remotes, notes and `HEAD`),
   and `update-ref -d` then recreation leaves none. The loop writes no
@@ -362,6 +363,10 @@ another machine or in CI, is not an oracle change outside required mode
   use, not tampering.
 - **Unverified:** CI checkouts that run servo fetch the configured base
   commit; a missing one is an error (`freeze_base_invalid`), so it shows.
+- **Unverified:** a skeleton change accepted on one branch is merged into the
+  others before they score unattended; until then they refuse `region:
+  "skeleton"` (045-02 AC1). ADR-0054 kill criterion 2 reads it from the
+  skeleton ref's reflog, which lists each acceptance (045-02 AC9).
 
 ## Decomposition
 
@@ -379,24 +384,25 @@ SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
   stamped) / a configured base without the component's copy, with and without
   its ref / a component with no anchor, with and without a loop / committed by
   the runner during the run / ref re-pointed during the run / no anchor at all;
-  for a spec-oracle block, an engine path from another install; for an eval,
-  its installed runtime edited or shadowed; an anchored file rewritten while
-  the oracle runs, left in place or restored; for a loop, servo's own scoring
-  code or `oracle.sh` edited between iterations; for `approve`, a block edited
-  since install, another `oracle.sh` change with and without
-  `--accept-oracle-sh`, a hook that rewrites a file, a commit that fails, a
-  never-committed overlay, run output beside it, an ignored path, or a slice
-  transitioned since planning, with and
-  without an AC change; a second clone with and without the fetched refs; in
-  required mode, `approve` then `install --enable-required`, on first enable and to remove membership; a plain
-  reinstall or an `uninstall` after approval.
+  for a spec-oracle block, an engine path from another install; for an eval, its
+  installed runtime edited or shadowed; an anchored file rewritten while the
+  oracle runs, left in place or restored; for a loop, servo's own scoring code
+  or `oracle.sh` edited between iterations; for `approve`, a block edited since
+  install, another `oracle.sh` change with and without `--accept-oracle-sh`, a
+  hook that rewrites a file, a commit that fails, a never-committed overlay, run
+  output beside it, an ignored path, or a slice transitioned since planning,
+  with and without an AC change; a clone with no skeleton ref; two approved
+  branches merged, one having accepted a skeleton change, before and after the
+  merge; a second clone with and without the fetched refs; in required mode,
+  `approve` then `install --enable-required`, on first enable and to remove
+  membership; a plain reinstall or an `uninstall` after approval.
 - **Data:** tracked artifacts are anchored; an eval-authoring runtime is pinned
   by hash from its anchored block; other untracked `.servo/` copies are stamped
   and named as the residual.
 - **Rules:** the approval commit's content is authoritative and history only
-  stamps; a loop reads the refs once; `oracle.sh` is compared region by region;
-  a copy that differs is refused, no copy is stamped; every fallback is
-  explicit and recorded.
+  stamps; a loop reads the refs once; `oracle.sh` is compared region by region,
+  the skeleton at its own ref; a copy that differs is refused, no copy is
+  stamped; every fallback is explicit and recorded.
 
 **Anti-horizontal-phasing.** 045-01 alone stops a branch or a loop run scored
 unattended from relaxing an approved spec-oracle and rewriting its hash,
@@ -411,5 +417,5 @@ make mid-run and leave in place.
 ## Slices
 
 - [045-01 — spec-oracle-approval-anchor](slice-01-spec-oracle-approval-anchor.md) — `approve` (in required mode, `install --enable-required`) commits the oracle, refusing a block that differs from its fragment, writes `refs/servo/approved/<component>` and prints the push and fetch that share it; `approve`'s source check compares parsed ACs (ADR-0022); anchor resolver (a configured base that holds the copy, else the approval commit; content refuses, history stamps) + the gate checks each spec-oracle component against the anchor copy's approval record (engine path read as a placeholder); unattended callers pass `--freeze-anchor base`, and the loop the refs it read at run start; explicit worktree stamps; the meta-judge stamp-only; anchored files re-hashed once the oracle exits; the loop pins servo's scoring code from run start.
-- [045-02 — oracle-sh-approval-anchor](slice-02-oracle-sh-approval-anchor.md) — unattended gate calls refuse an `oracle.sh` region that differs from its anchor copy (component blocks at their approval commit, the skeleton and definition-less blocks at a configured base, else the newest by commit time); a component with no anchor is stamped, not refused; a loop refuses any change to `oracle.sh` during its run; refusals carry the region; approving shows any other `oracle.sh` change and anchors it only under `--accept-oracle-sh`; threshold source recorded.
+- [045-02 — oracle-sh-approval-anchor](slice-02-oracle-sh-approval-anchor.md) — unattended gate calls refuse an `oracle.sh` region that differs from its anchor copy (component blocks at their approval commit, the skeleton and definition-less blocks at a configured base, else at `refs/servo/approved/_skeleton`, which only an accepted skeleton change moves); a component with no anchor is stamped, not refused; a loop refuses any change to `oracle.sh` during its run; refusals carry the region; approving shows any other `oracle.sh` change and anchors it only under `--accept-oracle-sh`; threshold source recorded.
 - [045-03 — eval-freeze-approval-anchor](slice-03-eval-freeze-approval-anchor.md) — `emit --target` commits the eval's definition and writes its approval ref; eval-authoring definitions anchored to their approval commit's copy, and their installed runtime pinned by its block's judge-code hash; presets stamped worktree-anchored.
