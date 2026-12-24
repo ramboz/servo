@@ -93,8 +93,8 @@ here depends on it. servo [spec 046](../046-commit-bound-eval-evidence/spec.md)
 (commit-bound evaluation evidence) adds the evaluated tree to the same gate
 payload and loop history 047-03 extends — coordinate field placement, no shared
 scope. servo [spec 045](../045-base-anchored-freeze/spec.md)-02 pins `oracle.sh`
-— including the SEED blocks where 047-01's kind declarations live — to its base
-copy for unattended scoring, so a run cannot re-label its own components (and a
+— including the SEED blocks where 047-01's kind declarations live — to its approval
+commits' copies for unattended scoring, so a run cannot re-label its own components (and a
 skip can never confer a pass in any case). Until 045-02 ships, a `test` label is
 exactly as protected as the test's own score.
 

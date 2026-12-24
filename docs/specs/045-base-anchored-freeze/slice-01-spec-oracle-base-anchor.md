@@ -16,20 +16,22 @@ arch_review: true
 
 ## Slice 045-01 — spec-oracle-base-anchor
 
-**Goal:** On unattended scoring, servo's own `gate.py` checks each spec-oracle
-component, before running the oracle, against the approval record —
-`approval_status`, `approved_content_hash`, `approved_artifacts`, and in
-required mode `approved_required_binding` — in the anchor's copy of its
-`checks.json` instead of the working tree's: the configured base, else the
-default-branch merge-base (computed from the run's start commit when there is
-one), else the run's start commit (ADR-0054 constraints 2 and 5). The check
-does not run in the `checks.py` the block names: that path is the plugin
-install's, keyed by version, so it would be whichever servo installed the
-block. A change that edits a check and rewrites its recorded hash in the same
-file is then refused, also when its tests make the edit mid-run and leave it
-(AC10). Where no layer has a copy, the gate checks the working tree as
-`checks.py` does today and says so. A loop run also pins servo's own scoring
-code from its start, so a runner cannot edit the checker instead (AC11).
+**Goal:** `spec-oracle approve` commits the approved oracle and points
+`refs/servo/approved/<component>` at that commit (AC3). On unattended scoring,
+servo's own `gate.py` then checks each spec-oracle component, before running
+the oracle, against the approval record — `approval_status`,
+`approved_content_hash`, `approved_artifacts`, and in required mode
+`approved_required_binding` — in the anchor's copy of its `checks.json`: the
+configured base, else the approval commit, which must be in `HEAD`'s history
+(ADR-0054 constraints 2 and 5). The working tree's and `HEAD`'s copies must
+match it. The check does not run in the `checks.py` the block names: that
+path is the plugin install's, keyed by version, so it would be whichever servo
+installed the block. A change that edits a check and rewrites its recorded
+hash in the same file, committed or not, is then refused, also when its tests
+make the edit mid-run and leave it (AC10). Where there is no anchor, the gate
+checks the working tree as `checks.py` does today and says so. A loop run
+reads the refs once at its start and pins servo's own scoring code, so a
+runner can move neither the anchor nor the checker (AC1, AC11).
 
 **DoR:**
 - ⬜ [ADR-0054](../../decisions/adr-0054-base-anchored-freeze.md) Accepted.
@@ -39,122 +41,88 @@ code from its start, so a runner cannot edit the checker instead (AC11).
   the comparison shared with `checks.py`'s working-tree freeze and the resolver
   with the eval harness (045-03) through the existing dynamic-load pattern,
   never a static cross-skill import.
-- ✅ Fixture: a scratch git repo with an approved overlay committed on `main`,
-  a feature branch and a local bare `origin`, built in the test (no network).
+- ✅ Fixture: a scratch git repo with an overlay approved (committed, with its
+  ref) on a feature branch, a linked worktree and a local bare `origin`, built
+  in the test (no network).
 
 **Acceptance Criteria:**
 
 1. **Anchor resolution.** Under `gate.py --freeze-anchor base` (AC8), the
    anchor for each spec-oracle block's `checks.json` (the path the block names,
-   `skills/spec-oracle/oracle_overlay.py:86`) is the first layer whose commit
-   has a copy at the same repo-relative path:
+   `skills/spec-oracle/oracle_overlay.py:86`) is the first of:
    1. `SERVO_FREEZE_BASE` when set; it must resolve to a commit, otherwise rc=2
       with reason `freeze_base_invalid` (a configured base that does not
       resolve is an error, not a fallback);
-   2. unset, the commit in `SERVO_FREEZE_MERGE_BASE` when set, else the later
-      of `git merge-base <from> refs/heads/<name>` and `git merge-base <from>
-      refs/remotes/origin/<name>`, over whichever refs exist, where `<from>`
-      is `SERVO_FREEZE_START` when set, else `HEAD`. `<name>` is the target
-      of `refs/remotes/origin/HEAD` minus `origin/` when set, else `main`,
-      else `master`. "Later" is decided by `merge-base --is-ancestor`; on a
-      tie the local ref wins. When neither merge-base is an ancestor of the
-      other, layer 2 gives no commit, with reason `default_ref_diverged`;
-   3. `SERVO_FREEZE_START` when set;
-   4. otherwise no anchor.
+   2. the component's approval commit: from `SERVO_FREEZE_APPROVALS` when set
+      (a JSON map of component name to commit; a component it omits has
+      none), else from `refs/servo/approved/<component>` (AC3);
+   3. otherwise no anchor (AC4).
 
-   `SERVO_FREEZE_START`, when set, must resolve to a commit, otherwise rc=2
-   `freeze_base_invalid`. A configured base replaces layer 2, not layer 3. No
-   network call is made. Both loop drivers set `SERVO_FREEZE_START` to their
-   recorded `start_head` (`skills/agent-loop/loop.py:4501`, `:5452`) in the
-   environment of every `_invoke_gate` call (`:3776`), from the in-memory state
-   on a fresh run and the persisted one on a resume; a run with no `start_head`
-   sets nothing. Right after recording `start_head` they also resolve layer 2
-   once, record it in `state.json` beside it, and pass it the same way as
-   `SERVO_FREEZE_MERGE_BASE` (the commit, `default_ref` and
-   `local_behind_remote`, or the reason none resolved, which the stamp then
-   carries). The stamp's `default_ref` is the ref whose merge-base won (for
-   example `refs/heads/main`); `local_behind_remote` is `true` when
-   `refs/remotes/origin/<name>` is not an ancestor of `refs/heads/<name>`,
-   `false` when it is, and `null` when either ref is missing. Fixtures cover
-   each layer, and:
-   - local `main` behind `origin/main` and holding an older approval of the
-     overlay, the current one landed on `origin/main`, the branch cut from
-     `origin/main`: anchors at the merge-base with `origin/main`, so the
-     current approval scores and a revert to the older copy is refused;
-     `local_behind_remote: true`;
-   - local `main` ahead of `origin/main` by an unpushed approval the branch
-     was cut from: anchors at the local merge-base, `local_behind_remote:
-     false`;
-   - local `main` with an unpushed commit and `origin/main` moved on
-     separately, the branch having merged both: layer 3 with reason
-     `default_ref_diverged` under a loop, the worktree with that reason
-     without a start commit;
-   - a checkout with only `origin/main` (remote used, `local_behind_remote:
-     null`);
-   - a commit made on `main` after the start commit (layer 2 still resolves to
-     the start commit);
-   - a rollback: during the run, `main` and `origin/main` are moved back to an
-     ancestor holding an older, weaker approval and the working tree is made
-     to match it; the gate still anchors at the run-start merge-base and
-     refuses.
-2. **The anchor copy's record is the expected value.** When a layer's commit
-   has the overlay's `checks.json`, the gate compares the working tree's plan
-   content hash, `oracle.sh.fragment` (AC9) and (when vendored) `checks.py`
-   against the hashes recorded in *that copy*; a mismatch exits 2 with
-   `status: env_error` and the reason `freeze_violation` gives today
-   (`skills/spec-oracle/checks.py:929-970`), naming the component, without
-   running the oracle. Fixture: approve and commit on `main`; on the branch,
-   relax a check and recompute `approved_content_hash` in the working tree.
-   Before this slice the gate passes; after, `spec_oracle_plan_modified`, with
-   stderr naming the anchor (`base <short-sha> via merge_base`). Second
-   fixture: the approved overlay is committed only on the branch; a loop run
-   whose runner relaxes and re-hashes it ends on that refusal with stderr
-   naming `base <short-sha> via start_commit`. Third fixture: on `main` itself,
-   a loop run whose runner relaxes, re-hashes and commits the overlay ends on
-   it with stderr naming `base <short-sha> via merge_base`, where the sha is
-   the run's start commit, not the runner's. Fourth fixture: the block names a
-   stand-in `checks.py` of an older install (today's working-tree freeze only);
-   the first fixture's edit is still refused.
-3. **Approval has to be committed.** An anchor copy that is `draft` or `stale`
-   while the working tree says `approved` → the gate exits 2,
-   `spec_oracle_unapproved` or `spec_oracle_stale`. The message names the
-   source and short sha and says how to fix it: for `merge_base`, commit the
-   approval on the default branch and branch from it (in a checkout with only
-   `origin/<name>`, push and fetch it; with `local_behind_remote: true`,
-   update the local branch first) or set
-   `SERVO_FREEZE_BASE` to a reviewed commit; for `start_commit`, commit the
-   approval before starting the run; for `configured`, set `SERVO_FREEZE_BASE`
-   to a commit that carries the approval.
-4. **Explicit fallback.** Below layer 2, and at layer 2 when it is `HEAD`
-   itself with no `SERVO_FREEZE_START`, stderr carries exactly one line and
-   the gate payload carries the stamp under `freeze_anchor.components.<name>`
-   (an additive field under ADR-0002 clause 2; absent means unanchored).
-   `checks.py`'s ledger rows carry none: only the gate ran the anchored check.
-   The stamps:
-   - start commit: `spec-oracle: freeze anchored to start commit <short-sha> (<reason>)`;
-     `freeze_anchor: {kind: "base", ref: <sha>, source: "start_commit", reason}`;
-   - no anchor (no layer has a copy): today's working-tree comparison runs
-     unchanged; `spec-oracle: freeze anchored to worktree (<reason>)`;
-     `freeze_anchor: {kind: "worktree", reason}`;
-   - merge-base equal to `HEAD`, with no `SERVO_FREEZE_START`:
-     `spec-oracle: freeze anchored to HEAD <short-sha> (merge_base_is_head)`;
-     `freeze_anchor: {kind: "base", ref: <sha>, source: "merge_base", default_ref, reason: "merge_base_is_head"}`.
-
-   On a `start_commit` or worktree stamp, `reason` says why layer 2 was not
-   used, one of `not_a_git_work_tree`, `no_default_branch`,
-   `base_object_missing`, `default_ref_diverged` (AC1), `no_base_copy` (a
-   configured base with no copy also reads `no_base_copy`),
-   `unrecognised_block` (AC9). Any other run anchored at layer 1 or 2 prints no
-   notice line (a refusal still names its anchor, AC2); its stamp is
-   `freeze_anchor: {kind: "base", ref: <sha>, source: "configured" | "merge_base"}`
-   with no `reason`. Every stamp adds AC1's `default_ref` and
-   `local_behind_remote` (`null` under a configured base or with no default
-   ref), so a `start_commit` or worktree row can be told apart when a stale
-   local branch caused it. Every stamp, refusals included, also carries `caller`
-   (`loop`, `heartbeat`, `meta_judge`, `campaign` or `gate`), passed in by the
-   caller; a call that passes none records `gate`. Fixture: on `main`, with `SERVO_FREEZE_START` unset, an
-   enforced score stamps `merge_base_is_head` and prints its line; with it set
-   to the same commit, it stamps plain `merge_base` and prints nothing.
+   With an approval commit, unless `git merge-base --is-ancestor <commit>
+   HEAD` holds, the gate exits 2 with `status: env_error`, `reason:
+   approval_not_in_history` and `region` (the component), without running the
+   oracle; the message names the commit and says to re-approve on this line
+   of history. No network call is made. Right after recording `start_head`
+   (`skills/agent-loop/loop.py:4501`, `:5452`), both loop drivers read every
+   `refs/servo/approved/*` once and pass the map as `SERVO_FREEZE_APPROVALS`
+   in the environment of every `_invoke_gate` call (`:3776`), from memory; a
+   resumed run reads the refs afresh. Fixtures cover each anchor, and:
+   - during a loop run, the runner commits a relaxed, re-hashed copy and
+     re-points the ref at that commit with `git update-ref`: the gate still
+     anchors at the commit the loop read at run start and refuses; a
+     heartbeat call after the same moves scores (the per-call residual,
+     asserted so it stays documented);
+   - the branch rebased onto an advanced `main` after approval, files
+     unchanged: `approval_not_in_history`; after a re-approval, it scores;
+   - heartbeat's dispatch worktree (`git worktree add`,
+     `skills/heartbeat/heartbeat.py:1839`) reads the repository's ref and
+     scores anchored.
+2. **The anchor copy's record is the expected value.** When the anchor commit
+   has the overlay's `checks.json`, the gate compares the plan content hash,
+   `oracle.sh.fragment` (AC9) and (when vendored) `checks.py`, in the working
+   tree and at `HEAD`, against the hashes recorded in *that copy*; a mismatch
+   exits 2 with `status: env_error`, the reason `freeze_violation` gives today
+   (`skills/spec-oracle/checks.py:929-970`) and `region` (the component),
+   without running the oracle. Fixture: approve on a branch, then relax a
+   check and recompute `approved_content_hash` in the working tree. Before
+   this slice the gate passes; after, `spec_oracle_plan_modified`, with stderr
+   naming the anchor (`approval <short-sha>`). Second fixture: the same edit
+   committed, by a loop runner or before the run: refused the same way. Third
+   fixture: the block names a stand-in `checks.py` of an older install
+   (today's working-tree freeze only); the first fixture's edit is still
+   refused.
+3. **`approve` commits the oracle and names the commit.** After its existing
+   checks (`skills/spec-oracle/oracle_overlay.py:446-522`), `approve` commits
+   exactly the overlay's directory and `oracle.sh` on the current branch
+   (other changes stay as they were), then runs `git update-ref
+   --create-reflog refs/servo/approved/<component> HEAD` (the component name,
+   `oracle_overlay.py:123-133`) and prints the ref and short sha. Outside a git
+   work tree it records the approval as today, writes no ref and says so in
+   one stderr line. An anchor copy that is `draft` or `stale` → the gate exits
+   2, `spec_oracle_unapproved` or `spec_oracle_stale`; the message names the
+   source and short sha and says how to fix it: re-run `approve`, or for
+   `configured`, set `SERVO_FREEZE_BASE` to a commit that carries the
+   approval. Fixtures: an `approve` with an unrelated file dirty makes one
+   commit touching only the overlay and `oracle.sh` and leaves that file
+   uncommitted; a second `approve` makes a new commit (`approved_at` moves)
+   and re-points the ref, whose reflog then lists both; a ref pointed by hand
+   at a commit whose copy is `draft` is refused.
+4. **Explicit fallback.** With no anchor, today's working-tree comparison
+   runs unchanged, stderr carries exactly one line (`spec-oracle: freeze
+   anchored to worktree (<reason>)`), and the gate payload carries
+   `freeze_anchor.components.<name>: {kind: "worktree", reason}` (an additive
+   field under ADR-0002 clause 2; absent means unanchored). `reason` is one of
+   `not_a_git_work_tree`, `no_approval_ref`, `no_base_copy` (a configured base
+   with no copy), `base_object_missing` (a ref naming a missing commit),
+   `unrecognised_block` (AC9). An anchored component prints no notice line (a
+   refusal still names its anchor, AC2) and stamps `{kind: "base", ref:
+   <sha>, source: "configured" | "approval"}`. `checks.py`'s ledger rows
+   carry none: only the gate ran the anchored check. Every stamp, refusals
+   included, also carries `caller` (`loop`, `heartbeat`, `meta_judge`,
+   `campaign` or `gate`), passed in by the caller; a call that passes none
+   records `gate`. Fixture: an overlay approved before this slice (its record
+   in `checks.json`, no ref) stamps `no_approval_ref` and prints its line;
+   after `approve`, it stamps `source: "approval"` and prints nothing.
 5. **Required mode reads the same anchor copy.** For a required-mode plan,
    the gate passes the anchor copy's `approved_required_binding` to
    `validate_binding` (`skills/quality-gate/required_runtime.py:457-485`) as
@@ -163,36 +131,35 @@ code from its start, so a runner cannot edit the checker instead (AC11).
    by path and hash (`:447`), so in required mode an upgrade or another
    install path stays a change, as today.
 6. **Read-only and scoped.** Resolution and base reads use only read-only git
-   (`rev-parse`, `merge-base`, `cat-file`, `show`), each with
+   (`rev-parse`, `for-each-ref`, `merge-base`, `cat-file`, `show`), each with
    `--no-replace-objects` and `GIT_GRAFT_FILE` set to a path that does not
    exist; a test shows refs, `HEAD` and the index unchanged across a scored
-   run. Fixtures: a `git replace` of the anchor copy's blob with a relaxed one,
-   and a `.git/info/grafts` line re-parenting the start commit onto a later
-   commit, leave the resolved commit and the copy read unchanged. `gate.py`
-   without `--freeze-anchor` makes no git call and its payload is
-   byte-identical to today's, and `checks.py` makes none (authoring stays
-   frictionless, `docs/architecture.md:280`).
+   run (only `approve` writes git, AC3). Fixtures: a `git replace` of the
+   approval copy's blob with a relaxed one leaves the copy read unchanged, and
+   a `.git/info/grafts` line making a rebased branch descend from the old
+   approval commit still reads `approval_not_in_history`. `gate.py` without
+   `--freeze-anchor` makes no git call and its payload is byte-identical to
+   today's, and `checks.py` makes none (authoring stays frictionless,
+   `docs/architecture.md:280`).
 7. **Docs tell the truth.** The "Spec-oracle freeze & approval" threat model in
-   `docs/architecture.md` (`:282`) describes the layered anchor (layer 2
-   computed from the start commit when there is one), that the gate rather
-   than the block's `checks.py` runs it on unattended scoring, the engine-path
-   placeholder (AC9), the post-check (AC10), the fallback and the
-   `merge_base_is_head` stamp, the meta-judge's stamp-only mode (AC8), the
-   two-ref default branch and
-   `default_ref_diverged`, the commit-before-run workflow (on either default
-   ref, in a commit the branch contains; push and fetch where only
-   `origin/<name>` exists), and the residuals
-   (the `oracle.sh` bypass until 045-02 lands; untracked `.servo/` copies; a
-   resumed run's `start_head` and layer-2 commit read from `state.json`; for
-   callers with no start commit, a default ref moved back to an older
-   ancestor; a direct write under `.git/`, such as an overwritten object
-   file; servo's plugin code edited or added to outside a loop run or before
-   it starts (AC11); for a `checks.py` block, which runs without `-I`, a file
-   planted beside a vendored one, bytecode in the install's `__pycache__` or
-   a user site-packages hook; a file the post-check covers rewritten during
-   the oracle run and restored before it), and the loop's plugin pin (AC11).
-   The `agents/runner.md:96` bullet says edits are judged against the
-   committed copy.
+   `docs/architecture.md` (`:282`) describes the approval commit and its ref
+   (AC3), the anchor (a configured base, else the approval commit, which must
+   be in `HEAD`'s history), that the gate rather than the block's `checks.py`
+   runs it on unattended scoring, the engine-path placeholder (AC9), the
+   post-check (AC10), the fallback, the meta-judge's stamp-only mode (AC8),
+   the approve-before-run workflow and re-approval after a change, rebase or
+   squash, that the ref is a local deliberateness gate a push does not carry,
+   and the residuals (the `oracle.sh` bypass until 045-02 lands;
+   untracked `.servo/` copies; an approval ref re-pointed before a loop starts
+   or resumes, or at any time for a caller that reads it per call; a direct
+   write under `.git/`, such as an overwritten object file; servo's plugin
+   code edited or added to outside a loop run or before it starts (AC11); for
+   a `checks.py` block, which runs without `-I`, a file planted beside a
+   vendored one, bytecode in the install's `__pycache__` or a user
+   site-packages hook; a file the post-check covers rewritten during the
+   oracle run and restored before it), and the loop's plugin pin (AC11). The
+   `agents/runner.md:96` bullet says edits are judged against the approval
+   commit. `skills/spec-oracle/SKILL.md`'s approve step says it commits.
 8. **Unattended callers ask for the anchor.** `loop.py`'s `_invoke_gate`
    (`loop.py:3776`, both drivers: `:4866`, `:5644`) and heartbeat's
    `_run_gate_json` (`skills/heartbeat/heartbeat.py:1707`, which campaign's
@@ -203,14 +170,11 @@ code from its start, so a runner cannot edit the checker instead (AC11).
    recorded as `freeze_anchor.unenforced: {reason, region?, path?}` and the
    oracle scores as today, because the hook fails open on any gate env-error
    (`templates/meta-judge.sh.template:90-97`), so a refusal would only stop it
-   blocking a turn below threshold. It stays stamp-only until it has a start
-   commit (ADR-0054 Open questions). Only the loop drivers also carry
-   `SERVO_FREEZE_START` (AC1); heartbeat, campaign and the meta-judge resolve
-   the configured base, then layer 2 from `HEAD` by AC1's two-ref rule
-   (stamped `merge_base_is_head` when it is `HEAD`), then the worktree.
-   Fixtures: with local `main` behind `origin/main` and an overlay approved on
-   `origin/main` only, the meta-judge and heartbeat on a branch cut from
-   `origin/main` score with no refusal (and nothing `unenforced`); in the
+   blocking a turn below threshold. Only the loop drivers carry
+   `SERVO_FREEZE_APPROVALS` (AC1); heartbeat, campaign and the meta-judge
+   resolve the configured base, then the refs on each call, then the
+   worktree. Fixtures: with an overlay approved on a branch, the meta-judge
+   and heartbeat score it with no refusal (and nothing `unenforced`); in the
    meta-judge, AC2's first edit scores with `unenforced: {reason:
    "spec_oracle_plan_modified"}`, and a turn below threshold still blocks.
    The goal driver's in-transcript gate runs (`loop.py:5111`) are not the
@@ -231,17 +195,17 @@ code from its start, so a runner cannot edit the checker instead (AC11).
    matches the raw bytes also passes, so approvals made before this slice
    still match. `approve` refuses a fragment whose engine is neither its own
    `checks.py` nor the vendored copy ("reinstall first"), so an older engine
-   never meets a placeholder hash. A component installed before this slice
-   needs no reinstall: the gate reads the same block and record and stamps it
-   like any other; its raw approval stops matching at its first reinstall that
-   changes the path, which then needs a re-approval, landed where the
-   component is. A `spec_oracle_` block whose `checks.json` path the gate
-   cannot read is stamped `{kind: "worktree", reason: "unrecognised_block"}`,
+   never meets a placeholder hash. A component approved before this slice
+   needs no reinstall: it has no ref, so it scores worktree-anchored (AC4)
+   with its raw approval still matching, until `approve` re-records it with
+   the placeholder hash and gives it a ref. A `spec_oracle_` block whose
+   `checks.json` path the gate cannot read is stamped `{kind: "worktree",
+   reason: "unrecognised_block"}`,
    never as anchored (a legacy `.servo/spec-oracles/` overlay is untracked and
-   reads `no_base_copy`). Fixtures: an overlay approved and committed on `main`,
-   reinstalled on the branch from a second plugin copy at another path,
-   scores with no `spec_oracle_artifact_modified`; the same overlay with an
-   approval recorded raw before this slice is refused until re-approved.
+   reads `no_approval_ref`). Fixtures: an approved overlay reinstalled from a
+   second plugin copy at another path scores with no
+   `spec_oracle_artifact_modified`; one approved raw before this slice scores
+   worktree-anchored until re-approved, then anchored.
 10. **Checked again after the oracle exits.** The change's tests run inside
     the oracle (`command` checks, `skills/spec-oracle/checks.py:300-319`), after
     AC2's check. So under `--freeze-anchor base`, once the oracle exits
@@ -257,8 +221,8 @@ code from its start, so a runner cannot edit the checker instead (AC11).
     no composite or `freeze_anchor`, so nothing records the run as anchored. It
     runs for every caller AC8 lists (the meta-judge records it as `unenforced`)
     and for a bare `--freeze-anchor base` call.
-    Fixtures, with two approved spec-oracle components committed on `main`, the
-    newer first in `COMPONENTS` as install puts it (`oracle_overlay.py:305`):
+    Fixtures, with two spec-oracle components approved one after the other,
+    the newer first in `COMPONENTS` as install puts it (`oracle_overlay.py:305`):
     - a `command` check of the newer relaxes the older's `checks.json`,
       recomputes its `approved_content_hash` and leaves it: before this AC the
       relaxed check scores; after, `oracle_modified_during_run` naming the
@@ -299,8 +263,7 @@ code from its start, so a runner cannot edit the checker instead (AC11).
     covers these directories for every caller. Heartbeat, campaign re-checks,
     the meta-judge and a bare CI gate call get no pin of their own (ADR-0054
     constraint 6). Fixtures, each with servo's skills copied to a scratch
-    plugin path the target's blocks name, and an overlay approved and
-    committed on `main`:
+    plugin path the target's blocks name, and an approved overlay:
     - under each driver, a runner that edits that copy's `checks.py` so every
       check passes, `checks.json` untouched: before this AC the loop records a
       pass; after, it ends on `plugin_modified_during_run` naming `checks.py`,
@@ -318,22 +281,18 @@ code from its start, so a runner cannot edit the checker instead (AC11).
 
 | Rule | Operation/control | Actor | State/precondition | Outcome | Rationale | AC |
 |------|-------------------|-------|--------------------|---------|-----------|----|
-| BR-1 | anchored score | gate | a layer has a copy; copy approved; working tree matches it | scores | the committed, approved oracle is the one running | AC2 |
-| BR-2 | anchored score | gate | a layer has a copy; copy approved; working tree differs | rc=2 `spec_oracle_plan_modified` / `spec_oracle_artifact_modified` | the change edited its own judge | AC2 |
-| BR-3 | anchored score | gate | a layer has a copy; copy `draft` / `stale` | rc=2 unapproved / stale at that commit | approval must be committed | AC3 |
-| BR-4 | anchored score | gate | layers 1–2 give no copy (none resolves, or no copy at the path); start commit has one | anchored at the start commit + `start_commit` stamp with reason + one stderr line | branch-committed oracle, guarded against in-run edits, visibly weaker | AC1, AC4 |
-| BR-5 | anchored score | gate | no layer has a copy, or none resolves | worktree check + reason stamp | never silent | AC4 |
-| BR-6 | anchored score | gate | `SERVO_FREEZE_BASE` or `SERVO_FREEZE_START` set but unresolvable | rc=2 `freeze_base_invalid` | an explicit choice that fails is an error | AC1 |
-| BR-7 | anchored score | gate | merge-base copy and start-commit copy both exist and differ | merge-base copy is the expected value | the base is authoritative when present; computed from the start commit, it predates the run | AC1, AC2 |
-| BR-8 | anchored score | gate | `SERVO_FREEZE_START` set; the runner committed an edit during the run (on any branch, `main` included) | anchor is the start commit or an ancestor; the committed edit is refused like an uncommitted one | no commit made during the run is its own anchor | AC1, AC2 |
-| BR-9 | anchored score | gate | no `SERVO_FREEZE_START`; merge-base of `HEAD` and `<default>` is `HEAD` | anchored there + `merge_base_is_head` stamp + one stderr line | a commit made in the scored session would be its own anchor, so it is not a full layer-2 anchor | AC4 |
-| BR-10 | anchored score | gate | `SERVO_FREEZE_MERGE_BASE` set; the default ref was moved during the run | layer 2 is the run-start merge-base, not the moved ref's | no ref move during the run picks a weaker ancestor | AC1 |
-| BR-11 | anchored score | gate | the block names another install's `checks.py` (an older servo, another machine) | the gate's check runs regardless; a reinstall that changes only the engine path is not a change | the servo that installed a block does not decide the check | AC2, AC9 |
-| BR-12 | layer 2 | gate / loop | both `refs/heads/<name>` and `refs/remotes/origin/<name>` exist; one merge-base is an ancestor of the other | the later merge-base is layer 2 (local on a tie); stamp carries `default_ref` and `local_behind_remote` | a stale local branch does not hold the anchor back; an unpushed local approval still counts | AC1, AC4 |
-| BR-13 | layer 2 | gate / loop | neither merge-base is an ancestor of the other | layer 2 not used; layer 3 or worktree with reason `default_ref_diverged` | no guess between diverged default refs | AC1, AC4 |
-| BR-14 | post-check | gate | once the oracle exits, a file the gate checked before the oracle ran differs from what it read then | rc=2 `oracle_modified_during_run`, no score, no `freeze_anchor` | the change's tests rewrote a component's oracle mid-run; one restored before then is a stated residual | AC10 |
-| BR-15 | stamp-only score | gate (meta-judge) | `--freeze-anchor stamp`; a refusal this spec defines would fire | no refusal; `freeze_anchor.unenforced` names it; the oracle scores as today | the hook fails open on any refusal, so refusing would only stop it blocking | AC8 |
-| BR-16 | before each gate call | loop drivers | a pinned directory differs from its run-start hashes (a file changed, added or removed), or a block names a `checks.py` outside them | the gate is not run; the run ends on `plugin_modified_during_run` | servo's scoring code is in the run's write reach; the hashes are not | AC11 |
+| BR-1 | anchored score | gate | the anchor has a copy; copy approved; working tree and `HEAD` match it | scores | the approved oracle is the one running | AC2 |
+| BR-2 | anchored score | gate | the anchor has a copy; copy approved; working tree or `HEAD` differs | rc=2 `spec_oracle_plan_modified` / `spec_oracle_artifact_modified` | the change edited its own judge | AC2 |
+| BR-3 | anchored score | gate | the anchor copy is `draft` / `stale` | rc=2 unapproved / stale at that commit | the anchor must hold an approval | AC3 |
+| BR-4 | anchored score | gate | the approval commit is not an ancestor of `HEAD` | rc=2 `approval_not_in_history` | a rewritten or diverged history no longer holds the approval | AC1 |
+| BR-5 | anchored score | gate | no anchor (no ref, no copy at a configured base, not a git work tree) | worktree check + reason stamp + one stderr line | never silent | AC4 |
+| BR-6 | anchored score | gate | `SERVO_FREEZE_BASE` set but unresolvable | rc=2 `freeze_base_invalid` | an explicit choice that fails is an error | AC1 |
+| BR-7 | `approve` | spec-oracle | a git work tree | commits the overlay and `oracle.sh` and points the ref at the commit | the commit id is the hash | AC3 |
+| BR-8 | anchored score | gate | `SERVO_FREEZE_APPROVALS` set; the ref was moved, or the runner committed an edit, during the run | anchor is the run-start approval commit; the edit is refused | no ref move or commit during the run is its own anchor | AC1, AC2 |
+| BR-9 | anchored score | gate | the block names another install's `checks.py` (an older servo, another machine) | the gate's check runs regardless; a reinstall that changes only the engine path is not a change | the servo that installed a block does not decide the check | AC2, AC9 |
+| BR-10 | post-check | gate | once the oracle exits, a file the gate checked before the oracle ran differs from what it read then | rc=2 `oracle_modified_during_run`, no score, no `freeze_anchor` | the change's tests rewrote a component's oracle mid-run; one restored before then is a stated residual | AC10 |
+| BR-11 | stamp-only score | gate (meta-judge) | `--freeze-anchor stamp`; a refusal this spec defines would fire | no refusal; `freeze_anchor.unenforced` names it; the oracle scores as today | the hook fails open on any refusal, so refusing would only stop it blocking | AC8 |
+| BR-12 | before each gate call | loop drivers | a pinned directory differs from its run-start hashes (a file changed, added or removed), or a block names a `checks.py` outside them | the gate is not run; the run ends on `plugin_modified_during_run` | servo's scoring code is in the run's write reach; the hashes are not | AC11 |
 
 **DoD:**
 - [ ] All ACs pass; full test suite green (no regressions).
@@ -369,20 +328,18 @@ from the count.
       the spec's Active-specs entry. If the spec is still in flight, leave
       the entry.
 
-**Anti-horizontal-phasing check:** After this slice, an overlay approved on the
-default branch can no longer be relaxed and re-hashed by a branch or a loop
-run scored unattended (the meta-judge records it), whichever servo installed
-its block, and one committed
-only on the branch can no longer be by a loop run, even
-when the runner commits the edit, moves `main` back, or the loop runs on `main`
-itself, or its tests make the edit mid-run and leave it; the refusal names the
-commit it checked against. A loop run whose runner edits servo's own scoring
-code ends before that code scores (AC11). An edit its tests undo before the
-oracle exits still scores, and so does plugin code edited outside a loop
-(stated residuals). Dropping
-`--enforce-freeze` from the block no longer skips it (the gate runs the check);
-the remaining bypass — editing the spliced block in `oracle.sh` to score
-without the engine — is stated in the docs and closed by 045-02.
+**Anti-horizontal-phasing check:** After this slice, an overlay approved with
+`approve` can no longer be relaxed and re-hashed by a branch or a loop run
+scored unattended (the meta-judge records it), committed or not, whichever
+servo installed its block, even when a loop's runner re-points the ref or
+rewrites history, or its tests make the edit mid-run and leave it; the
+refusal names the commit it checked against. A loop run whose runner edits
+servo's own scoring code ends before that code scores (AC11). An edit its
+tests undo before the oracle exits still scores, and so do plugin code edited
+outside a loop and a ref re-pointed outside a loop run (stated residuals).
+Dropping `--enforce-freeze` from the block no longer skips it (the gate runs
+the check); the remaining bypass — editing the spliced block in `oracle.sh`
+to score without the engine — is stated in the docs and closed by 045-02.
 
 ### Deviation log (after reconciliation)
 

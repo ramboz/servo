@@ -19,7 +19,7 @@ arch_review: true
 **Goal:** The shared eval freeze (`validate_freeze`,
 `skills/_common/fidelity_eval.py:275-299`) reads `approval_status`,
 `approved_content_hash` and the frozen `hashes` for an eval-authoring component
-from the anchor copy (045-01's layers) of its tracked definition
+from the anchor copy (045-01's anchor) of its tracked definition
 (`<spec_dir>/eval/<spec-id>/<eval>/config.json`), so a run cannot re-freeze the
 installed copy under `.servo/<component>/` with a lower threshold or a weaker
 rubric, and the component's `oracle.sh` block pins the installed runtime that
@@ -44,9 +44,7 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
 - ⬜ 045-01 DONE (resolver, fallback semantics).
 - ⬜ 045-02 DONE. The tracked-definition path is named in the `oracle.sh`
   fragment (AC1), and only 045-02's region check keeps a run from redirecting
-  it: a redirected path finds either no committed definition, so the region
-  is compared where a block of its name is (045-02 AC1), or one whose commit
-  holds a different block.
+  it: a redirected path makes the block differ from its approval commit's.
 - ⬜ The judge-code hash (AC6) is one function with spec 048-02's (ADR-0053
   constraint 3), in the shared harness and loadable from `gate.py`'s portable
   closure like 045-01's resolver, so its directory is one of 045-01 AC11's
@@ -56,38 +54,35 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
 
 **Acceptance Criteria:**
 
-1. **The installed component names its tracked definition in a base-anchored
-   place.** `install_component` puts the target-relative path of the tracked
-   frozen definition into the component's spliced `oracle.sh` fragment (for
-   example as an argument to `score.py`), not only into the git-ignored
-   `.servo/<component>/` copy. Under 045-02 a run therefore cannot point it
-   elsewhere. The block now names its definition, so 045-02 anchors it where
-   that definition is. A reinstall (`emit --target`) re-freezes the definition
-   and rewrites only this component's block and entry
-   (`eval_authoring.py:1383-1386`), so do it where the definition lives: a
-   branch reinstall of a component already on the default branch changes a
-   landed region and is refused. A component installed before this slice
-   records `freeze_anchor: {kind: "worktree", reason: "no_source_definition"}`
-   until it is reinstalled; until then its block names no definition and is
-   anchored where a block of its name is (045-02 AC1). Fixtures: a component
-   emitted and committed only on the branch scores under a loop, named at
-   `start_commit` in the gate's `freeze_anchor.components`, and under
-   heartbeat, stamped `{kind: "worktree", reason: "no_base_copy"}`; a branch
-   reinstall of a landed component halts on `oracle_modified_vs_base` with its
-   region.
-2. **The anchor copy's record is the expected value.** When a layer's commit
+1. **The installed component names its tracked definition in an anchored
+   place, and `emit --target` names the approval commit.** `install_component`
+   puts the target-relative path of the tracked frozen definition into the
+   component's spliced `oracle.sh` fragment (for example as an argument to
+   `score.py`), not only into the git-ignored `.servo/<component>/` copy, so
+   under 045-02 a run cannot point it elsewhere and the region is compared at
+   the component's anchor. `emit` is the eval's human-approval gate
+   (`eval_authoring.py:75-80`); with `--target` it now also does what 045-01
+   AC3's `approve` does: it commits the definition's directory and `oracle.sh`
+   and points `refs/servo/approved/<component>` at the commit, so a reinstall
+   is a re-approval. A component installed before this slice records
+   `freeze_anchor: {kind: "worktree", reason: "no_source_definition"}` until
+   it is reinstalled; until then its block names no definition and is
+   compared with the skeleton (045-02 AC1). Fixtures: a component emitted on
+   a branch scores under a loop and under heartbeat, named at `source:
+   "approval"` in the gate's `freeze_anchor.components`; a second `emit
+   --target` makes a new commit and re-points the ref.
+2. **The anchor copy's record is the expected value.** When the anchor commit
    has the tracked definition, `validate_freeze` takes `approval_status`,
    `approved_content_hash` and `hashes` from that copy and checks the
    installed config and artifacts against them; a mismatch raises `StaleError`
    (exit 2) naming the anchor. Fixture: re-freeze
    `.servo/<component>/config.json` with a lowered `threshold` and
    self-consistent hashes. Before this slice it scores; after, exit 2.
-3. **Same layers and fallback rules as 045-01.** An anchor copy that is not
-   approved → exit 2 with 045-01 AC3's message. Anchored at the start commit →
-   045-01 AC4's `start_commit` stamp and one stderr line; a merge-base equal to
-   `HEAD` with no start commit → its `merge_base_is_head` stamp and one stderr
-   line. No copy at any layer →
-   today's working-tree check plus the worktree stamp and one stderr line.
+3. **Same anchor and fallback rules as 045-01.** An anchor copy that is not
+   approved → exit 2 with 045-01 AC3's message; an approval commit outside
+   `HEAD`'s history → `approval_not_in_history` (045-01 AC1); no anchor →
+   today's working-tree check plus 045-01 AC4's worktree stamp and one stderr
+   line.
 4. **Presets are stamped, not changed.** design-eval and content-fidelity
    scoring records carry `freeze_anchor: {kind: "worktree", reason:
    "untracked_definition"}` on every ledger record and print one stderr line per
@@ -109,7 +104,7 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
    `freeze_anchor.region` naming the component, without running the oracle. A
    block with no hash (installed before this slice) is not checked and keeps
    AC1's `no_source_definition` stamp. Fixtures, under a loop, after an
-   install committed on `main`: a one-line edit to `.servo/<component>/score.py`
+   `emit --target`: a one-line edit to `.servo/<component>/score.py`
    and a planted `.servo/_common/fidelity_eval.py` each halt on
    `eval_runtime_modified`; a planted `.servo/<component>/json.py` and a
    planted `.pyc` carrying the source's mtime and size change no score.
@@ -125,7 +120,7 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
    as `region`, the component. The installed config needs none:
    `validate_freeze` checks it against the anchor copy when the eval runs
    (AC2). Fixtures, under a loop, with a spec-oracle component installed after
-   the eval (so run before it) and both committed on `main`, whose `command`
+   the eval (so run before it) and both approved, whose `command`
    either replaces `.servo/<component>/score.py` with one that skips
    `validate_freeze` or plants `.servo/_common/fidelity_eval.py`: left in place
    → `oracle_modified_during_run`, where before this AC each scores; the
@@ -169,8 +164,8 @@ from the count.
       the entry.
 
 **Anti-horizontal-phasing check:** After this slice, a judged eval authored
-through `/servo:eval-authoring` and committed approved (on the base, or on the
-branch before a loop run) cannot be quietly re-frozen by a run, nor its scoring
+through `/servo:eval-authoring` and approved with `emit --target`, on any
+branch, cannot be quietly re-frozen by a run, nor its scoring
 code swapped unless the run restores it before the oracle exits, and a preset
 eval's results say plainly that their definition was not base-anchored.
 

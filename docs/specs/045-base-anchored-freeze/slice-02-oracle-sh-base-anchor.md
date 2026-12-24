@@ -16,16 +16,16 @@ arch_review: true
 
 ## Slice 045-02 — oracle-sh-base-anchor
 
-**Goal:** Unattended scoring refuses when the working tree's `oracle.sh` differs
-from its anchor copies (045-01's layers), compared region by region (ADR-0054
-constraint 5), so a run cannot change the threshold default, the component
-weights or list, or the spliced score functions (including the engine each
-spec-oracle block runs) that judge it, before the oracle runs or, left in
-place, during it (AC8), while an oracle
-installed and approved on a branch still scores: anchored at the start commit
-under a loop, stamped worktree-anchored elsewhere. Attended
-`gate.py` runs are unchanged: the developer owns `oracle.sh`
-(`docs/product-vision.md:176`).
+**Goal:** Unattended scoring refuses when the working tree's or `HEAD`'s
+`oracle.sh` differs from its anchor copies (045-01's anchor: a configured
+base, else each component's approval commit), compared region by region
+(ADR-0054 constraint 5), so a run cannot change the threshold default, the
+component weights or list, or the spliced score functions (including the
+engine each spec-oracle block runs) that judge it, before the oracle runs or,
+left in place, during it (AC8), while an oracle installed and approved on a
+branch scores at its approval commit. A loop also refuses any change to
+`oracle.sh` during its run. Attended `gate.py` runs are unchanged: the
+developer owns `oracle.sh` (`docs/product-vision.md:176`).
 
 **Context (probed):** on the ordinary path, nothing pins `oracle.sh`. The
 `THRESHOLD` default (`templates/oracle.sh.template:25`) and `COMPONENTS` weights
@@ -54,85 +54,80 @@ and blank lines left out (`oracle_overlay.py:342-356`).
 
 1. **Anchored gate refuses a modified oracle, region by region.** `gate.py
    <target> --freeze-anchor base` resolves anchors with 045-01's resolver (one
-   implementation, same layers) and, when some layer has a copy of
-   `oracle.sh`, splits the file into regions, matching blocks and entries as
-   install and uninstall do (`oracle_overlay.py:279-305`, `:416-420`):
+   implementation) and splits `oracle.sh` into regions, matching blocks and
+   entries as install and uninstall do (`oracle_overlay.py:279-305`,
+   `:416-420`):
    - a **component region** is one `# SEED:start <name>` … `# SEED:end <name>`
      block plus its `"<name>:<weight>"` COMPONENTS entry. When the block names
      a tracked definition (a spec-oracle block's `checks.json`,
      `oracle_overlay.py:79-92`; an eval-authoring block's, from 045-03 AC1)
-     that some layer's commit holds, the region is anchored at the commit
-     045-01's resolver finds for that definition; otherwise (no layer holds
-     it, or the block names none: scaffolded baseline blocks, presets, and,
-     until 045-03, eval-authoring blocks), at the first layer whose
-     `oracle.sh` has a block of that name;
-   - a component region no layer holds by either route is **unheld**: it is
-     left out of every comparison and scores, stamped (AC3). Under a start
-     commit whose tree has an `oracle.sh`, it is refused instead
-     (`oracle_modified_vs_base` with its region): the run began from that tree
-     (ADR-0054 fact 6), so the run added it;
-   - the **skeleton** is everything else (`THRESHOLD`, the driver). It is
-     anchored at the first layer with a copy of `oracle.sh`.
+     and the component has an anchor, the region is compared at that anchor,
+     whose `oracle.sh` holds the block (045-01 AC3 commits it);
+   - the **skeleton** is everything else (`THRESHOLD`, the driver), compared
+     at the newest of those anchors: the one every other is an ancestor of,
+     else each that no other descends from. A block that names no definition
+     (scaffolded baseline blocks, presets, and, until 045-03, eval-authoring
+     blocks), or a component with no anchor whose block the skeleton's anchor
+     holds, is compared with the skeleton;
+   - any other component region is **unheld**: it is left out of every
+     comparison and scores, stamped (AC3). With no anchored component, the
+     skeleton is unheld too.
 
-   For each commit that anchors a region, the working tree's `oracle.sh` and
-   that commit's copy must hold the same non-blank lines in the same order
-   once the component regions anchored at other commits are removed from both.
-   A spec-oracle block's referenced engine path (045-01 AC9) compares as a
-   fixed placeholder when the working tree's names servo's own `checks.py`
-   (the spec-oracle sibling of the running `gate.py`; a vendored gate has
-   none) or the same path as the anchor copy; any other path is a
-   difference, so a run cannot point a block at a script of its own.
-   Otherwise the gate exits 2 with `status: env_error`, `reason:
-   oracle_modified_vs_base`, without running the oracle; the payload's
-   `freeze_anchor` names the commit and source compared with and adds
-   `region` (the component's name when the differing lines are in a component
-   region, else `"skeleton"`), and the message suggests `git diff <sha> --
-   oracle.sh`. A component whose definition is committed at a layer whose
-   `oracle.sh` lacks its block is refused there: commit the install with the
-   approval. So an anchor copy that exists and differs is refused, and an
-   unheld component is not (ADR-0054 constraint 5).
+   Each region of the working tree's `oracle.sh` and of `HEAD`'s must hold
+   the same non-blank lines in the same order as at its anchor. A spec-oracle
+   block's referenced engine path (045-01 AC9) compares as a fixed
+   placeholder when the working tree's names servo's own `checks.py` (the
+   spec-oracle sibling of the running `gate.py`; a vendored gate has none) or
+   the same path as the anchor copy; any other path is a difference, so a run
+   cannot point a block at a script of its own. Otherwise the gate exits 2
+   with `status: env_error`, `reason: oracle_modified_vs_base`, without
+   running the oracle; the payload's `freeze_anchor` names the commit and
+   source compared with and adds `region` (the component's name when the
+   differing lines are in a component region, else `"skeleton"`), and the
+   message suggests `git diff <sha> -- oracle.sh` and re-approving. So an
+   anchor copy that exists and differs is refused, and an unheld component is
+   not (ADR-0054 constraint 5).
+
+   **A loop pins `oracle.sh` from run start.** Beside 045-01 AC11's
+   directories, each loop driver hashes `oracle.sh` at run start, in memory;
+   before each `_invoke_gate`, a difference ends the run with
+   `oracle_modified_during_run`, `path: "oracle.sh"`, without running the
+   gate. No step of a run changes it (the loop only checks it exists,
+   `skills/agent-loop/loop.py:1872`), so a component the run adds ends it.
 2. **Matching oracle scores as today, with the anchor recorded.** When every
    region matches, the oracle runs unchanged and the payload's
    `freeze_anchor` (045-01 AC4; v1 and v2) adds the skeleton's anchor, and
-   `components: {<name>: {ref, source, reason?}}` also names each other
-   component anchored at another commit. `schema_version` stays 1.
-3. **Explicit fallback.** Below layer 2, for the skeleton or any component,
-   the payload carries 045-01 AC4's stamp (`source: "start_commit"` with
-   `reason`, or `kind: "worktree"` with `reason`) and stderr carries one line
-   saying so, as it does for a `merge_base_is_head` stamp; an unheld
-   component (AC1) carries `{kind: "worktree", reason: "no_base_copy"}` under
-   `freeze_anchor.components`. With no copy of `oracle.sh` at any layer, the
-   oracle runs as today, worktree-anchored.
+   `components: {<name>: {kind, ref?, source?, reason?}}` names every
+   component whose block names a definition, and every unheld one.
+   `schema_version` stays 1.
+3. **Explicit fallback.** An unheld component (AC1) carries 045-01 AC4's
+   worktree stamp under `freeze_anchor.components` (`reason: "no_approval_ref"`
+   when its block names a definition, else `"no_base_copy"`), and an unheld
+   skeleton carries it as the payload's own `freeze_anchor`; stderr carries
+   one line for each. With no copy of `oracle.sh` at any anchor, the oracle
+   runs as today, worktree-anchored.
 4. **Unattended callers get the region check.** The callers 045-01 AC8 lists
    run it through the same `--freeze-anchor` flag (the meta-judge's `stamp`),
-   with the same anchors.
-   Fixture: a loop whose runner lowers the `THRESHOLD` default in `oracle.sh`
-   halts on an `oracle_modified_vs_base` env-error instead of recording a pass,
-   once with `oracle.sh` at the merge-base, once only at the start commit, once
-   on `main` with the runner committing the edit, and once under the goal
-   driver with the runner also editing the vendored `gate.py` to skip the
-   region check. Branch fixture: the merge-base `oracle.sh` predates the
-   slice's spec-oracle block, and the install and approval are committed on
-   the branch. A loop run scores, with
-   that component under `freeze_anchor.components` at `start_commit`, and
-   045-01 AC2's branch fixture still ends at 045-01's refusal. A runner that
-   edits that block (dropping `--enforce-freeze`, or pointing its engine at
-   another script), moves its COMPONENTS entry out of the array, or adds a
-   block (naming a new, uncommitted definition) halts on
-   `oracle_modified_vs_base` naming the region; a reinstall by a plugin copy at
-   another path, scored by that copy's `gate.py`, does not. On the same branch,
-   with no start commit, heartbeat's preflight and the meta-judge score, with
-   that component stamped `{kind: "worktree", reason: "no_base_copy"}`, whether
-   its install is committed or not. A branch edit to a component landed on
-   `main` is still refused by heartbeat with its region, and recorded as
-   `unenforced` by the meta-judge (045-01 AC8);
-   heartbeat copies the target's live `oracle.sh` into its dispatch worktree
-   (`skills/heartbeat/heartbeat.py:1853-1856`), so it also refuses an
-   uncommitted edit to a landed region. Stale-local
-   fixture: a skeleton change and a new component landed on `origin/main`
-   while local `main` lags; on a branch cut from `origin/main`, a loop run,
-   heartbeat and the meta-judge score with no `oracle_modified_vs_base`,
-   refused or `unenforced` (045-01 AC1's two-ref layer 2).
+   with the same anchors. Fixtures, each with one component approved before
+   the slice's own:
+   - the slice's spec-oracle installed and approved on a branch: a loop run,
+     heartbeat and the meta-judge score, each component under
+     `freeze_anchor.components` at its own approval commit, and 045-01 AC2's
+     branch fixture still ends at 045-01's refusal;
+   - a loop runner that lowers the `THRESHOLD` default, edits that block
+     (dropping `--enforce-freeze`, or pointing its engine at another script),
+     moves its COMPONENTS entry out of the array or adds a block ends on the
+     pin's `oracle_modified_during_run`, also under the goal driver with the
+     runner editing the vendored `gate.py` to skip the region check;
+   - the same edits made before the run, committed or not, and under
+     heartbeat (whose dispatch worktree gets the target's live `oracle.sh`,
+     `skills/heartbeat/heartbeat.py:1853-1856`): `oracle_modified_vs_base`
+     naming the region (`skeleton` for `THRESHOLD`; an added block naming a
+     definition with no ref is stamped `no_approval_ref` instead); the
+     meta-judge records them as `unenforced` (045-01 AC8);
+   - `THRESHOLD` raised and then any component re-approved: scores; a
+     reinstall by a plugin copy at another path, scored by that copy's
+     `gate.py`, is not refused.
 5. **Attended default unchanged.** `gate.py <target>` without the flag produces
    the same payload and exit code as today and makes no git call.
 6. **Threshold source is visible.** When anchored, the payload records
@@ -145,11 +140,12 @@ and blank lines left out (`oracle_overlay.py:342-356`).
    agent-loop guardrails table) documents `--freeze-anchor`, the region rule,
    `oracle_modified_vs_base` with its `region`, `freeze_anchor` (with
    `components`) and `threshold_source`; the threat-model paragraph drops the
-   "until 045-02" residual and says that a component anchored at the start
-   commit, or unheld, is bash that can reach the whole file, that the
-   meta-judge only stamps and runs the target's vendored `gate.py`, and that an
-   `oracle.sh` rewritten mid-run
-   and restored before the post-check (AC8) still scores.
+   "until 045-02" residual and says that an unheld component is bash that
+   can reach the whole file, that a skeleton change counts once a
+   re-approval commits it, that a loop pins `oracle.sh` from run start, that
+   the meta-judge only stamps and runs the target's vendored `gate.py`, and
+   that an `oracle.sh` rewritten mid-run and restored before the post-check
+   (AC8) still scores.
 8. **Checked again after the oracle exits.** Under `--freeze-anchor base`, the
    gate hashes `oracle.sh` before running it and, with 045-01 AC10's
    post-check, again once it exits; any difference refuses as 045-01 AC10
@@ -199,12 +195,11 @@ from the count.
       the entry.
 
 **Anti-horizontal-phasing check:** After this slice, an unattended loop that
-edits its own `oracle.sh` — to lower the bar, re-weight a component, or drop the
-freeze flag, before the oracle runs or mid-run without undoing it — stops with
-a named refusal instead of passing, a branch
-that installed its own oracle still scores (stamped worktree-anchored where
-there is no start commit), and every gate payload says which oracle it
-trusted.
+edits its own `oracle.sh` — to lower the bar, re-weight a component, add one,
+or drop the freeze flag — stops with a named refusal instead of passing, as
+does any caller scoring an `oracle.sh` changed since its approvals and left in
+place; a branch that installed and approved its own oracle scores; and every
+gate payload says which oracle it trusted.
 
 ### Deviation log (after reconciliation)
 

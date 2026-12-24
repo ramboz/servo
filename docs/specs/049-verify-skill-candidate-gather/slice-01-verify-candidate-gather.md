@@ -29,7 +29,7 @@ reuse in 049-02 — while every case and eval without it behaves exactly as toda
   `verify-command:` until that trigger fires (jig ADR-0073 point 4).
 - ⬜ **Protection decided** (jig ADR-0073 Open questions). Before this slice
   moves past DRAFT, decide whether a verify-sourced case needs the project's
-  `verify` skill protected (read from the base, as spec 045 / ADR-0054 read
+  `verify` skill protected (read from its approval commit, as spec 045 / ADR-0054 read
   `checks.json`): in the unattended loop a runner iteration can edit the
   script whose stdout this slice judges, a check that judges itself (jig
   R-002 item 9, `docs/research/R-002-claude-code-verification-assessment.md:84-87`).
