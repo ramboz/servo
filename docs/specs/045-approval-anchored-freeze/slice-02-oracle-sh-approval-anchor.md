@@ -140,7 +140,8 @@ and blank lines left out (`oracle_overlay.py:342-356`).
      naming the region (`skeleton` for `THRESHOLD`; an added block naming a
      definition with no ref is stamped `no_approval_ref` instead); the
      meta-judge records them as `unenforced` (045-01 AC8);
-   - `THRESHOLD` raised and then any component re-approved: scores; a
+   - `THRESHOLD` raised and then any component re-approved, its slice
+     transitioned since planning (no re-plan, 045-01 AC3): scores; a
      reinstall by a plugin copy at another path, scored by that copy's
      `gate.py`, is not refused; a plain reinstall with a new `--weight` is
      refused, naming the component, until re-approved; an approved component

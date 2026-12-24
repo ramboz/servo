@@ -70,7 +70,9 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
    `skills/eval-authoring/score.py:110-117`; plus `rubric.md`, `dataset.md`
    and `oracle.sh`) and points
    `refs/servo/approved/<component>` at the commit, so a reinstall is a
-   re-approval. The `ledger.jsonl` that `audit` appends there
+   re-approval, and prints the same share commands. It checks no source spec
+   (`:1404-1446`), so 045-01 AC3's parsed-AC rule has no counterpart here.
+   The `ledger.jsonl` that `audit` appends there
    (`eval_authoring.py:1775`) is never staged; the installed copies and their
    scoring ledger sit under the ignored `.servo/<component>/` (`score.py:622`,
    `:662`). A component installed
