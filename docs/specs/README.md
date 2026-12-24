@@ -184,9 +184,10 @@
 | [047-deterministic-first-oracle](047-deterministic-first-oracle/spec.md) | 047-01 — plain-oracle-skip | DRAFT |  |
 | [047-deterministic-first-oracle](047-deterministic-first-oracle/spec.md) | 047-02 — required-runtime-skip | DRAFT |  |
 | [047-deterministic-first-oracle](047-deterministic-first-oracle/spec.md) | 047-03 — surface-skip-and-savings | DRAFT |  |
-| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-01 — regression-set-and-rescore | DRAFT |  |
-| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-02 — refreeze-needs-fresh-regression | DRAFT |  |
-| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-03 — loop-judge-recall | DRAFT |  |
+| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-01 — regression-store | DRAFT |  |
+| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-02 — rescore-and-compare | DRAFT |  |
+| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-03 — refreeze-needs-fresh-regression | DRAFT |  |
+| [048-judge-regression-set](048-judge-regression-set/spec.md) | 048-04 — loop-judge-recall | DRAFT |  |
 | [049-verify-skill-candidate-gather](049-verify-skill-candidate-gather/spec.md) | 049-01 — verify-candidate-gather | DRAFT |  |
 | [049-verify-skill-candidate-gather](049-verify-skill-candidate-gather/spec.md) | 049-02 — preset-verify-discovery | DRAFT |  |
 

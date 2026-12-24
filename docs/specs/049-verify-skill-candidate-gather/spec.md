@@ -11,12 +11,13 @@ use_cases: []
 > Consumes jig's repo-verify contract — jig
 > [ADR-0073](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0073-repo-verify-skill-contract.md) /
 > [spec 128](https://github.com/ramboz/jig/blob/main/docs/specs/128-repo-verify-skill/spec.md)
-> (ADR Proposed, spec DRAFT). Investigation record: jig
+> (ADR Proposed and parked by jig's owner 2026-12-24, spec DEFERRED). Investigation record: jig
 > [R-002](https://github.com/ramboz/jig/blob/main/docs/research/R-002-claude-code-verification-assessment.md),
 > item 4 ("Verification means running the change").
 > **Status: recorded, not yet built** — no servo ADR of its own (see
-> "Decision record" below); 049-01 does not move past DRAFT until jig
-> ADR-0073 is Accepted and jig spec 128-01 is DONE.
+> "Decision record" below); 049-01 does not move past DRAFT until a real
+> consumer needs a live candidate (`docs/refinement-todo.md:866`), jig
+> ADR-0073 is Accepted and jig's stub carries the key (049-01 DoR).
 
 ## Overview
 
@@ -46,6 +47,11 @@ seam for verify-sourced cases), and content-fidelity can take its command from
 the same contract (049-02). design-eval's running app is deferred (see
 "Deferred" below). Projects without a verify contract see no change.
 
+**049 waits on the refinement-todo trigger.** 049 is not itself that real
+consumer (`use_cases: []`), and jig's scaffolded stub does not carry
+`verify-command:` until the trigger fires (jig ADR-0073 point 4); a project
+may add the key by hand before then.
+
 **Why this does not contradict spec 008's non-goal.** Spec 008 says "Not running
 evals. This skill authors, freezes, and installs the `score_<name>` component …
 **execution** is `gate.py`/`loop.py`." That stays true: the gather runs inside the
@@ -62,8 +68,8 @@ check that judges it is servo [spec 045](../045-base-anchored-freeze/spec.md) /
 [ADR-0054](../../decisions/adr-0054-base-anchored-freeze.md)'s territory. 045
 anchors `checks.json`, `oracle.sh` and eval-authoring definitions to the base
 ref — which covers the pinned `source` this spec adds — but not the verify
-contract itself; whether it should join that list is a question for 045, not
-decided here.
+contract itself. Whether it should join that list is decided on 049-01's DoR
+before 049-01 leaves DRAFT (jig R-002 item 9).
 
 **Decision record.** 049-01 needs no servo ADR: it follows content-fidelity's
 gather semantics, ADR-0005 clause 5 (env error, never a silent zero: a
@@ -93,8 +99,9 @@ design-eval reads `app_url` from `config.json` only, as today.
 **Non-goals.** `source: file|command` for eval-authoring (the rest of the
 refinement-todo entry, unchanged by this spec); constraint-DSL actual-value
 extraction (`eval-authoring/score.py:494-529`); hashing the verify contract into
-any freeze; booting apps for any capture provider (deferred above); changing the
-verify contract itself (jig's).
+any freeze (unless 049-01's protection item decides otherwise); booting apps
+for any capture provider (deferred above); changing the verify contract
+itself (jig's).
 
 ## Assumptions
 
@@ -111,7 +118,9 @@ verify contract itself (jig's).
   command's Inspect step saw, the text or output the app produced), which a
   consumer may judge, and runner and boot logs go to stderr; a consumer
   keeps a tail of both with every score and re-runs a `verify: fail` once
-  before scoring it; absent or empty means `not-run`, never pass. "A
+  before scoring it; absent or empty means `not-run`, never pass. jig's
+  scaffolded stub omits the key until the refinement-todo trigger fires
+  (point 4); a project may add it by hand. "A
   consumer must not pass extra arguments" — so 049 has no named scenario, no
   per-case input (an `{input}` placeholder is only an ADR-0073 open
   question), and no served app or URL. ADR-0073's own assumption, "servo

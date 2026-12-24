@@ -22,15 +22,30 @@ live `score()` gets that case's candidate by running the project's declared
 reuse in 049-02 — while every case and eval without it behaves exactly as today.
 
 **DoR:**
+- ⬜ **A real consumer exists.** A real eval-authoring consumer that needs a
+  live (non-fake) candidate, the trigger of `docs/refinement-todo.md:866`, has
+  appeared and wants a whole-app verify candidate. This spec was drafted to
+  fit jig's contract (`use_cases: []`), and jig's scaffolded stub carries no
+  `verify-command:` until that trigger fires (jig ADR-0073 point 4).
+- ⬜ **Protection decided** (jig ADR-0073 Open questions). Before this slice
+  moves past DRAFT, decide whether a verify-sourced case needs the project's
+  `verify` skill protected (read from the base, as spec 045 / ADR-0054 read
+  `checks.json`): in the unattended loop a runner iteration can edit the
+  script whose stdout this slice judges, a check that judges itself (jig
+  R-002 item 9, `docs/research/R-002-claude-code-verification-assessment.md:84-87`).
+  Record the answer here and, on a yes, where it is built (spec 045's
+  anchored files, or jig ADR-0082).
 - ⬜ jig [ADR-0073](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0073-repo-verify-skill-contract.md)
-  Accepted and jig spec 128-01 DONE, so the declaration format (top-level
-  `verify-command:` or `metadata.verify-command`, decided by 128-01's host probe)
-  is fixed. This slice is written to ADR-0073 point 3 as revised: one command,
-  no arguments, and a result line on stdout, not the exit status (`verify: pass`
-  with exit `0` passes, `verify: fail` is a failed check, anything else, exit
-  `1` included, could not run). Cross-repo dependencies cannot be expressed in
-  `dependencies:` (the validator accepts only local `NNN-MM` / `adr-NNNN`
-  tokens), so this item is checked by hand.
+  Accepted and the jig slice that adds `verify-command:` to the stub DONE, so
+  the declaration format (top-level `verify-command:` or
+  `metadata.verify-command`, decided by that slice's host probe, ADR-0073 kill
+  criterion 2) is fixed. This slice is written to ADR-0073 point 3 as
+  revised: one command, no arguments, and a result line on stdout, not the
+  exit status (`verify: pass` with exit `0` passes, `verify: fail` is a
+  failed check, anything else, exit `1` included, could not run). Cross-repo
+  dependencies cannot be expressed in `dependencies:` (the validator accepts
+  only local `NNN-MM` / `adr-NNNN` tokens), so these items are checked by
+  hand.
 - ⬜ The spec's contract assumptions re-checked against the accepted jig
   contract, including the unattended run, the stdout-observation rule and
   the wrapped-runner report rule with its narrowed residual (ADR-0073 point
@@ -151,10 +166,11 @@ from the count.
       the entry. If this slice introduces a new skill, add or
       update its row in the Skills table.
 
-**Anti-horizontal-phasing check:** After this slice, a project that ships a verify
-skill can author an eval-authoring eval whose cases take their candidate from its
-`verify-command:`, and the installed component scores live candidates under the gate and the agent loop —
-where today it can only env-error.
+**Anti-horizontal-phasing check:** After this slice, a project whose verify
+skill declares a `verify-command:` can author an eval-authoring eval whose
+cases take their candidate from it, and the installed component scores live
+candidates under the gate and the agent loop — where today it can only
+env-error.
 
 ### Deviation log (after reconciliation)
 

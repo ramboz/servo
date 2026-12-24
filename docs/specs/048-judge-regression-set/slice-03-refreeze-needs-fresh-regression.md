@@ -1,6 +1,6 @@
 ---
 status: DRAFT
-dependencies: [adr-0053, 048-01]
+dependencies: [adr-0053, 048-02]
 last_verified: 2026-12-21
 arch_review: true
 ---
@@ -14,7 +14,7 @@ arch_review: true
      else mark them as assumptions in the spec's `## Assumptions` section —
      never assert an unverified claim as fact. -->
 
-## Slice 048-02 — refreeze-needs-fresh-regression
+## Slice 048-03 — refreeze-needs-fresh-regression
 
 **Goal:** When an eval that has a regression set is re-frozen with a changed
 judge fingerprint, the freeze requires a test-split regression record for the
@@ -28,7 +28,8 @@ untouched (ADR-0053 constraint 5).
 
 **DoR:**
 - ⬜ [ADR-0053](../../decisions/adr-0053-judge-regression-rescore.md) Accepted;
-  048-01 DONE (the set, both fingerprint halves and the bound record).
+  048-02 DONE (both fingerprint halves and the bound record), and with it
+  048-02's label-supply DoR.
 - ✅ Re-probed: the three freeze paths (`eval_authoring.py:1290-1320`,
   `design_eval.py:237-296`, `content_fidelity.py:115-142`) and design-eval's
   `reviewed` / `self_approved` provenance, the pattern this slice mirrors
@@ -45,7 +46,7 @@ untouched (ADR-0053 constraint 5).
 2. **A changed fingerprint needs a fresh record.** For an eval with a regression
    set, freeze computes the machinery fingerprint (from the config plus the
    judge-code hash of the eval's copy; for eval-authoring, of the files
-   `install` copies) and the assertion fingerprint (048-01 AC5), and compares
+   `install` copies) and the assertion fingerprint (048-02 AC2), and compares
    them with those in the `regression_audit` stamp of its last approval. If
    either differs, or there is no earlier stamp, freeze looks for a
    `mode: regression`, `split: test` record whose two fingerprint halves and
@@ -55,13 +56,13 @@ untouched (ADR-0053 constraint 5).
 3. **An assertion change needs non-author labels.** When the assertion half
    differs — or there is no earlier stamp, which covers a first approval and an
    eval approved before this slice — the matching record must have a non-null
-   `author` (048-01 AC6). A record without one is refused with the same
+   `author` (048-02 AC4). A record without one is refused with the same
    `EnvError`, naming `--author`.
 4. **Freshness, not a pass mark.** A matching record lets freeze proceed
    whatever its metrics say. Freeze prints them and stamps `regression_audit`
    (record timestamp, both fingerprint halves, set hash,
    `change: machinery|assertion`, `author`, separation, the record's Δfail,
-   Δpass and `worse` marks when it holds a comparison (048-01 AC8), each
+   Δpass and `worse` marks when it holds a comparison (048-02 AC6), each
    number's `size`,
    the agreement numbers re-read from the record's per-case samples at the
    threshold being frozen, with that threshold, no judge call; and the
@@ -72,7 +73,7 @@ untouched (ADR-0053 constraint 5).
    label, as Δfail or Δpass × weight ÷ total weight (ADR-0053 constraint 5).
    For an assertion change, freeze prints, and the stamp records, that the
    numbers are not like-for-like with the previous stamp. For each number
-   below 048-01's minimum (048-01 AC10), freeze prints that it is too small to
+   below 048-01's minimum (048-01 AC4), freeze prints that it is too small to
    read, and the stamp records its `size: insufficient` with the count. The
    stamp carries its own `stamped_at`; freeze also prints, and the stamp
    lists, every case retired or relabeled since the last stamp's `stamped_at`

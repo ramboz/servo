@@ -13,7 +13,7 @@ last_verified: 2026-12-21
      else mark them as assumptions in the spec's `## Assumptions` section —
      never assert an unverified claim as fact. -->
 
-## Slice 048-03 — loop-judge-recall
+## Slice 048-04 — loop-judge-recall
 
 **Goal:** The loop's judge (`agents/judge.md`) is scored against a labeled case
 set — runner changes with a seeded defect and a one-sentence answer key, plus

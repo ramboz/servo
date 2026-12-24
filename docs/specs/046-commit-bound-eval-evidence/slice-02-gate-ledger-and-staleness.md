@@ -20,7 +20,8 @@ arch_review: true
 pass, below threshold, or not evaluable (an env-error with its reason) — bound to
 the evaluated tree. A read-only `gate.py evidence <target>` then answers whether
 the latest evidence still describes the current tree (`current` / `stale` /
-`none`), so a pass on an out-of-date tree is never read as current.
+`none`), so a pass on an out-of-date tree is never read as current; with
+`--summary` it counts the ledgers' spec 045 anchor stamps.
 
 **Context (probed):** on the ordinary path `gate.py` writes nothing; its result
 exists only on stdout (`skills/quality-gate/gate.py:372`, `:482`). The oracle
@@ -39,7 +40,10 @@ a turn "is **not completion attestation**" (`skills/oracle-hook/SKILL.md:81-82`)
    (git-ignored, and excluded from the fingerprint as `.servo/` bookkeeping):
    `{kind: "gate_evaluation", schema_version: 1, at, status, exit_code, reason,
    composite, threshold, evaluated_tree, freeze_anchor, skipped, gate_ref}`.
-   `freeze_anchor` is present when spec 045 provides it; `skipped` is copied
+   `freeze_anchor` is present when spec 045 provides it; a spec 045 refusal
+   carries no `freeze_anchor`, so its top-level `path`, `region` and `caller`
+   (when the gate payload has them, e.g. `oracle_modified_during_run`) are
+   copied too, for ADR-0054's kill-criterion counts; `skipped` is copied
    from the gate payload when spec 047 reports a deterministic-first skip
    (047-03 AC1's `[{component, reason}]`), so a lower-bound composite is never
    read as a full score; `gate_ref` is the
@@ -70,9 +74,25 @@ a turn "is **not completion attestation**" (`skills/oracle-hook/SKILL.md:81-82`)
    - `none` when there is no record.
 
    `--json` carries `{freshness, outcome, evaluated_tree, record}`.
+
+   `--summary` instead counts every record in `<target>/.servo/gate-ledger.jsonl`
+   and in each gate ledger nested under `<target>/.servo/` (heartbeat's
+   dispatch worktrees and campaign worktrees, `skills/heartbeat/heartbeat.py:247`,
+   `:300-308`), an identical line once (dispatch provisioning copies
+   `.servo/` files into the worktree, `heartbeat.py:1860-1871`). Per `caller`,
+   it prints how many `freeze_anchor` stamps (the skeleton's and each
+   component's) have each `kind`/`source`, `reason` and `local_behind_remote`,
+   how many `unenforced` records carry each reason, and how many spec 045
+   refusals carry each `reason` and `region`, for ADR-0054 kill criterion 1;
+   `--json` carries
+   the same counts. A removed worktree takes its rows with it, and a CI run
+   counts only if it keeps its ledger. Fixture: two records in the target's
+   ledger, plus one in a dispatch worktree's ledger beside a copy of the
+   target's two, count three.
 4. **Closed exit codes (ADR-0002).** 0 only for `current` with outcome `pass`;
    1 for `stale`, `none`, or a current non-pass outcome; 2 when the ledger is
-   unreadable or the target is not a git work tree.
+   unreadable or the target is not a git work tree. `--summary` exits 0 once
+   it has counted (zero records included) and 2 when a ledger is unreadable.
 5. **The verb is read-only.** It writes no file and no git state: a byte
    snapshot of `.servo/` plus refs, `HEAD` and the index is unchanged afterwards.
 6. **Docs.** `docs/architecture.md` (quality-gate JSON contract and the
@@ -97,6 +117,7 @@ a turn "is **not completion attestation**" (`skills/oracle-hook/SKILL.md:81-82`)
 | BR-4 | `gate.py evidence` | any reader | record exists; none of the above | `stale` + changed paths | an out-of-date pass means nothing | AC3 |
 | BR-5 | `gate.py evidence` | any reader | no record | `none` | "none" is queryable, not missing | AC3 |
 | BR-6 | `gate.py <target>` | any caller | oracle missing / env-error | recorded with `reason` | not-evaluable is a recorded outcome | AC1 |
+| BR-7 | `gate.py evidence --summary` | any reader | ledgers under `<target>/.servo/` | per-caller counts of anchor stamps, `unenforced` records and refusals; an identical line once | ADR-0054 kill criterion 1 reads these | AC3 |
 
 **DoD:**
 - [ ] All ACs pass; full test suite green (no regressions).

@@ -23,7 +23,8 @@ from the anchor copy (045-01's layers) of its tracked definition
 (`<spec_dir>/eval/<spec-id>/<eval>/config.json`), so a run cannot re-freeze the
 installed copy under `.servo/<component>/` with a lower threshold or a weaker
 rubric, and the component's `oracle.sh` block pins the installed runtime that
-runs that check, so a run cannot swap the code instead. Preset evals with no
+runs that check, so a run cannot swap the code instead, before the oracle runs
+or, left in place, during it (AC8). Preset evals with no
 tracked definition are stamped worktree-anchored on every ledger record.
 
 **Context (probed):** `emit_target` freezes the tracked spec-dir copy
@@ -43,12 +44,13 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
 - ⬜ 045-01 DONE (resolver, fallback semantics).
 - ⬜ 045-02 DONE. The tracked-definition path is named in the `oracle.sh`
   fragment (AC1), and only 045-02's region check keeps a run from redirecting
-  it: a redirected path finds no committed definition, or one whose commit
+  it: a redirected path finds either no committed definition, so the region
+  is compared where a block of its name is (045-02 AC1), or one whose commit
   holds a different block.
-- ⬜ The judge-code hash (AC6) is one function with spec 048-01's (ADR-0053
+- ⬜ The judge-code hash (AC6) is one function with spec 048-02's (ADR-0053
   constraint 3), in the shared harness and loadable from `gate.py`'s portable
   closure like 045-01's resolver; its file list covers every file the
-  installed runtime loads. Whichever of 045-03 and 048-01 lands first ships it.
+  installed runtime loads. Whichever of 045-03 and 048-02 lands first ships it.
 
 **Acceptance Criteria:**
 
@@ -64,11 +66,13 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
    branch reinstall of a component already on the default branch changes a
    landed region and is refused. A component installed before this slice
    records `freeze_anchor: {kind: "worktree", reason: "no_source_definition"}`
-   until it is reinstalled; until then its block names no definition and stays
-   in 045-02's skeleton. Fixtures: a component emitted and committed only on
-   the branch scores under a loop, named at `start_commit` in the gate's
-   `freeze_anchor.components`; a branch reinstall of a landed component halts
-   on `oracle_modified_vs_base` with its region.
+   until it is reinstalled; until then its block names no definition and is
+   anchored where a block of its name is (045-02 AC1). Fixtures: a component
+   emitted and committed only on the branch scores under a loop, named at
+   `start_commit` in the gate's `freeze_anchor.components`, and under
+   heartbeat, stamped `{kind: "worktree", reason: "no_base_copy"}`; a branch
+   reinstall of a landed component halts on `oracle_modified_vs_base` with its
+   region.
 2. **The anchor copy's record is the expected value.** When a layer's commit
    has the tracked definition, `validate_freeze` takes `approval_status`,
    `approved_content_hash` and `hashes` from that copy and checks the
@@ -111,7 +115,22 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
    entry and the threat model) lists which eval definitions are base-anchored
    (eval-authoring) and which are not (presets), that an eval-authoring
    component's installed runtime is pinned through its block (AC6) on
-   unattended scoring, and that preset runtimes stay outside the anchor.
+   unattended scoring, re-checked after the oracle exits (AC8, with its
+   restore residual), and that preset runtimes stay outside the anchor.
+8. **Checked again after the oracle exits.** With 045-01 AC10's post-check,
+   the gate re-resolves the loader's paths and re-hashes the files AC6 hashed;
+   a different file or hash refuses as 045-01 AC10 does, naming the file and,
+   as `region`, the component. The installed config needs none:
+   `validate_freeze` checks it against the anchor copy when the eval runs
+   (AC2). Fixtures, under a loop, with a spec-oracle component installed after
+   the eval (so run before it) and both committed on `main`, whose `command`
+   either replaces `.servo/<component>/score.py` with one that skips
+   `validate_freeze` or plants `.servo/_common/fidelity_eval.py`: left in place
+   → `oracle_modified_during_run`, where before this AC each scores; the
+   replacing `score.py` restoring the original before it exits → scores
+   (ADR-0054 constraint 6's residual, asserted so it stays documented). A
+   `json.py` or `.pyc` planted the same way changes no score: AC6's `-I` and
+   bytecode rule act when Python loads.
 
 **DoD:**
 - [ ] All ACs pass; full test suite green (no regressions).
@@ -150,8 +169,8 @@ from the count.
 **Anti-horizontal-phasing check:** After this slice, a judged eval authored
 through `/servo:eval-authoring` and committed approved (on the base, or on the
 branch before a loop run) cannot be quietly re-frozen by a run, nor its scoring
-code swapped, and a preset eval's results say plainly that their definition was
-not base-anchored.
+code swapped unless the run restores it before the oracle exits, and a preset
+eval's results say plainly that their definition was not base-anchored.
 
 ### Deviation log (after reconciliation)
 
