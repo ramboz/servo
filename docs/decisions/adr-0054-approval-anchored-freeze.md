@@ -58,12 +58,15 @@ Five facts shape the options:
    `approved_content_hash` passes the freeze today.
 2. **The cheapest bypass skips `checks.json` entirely:** deleting
    `--enforce-freeze` from the spliced block in the unpinned `oracle.sh`.
-3. **The tracked artifacts already have an anchor outside the working tree: the
-   commit graph.** ADR-0023 colocated spec-oracle artifacts with the spec so "a
-   spec and its oracle travel together in git/review"
-   (`docs/architecture.md:262`); eval-authoring freezes a tracked spec-dir copy
-   before installing (`eval_authoring.py:1404-1446`); `oracle.sh` is tracked
-   (`docs/refinement-todo.md:516`); read-only git reaches it (Assumptions).
+3. **The authored artifacts can have an anchor outside the working tree: the
+   commit graph.** ADR-0023 colocated spec-oracle artifacts with the spec so
+   they "travel together in git and review", run output staying under `.servo/`
+   (`adr-0023-colocate-durable-spec-oracle-artifacts.md:40-45`); yet scoring
+   writes `ledger.jsonl` and `runs/` beside them (`oracle_overlay.py:88`,
+   `required_runtime.py:594`), as an eval's `audit` does its ledger
+   (`eval_authoring.py:1775`). Eval-authoring freezes a spec-dir copy before
+   installing (`eval_authoring.py:1404-1446`); `oracle.sh` is tracked
+   (`docs/refinement-todo.md:516`); read-only git reaches them (Assumptions).
 4. **Not everything is tracked.** `.servo/` is git-ignored
    (`docs/architecture.md:261`, `:701`), so installed runtime copies, the preset
    eval configs (`skills/design-eval/design_eval.py:82`,
@@ -155,16 +158,17 @@ home, field names, environment plumbing) is spec 045's work, under test.
    identity and constraint 5's pins and engine-path placeholder.
 2. **The anchor is the approval commit, named by a ref.** `spec-oracle
    approve`, and from 045-03 eval-authoring's `emit --target`, commits the
-   approved oracle (its overlay or definition directory and `oracle.sh`) on the
-   current branch and points `refs/servo/approved/<component>` at the commit:
-   one ref per component, named by its SEED block
-   (`oracle_overlay.py:123-133`), as the owner's "per block" asks; `approve`
-   runs only on the user's instruction (`SKILL.md:91`), so the commit is
-   theirs, hooks and signing included (045-01 AC3). A component's anchor is a
-   configured base that holds its copy (`SERVO_FREEZE_BASE` or `loop.py
-   --freeze-base`, resolved to a commit at run start and recorded; one that
-   does not resolve is an error), else its approval commit, else the working
-   tree (constraint 3).
+   approved oracle's authored files and `oracle.sh`, by path, on the current
+   branch (fact 3's run output stays untracked, which the dirty check skips:
+   Option F) and points `refs/servo/approved/<component>` at the commit: one
+   ref per component, named by its SEED block (`oracle_overlay.py:123-133`),
+   as the owner's "per block" asks; `approve` runs only on the user's
+   instruction (`SKILL.md:91`), so the commit is theirs, hooks and signing
+   included, and an ignored path fails it by name (045-01 AC3). A component's
+   anchor is a configured base that holds its copy (`SERVO_FREEZE_BASE` or
+   `loop.py --freeze-base`, resolved to a commit at run start and recorded;
+   one that does not resolve is an error), else its approval commit, else the
+   working tree (constraint 3).
 
    **Content refuses, history stamps** (owner, 2026-12-24). The gate refuses
    (exit 2) when a component's anchored files at `HEAD` or in the working tree
@@ -383,8 +387,8 @@ Nothing is superseded.
   path that cannot exist (`score.py:69-79`, `:121-142`); code written over
   `oracle.sh`'s closing lines (`templates/oracle.sh.template:91-93`) runs
   after every component, can pass a failing score and restore the file;
-  scoring writes only ledgers, which nothing hashes (`checks.py:1074`,
-  `fidelity_eval.py:365`). Constraint 5 relies on this. **Unverified until
+  scoring writes only run output (fact 3; `.servo/` ledgers, `score.py:662`),
+  which nothing hashes. Constraint 5 relies on this. **Unverified until
   045-01 AC11's test:** the pinned directories hold all plugin code it loads.
 - **Unverified:** every supported host runs the oracle with git on `PATH` and
   the object database readable (else the worktree fallback).

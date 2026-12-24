@@ -148,6 +148,9 @@ another machine or in CI, is not an oracle change outside required mode
   as locally (045-01 AC7 documents it). A `/goal` Routine with no local driver
   stays unanchored: its verdict is the vendored gate its agent runs (045-01
   AC8; ADR-0054 constraint 6).
+- Moving run output (`ledger.jsonl`, `runs/`) under `.servo/`, where ADR-0023
+  puts it. It stays beside the artifacts, never committed (045-01 AC3); the
+  move is a follow-up (045-01 DoD).
 - Binding evaluation evidence to commits — that is
   [spec 046](../046-commit-bound-eval-evidence/spec.md), which records this
   spec's `freeze_anchor` when present.
@@ -232,6 +235,24 @@ another machine or in CI, is not an oracle change outside required mode
   makes none; on a detached `HEAD` the commit succeeds on no branch; during a
   merge a partial commit is refused (`cannot do a partial commit during a
   merge`). 045-01 AC3 relies on this.
+- **Probed 2026-12-24 (git 2.43, scratch repo; code read):** `git commit --
+  <paths>` naming a never-committed overlay fails (`pathspec … did not match
+  any file(s) known to git`); `git add -- <paths>` then `git commit --
+  <paths>` commits only those paths, leaves other staged and unstaged changes
+  as they were and `ledger.jsonl` and `runs/` untracked, on a re-approval
+  after a scored run too; `git add --dry-run -- <path>` exits 1 on an ignored
+  path, tracked or not, staging nothing. The loops' dirty check skips
+  untracked entries (`skills/agent-loop/loop.py:2093-2094`): on that repository
+  after another scored run `_dirty_tree_paths` finds nothing, and it lists
+  `ledger.jsonl` once that is tracked. Scoring writes run output into the
+  overlay (`skills/spec-oracle/oracle_overlay.py:88`;
+  `skills/quality-gate/required_runtime.py:594`, `runs/`), not under `.servo/`
+  as ADR-0023 decided
+  (`docs/decisions/adr-0023-colocate-durable-spec-oracle-artifacts.md:44-45`);
+  an installed eval scores into `.servo/<component>/ledger.jsonl`
+  (`skills/eval-authoring/score.py:622`, `:662`), and only `audit` appends to
+  the definition's (`skills/eval-authoring/eval_authoring.py:1775`). 045-01
+  AC3 and 045-03 AC1 rely on this.
 - **Probed 2026-12-22 (scratch target, `oracle_overlay.install`):** an install
   adds one SEED block, byte-equal to the overlay's `oracle.sh.fragment` and
   naming its `checks.json`, and one COMPONENTS entry; every other non-blank
@@ -259,9 +280,10 @@ another machine or in CI, is not an oracle change outside required mode
   (`templates/oracle.sh.template:91-93`) runs after every component, so it can
   print a passing composite for a failing score; left in place, the file
   differs when the oracle exits; it can also restore the original bytes first.
-  Scoring itself writes only ledgers (`skills/spec-oracle/checks.py:1074`,
-  `skills/_common/fidelity_eval.py:365`; code read), which no post-check
-  hashes. 045-01 AC10, 045-02 AC8 and 045-03 AC8 rely on this.
+  Scoring itself writes only ledgers and required mode's `runs/`
+  (`skills/spec-oracle/checks.py:1074`, `skills/_common/fidelity_eval.py:365`,
+  `skills/quality-gate/required_runtime.py:594`; code read), which no
+  post-check hashes. 045-01 AC10, 045-02 AC8 and 045-03 AC8 rely on this.
 - **Probed 2026-12-22 (Python 3.13, scratch target):** an installed
   eval-authoring `score.py` loads a planted `.servo/_common/fidelity_eval.py`
   over its own copy (`skills/eval-authoring/score.py:132`); a planted `json.py`
@@ -309,7 +331,8 @@ SPIDR (Spike / Paths / Interfaces / Data / Rules — see the jig glossary):
   its installed runtime edited or shadowed; an anchored file rewritten while
   the oracle runs, left in place or restored; for a loop, servo's own scoring
   code or `oracle.sh` edited between iterations; for `approve`, a hook that
-  rewrites a file or a commit that fails.
+  rewrites a file, a commit that fails, a never-committed overlay, run output
+  beside it, or an ignored path.
 - **Data:** tracked artifacts are anchored; an eval-authoring runtime is pinned
   by hash from its anchored block; other untracked `.servo/` copies are stamped
   and named as the residual.

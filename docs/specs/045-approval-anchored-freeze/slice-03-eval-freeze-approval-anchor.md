@@ -62,16 +62,26 @@ under `.servo/` (`skills/design-eval/design_eval.py:82`, `:237`;
    under 045-02 a run cannot point it elsewhere and the region is compared at
    the component's anchor. `emit` is the eval's human-approval gate
    (`eval_authoring.py:75-80`); with `--target` it now also does what 045-01
-   AC3's `approve` does, under the same commit rules: it commits the
-   definition's directory and `oracle.sh` and points
+   AC3's `approve` does, under the same commit rules. It commits, by path, the
+   definition's approval set (`config.json`, the one file `emit` hashes since
+   the rubric and cases are inline, `skills/eval-authoring/score.py:110-117`;
+   plus `rubric.md`, `dataset.md` and `oracle.sh`) and points
    `refs/servo/approved/<component>` at the commit, so a reinstall is a
-   re-approval. A component installed before this slice records `freeze_anchor:
-   {kind: "worktree", reason: "no_source_definition"}` until it is reinstalled;
-   until then its block names no definition and is compared with the skeleton
-   (045-02 AC1). Fixtures: a component emitted on a branch scores under a loop
-   and under heartbeat, named at `source: "approval"` in the gate's
+   re-approval. The `ledger.jsonl` that `audit` appends there
+   (`eval_authoring.py:1775`) is never staged; the installed copies and their
+   scoring ledger sit under the ignored `.servo/<component>/` (`score.py:622`,
+   `:662`). A component installed
+   before this slice records `freeze_anchor: {kind: "worktree", reason:
+   "no_source_definition"}` until it is reinstalled; until then its block
+   names no definition and is compared with the skeleton (045-02 AC1).
+   Fixtures: a component emitted on a branch scores under a loop and under
+   heartbeat, named at `source: "approval"` in the gate's
    `freeze_anchor.components`; a second `emit --target` makes a new commit and
-   re-points the ref.
+   re-points the ref; a definition never committed gets one commit holding
+   exactly its approval set; an `emit --target` after an `audit` leaves
+   `ledger.jsonl` untracked, and the next fresh `loop.py` run is not refused
+   `dirty_tree`; a definition directory in `.gitignore` fails by name before
+   `emit` writes `config.json`, with no commit and no ref.
 2. **The anchor copy's record is the expected value.** When the anchor commit
    has the tracked definition, `validate_freeze` takes `approval_status`,
    `approved_content_hash` and `hashes` from that copy and checks the
