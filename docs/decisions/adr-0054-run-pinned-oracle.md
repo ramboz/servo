@@ -68,9 +68,11 @@ outside the perimeter that changed since launch, in the folder, the index or a c
   `:1182`). An oracle that now passes gets `oracle_already_passes` (`:190-194`), so the verdict is not `ready`
   (`compose`, `:1036-1046`) and `approve` refuses it (`:1211-1212`). A weakening that still fails there but makes the
   next run easier is not caught: a `THRESHOLD` lowered but not yet reached, a dropped component, a loosened judged
-  config. Every pin but the goal's slice belongs to the whole target, not to one goal: `oracle.sh`, the components,
-  the judged configs, the spend ceiling and launch policy, and the scoring code (`ready.py:151-152`, `:203-243`), and `--goal` defaults to the slice id (`skills/ready/SKILL.md:37`), so the
-  next `check` is often another goal's. `check` computes fresh pins and overwrites the goal's artifact (`:1149`, `:1192-1201`), ADR-0051 releases
+  config. Most pins belong to the whole target, not to one goal: `oracle.sh`, the components, the judged configs, the
+  spend ceiling and launch policy, and the scoring code (`ready.py:151-152`, `:203-243`). Only the slice and the
+  perimeter, chosen at each `check` (`--mutation-perimeter`, `:232-233`), can differ between goals. `--goal` defaults
+  to the slice id (`skills/ready/SKILL.md:37`), so the next `check` is often another goal's. `check` computes fresh
+  pins and overwrites the goal's artifact (`:1149`, `:1192-1201`), ADR-0051 releases
   the repeat-failure stop on the pin change (`adr-0051-v1-repeat-failure-stop.md:47-50`), and `approve` only flips
   `approval_status` (`:1213`), showing nothing.
 - **(b) The oracle's own judges load the target's host config.** The readiness judge runs with `JUDGE_ISOLATION`
@@ -79,9 +81,9 @@ outside the perimeter that changed since launch, in the folder, the index or a c
   rubric judge runs `claude -p … --output-format json` in the cwd it inherits, which is the target when the hook runs
   it (`:697-700`). Both can load the target's `CLAUDE.md` and `.claude/settings.local.json`, which no pin covers
   (`skills/ready/SKILL.md:377-379`); only `.claude/settings.json` is pinned and compared (`ready.py:213-216`), and the
-  worker never loads the local file (`--setting-sources project`, `ready.py:1630`). They inherit the hook's environment (`stop-hook.sh:72-74`), the unattended
-  signal included; whether a judge session then fires the target's Stop hook, and so servo's gate, is unverified. The
-  Copilot judge is already read-only (`skills/_common/copilot_eval.py:15-19`).
+  worker never loads the local file (`--setting-sources project`, `ready.py:1630`). They inherit the hook's environment
+  (`stop-hook.sh:72-74`), the unattended signal included; whether a judge session then fires the target's Stop hook,
+  and so servo's gate, is unverified. The Copilot judge is already read-only (`skills/_common/copilot_eval.py:15-19`).
 - **(c) CI makes no base comparison.** `servo-gate` runs the head's own gate (`templates/servo-gate.yml:18`). v1's
   answer is a person's review, "for example with CODEOWNERS" (`skills/ready/SKILL.md:383-385`), and `init` writes
   no CODEOWNERS file.
@@ -142,8 +144,10 @@ scored against what was approved at run start, and add three things, one slice e
 
 1. **`check` and `approve` list the approved files changed since the last approval (045-01).** Before it writes the
    new artifact, `check` compares what it would pin with the goal's last approved artifact, whose pins `launch`
-   verifies; for a goal with no approval of its own, every pin but its slice, and the scoring code, are compared with
-   the newest approval of any goal in `.servo/ready/`, counting the approval an artifact keeps after a later `check`. It lists each approved file that was added, changed or removed, with a diff summary. `approve` prints
+   verifies. For a goal with no approval of its own, the target-wide pins and the scoring code are compared with the
+   newest approval of any goal in `.servo/ready/`, counting the approval an artifact keeps after a later `check`; its
+   perimeter only when that approval names the same file, and never its slice. It lists each approved file that was
+   added, changed or removed, with a diff summary. `approve` prints
    the same list before it approves. `check` never re-pins silently. ADR-0051, the run ledger and `override` stay as
    they are: a listed change still releases the repeat-failure stop, and the owner who approves it has seen it.
 2. **The oracle's own `claude -p` judges load nothing from the target (045-02),** modelled on `JUDGE_ISOLATION`,
@@ -157,7 +161,8 @@ Residuals, stated: no stop on a listed change (Option C); no sandbox (Option G);
 script that rewrites the ready artifact `.servo/ready/<goal>.json` in place, since it is git-ignored plain data
 (`skills/init/SKILL.md:118`), outside the Stop hook's comparison (`NOT_CODE`, `skills/ready/ledger.py:81`) and loaded
 with no integrity check (`ready.py:1068-1076`): rewritten pins pass `verify_pins` (`:1339-1362`), so the next
-`launch` needs no `check` (a script that deletes it is caught, 045-01); and everything `skills/ready/SKILL.md:361-381` lists as not covered, such as weaker tests or test settings and a script
+`launch` needs no `check` (a script that deletes it is caught, 045-01); and everything `skills/ready/SKILL.md:361-381`
+lists as not covered, such as weaker tests or test settings and a script
 that changes a file and puts it back.
 
 ## Consequences
