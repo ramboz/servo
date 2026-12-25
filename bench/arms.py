@@ -92,7 +92,7 @@ def ensure_pytest_config(dest: Path) -> None:
 
 def write_host_config(dest: Path, arm: str, host: str) -> None:
     """Permissions for both arms; the reduced arm also registers its Stop hook (init only
-    writes the script). Claude: .claude/settings.json Stop. Copilot: .github/hooks agentStop."""
+    writes the script). Claude: .claude/settings.json Stop. Copilot: .github/hooks."""
     settings = json.loads(json.dumps(CLAUDE_SETTINGS))
     if arm == "reduced" and host == "claude":
         settings["hooks"] = {"Stop": [{"hooks": [{
@@ -101,9 +101,13 @@ def write_host_config(dest: Path, arm: str, host: str) -> None:
     _write_json(dest / ".claude" / "settings.json", settings)
     if arm == "reduced" and host == "copilot":
         _write_json(dest / ".github" / "hooks" / "servo-stop.json", {
-            "version": 1, "hooks": {"agentStop": [{
-                "type": "command", "bash": "sh .servo/stop-hook.sh", "cwd": ".",
-                "timeoutSec": STOP_HOOK_TIMEOUT}]}})
+            "version": 1, "hooks": {
+                "agentStop": [{
+                    "type": "command", "bash": "sh .servo/stop-hook.sh", "cwd": ".",
+                    "timeoutSec": STOP_HOOK_TIMEOUT}],
+                "preToolUse": [{  # refuses a patch that moves a file (bug 024)
+                    "type": "command", "bash": "sh .servo/patch-hook.sh", "cwd": ".",
+                    "matcher": "apply_patch", "timeoutSec": STOP_HOOK_TIMEOUT}]}})
 
 
 def install_required_overlay(arm_root: Path, dest: Path, fixtures: Path, run=subprocess_run) -> int:

@@ -83,13 +83,6 @@ def test_a_deny_covers_what_it_covers_on_claude(target, tmp_path):
         assert f"{root}/{glob}" in deny, glob
 
 
-def test_a_worker_cannot_move_a_file_out_of_its_place(target, tmp_path):
-    """Copilot checks only where `apply_patch` moves a file to: `oracle.sh`, or a failing test,
-    could go to `src/`."""
-    approved(target, tmp_path)
-    assert "--excluded-tools=apply_patch" in argv_of(launch(target, "copilot", *CREDITS))
-
-
 def test_an_allow_is_relative_to_the_target(target, tmp_path):
     """Never wider than written: `README.md` is the target's own, not every folder's."""
     root = target.resolve()
@@ -133,6 +126,9 @@ def test_the_target_behind_a_link_is_named_by_its_real_path(target, tmp_path):
     # The third review: `a` sorts after `Z`.
     ("deny", "src/k[a-Z0-9].py"), ("deny", "[!0-9a-Z]*.key"),
     ("deny", "?[[:alpha:]z-a]"), ("deny", "[a[:digit:]z-b]x"), ("deny", "[^[:alpha:]]x"),
+    ("deny", "[][:digit:]z-b]x"),
+    # No `]` before the next `/`: git and Copilot read it differently (bug 024's review).
+    ("deny", "[a/x"), ("allow", "src/[a-/]b.py"), ("deny", "[a-/x]"), ("deny", "a[]"),
     # A deny that Copilot would silently read as something else (the first review):
     ("deny", "app/\\[id\\]/**"), ("deny", "app/\\(group\\)/**"), ("deny", "src/\\!x.py"),
     ("deny", "x[(]1[)].py"), ("deny", "[a(].py"), ("deny", "[{]x[}].py"), ("deny", "a/b**/c")])
@@ -245,7 +241,7 @@ def test_the_copilot_worker_is_told_its_limits(target, tmp_path):
     argv = argv_of(launch(target, "copilot", *CREDITS))
     note = note_of(argv)
     for part in ("unattended", "`src/**`", "`src/vendor/**`", "`pytest`",
-                 "`./oracle.sh`", "`git commit`", "`>`", "`git push`", "no tool that edits files",
+                 "`./oracle.sh`", "`git commit`", "`>`", "`git push`", "moves a file is refused",
                  "commit what you have"):
         assert part in note, part
     assert "jig" not in note

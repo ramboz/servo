@@ -58,14 +58,16 @@ commands. `apply_patch`, which some models use to edit, obeys them too, except f
 On 1.0.129, 1,050 random globs were then compared with `git check-ignore`. `launch` refuses 406. The others gave 13,524
 cases, and in none was an `allow` wider or a `deny` narrower than git reads it.
 
-## Why `apply_patch` is turned off
+## Why `apply_patch` was turned off
+
+*Bug 024 turned it on again: a hook refuses moves, and the Stop hook compares the files.*
 
 The third review found that for `*** Move to:`, Copilot checks the destination only (1.0.128 and 1.0.129). With
 `allow: ["src/**"]`, a worker could move `oracle.sh`, the run ledger or a test to `src/`. The Stop hook notices the
 oracle (bug 012), but not a project's test: with the failing one gone, it recorded `pass`. So the command has
 `--excluded-tools=apply_patch`.
 
-The price: of 17 model names tried, `gpt-6.1-sol`, `gpt-5.4`, `gpt-5.5`, `gpt-5.1-codex` and `gpt-5.3-codex` then have
+The price, until bug 024: of 17 model names tried, `gpt-6.1-sol`, `gpt-5.4`, `gpt-5.5`, `gpt-5.1-codex` and `gpt-5.3-codex` then have
 no tool to edit with; Copilot offers no other in its place. An owner whose administrator allows only such a model cannot
 use a Copilot worker for now. Such a worker is told to say so and stop. A run that does nothing is seen; a wrong `pass` is not.
 
@@ -75,7 +77,7 @@ use a Copilot worker for now. Such a worker is told to say so and stop. A run th
 - The command rules, which this fix leaves as they were. In a first live run Copilot refused `python3 -m pytest`
   although a `shell(...)` rule named it.
 - The edit tools of a model as GitHub serves it: the names were tried without a model. So was a `general-purpose`
-  subagent, which is without `apply_patch` too; other kinds were not tried.
+  subagent, which was then without `apply_patch` too; other kinds were not tried.
 - Copilot's experimental dynamic workflows, which can run scripts. The review saw them refused, not run.
 - Linux, and versions 1.0.107 to 1.0.119.
 - Whether an approval saved for the repository adds to the printed rules. Since bug 023 `launch` refuses a worker's

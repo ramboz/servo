@@ -1292,6 +1292,10 @@ class HookRegistrationTests(unittest.TestCase):
         copilot = json.loads((self.target / ".github/hooks/servo-stop.json").read_text())
         (entry,) = copilot["hooks"]["agentStop"]
         self.assertEqual(entry["bash"], "sh .servo/stop-hook.sh")
+        (patch,) = copilot["hooks"]["preToolUse"]  # a patch that moves a file (bug 024)
+        self.assertEqual((patch["bash"], patch["matcher"]),
+                         ("sh .servo/patch-hook.sh", "apply_patch"))
+        self.assertTrue(os.access(self.target / ".servo/patch-hook.sh", os.X_OK))
         settings = json.loads((self.target / ".claude/settings.json").read_text())
         (claude,) = settings["hooks"]["Stop"][0]["hooks"]
         # The host must not cut the hook off before a repo-set gate limit: no answer, no gate.
@@ -1300,6 +1304,21 @@ class HookRegistrationTests(unittest.TestCase):
         manifest = json.loads((self.target / ".servo/install.json").read_text())
         self.assertEqual(manifest["hooks_registered"],
                          [".claude/settings.json", ".github/hooks/servo-stop.json"])
+
+    def test_copilot_hooks_of_an_older_servo_are_completed(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import init
+        path = self.target / ".github/hooks/servo-stop.json"
+        path.parent.mkdir(parents=True)
+        stop = {"type": "command", "bash": "sh .servo/stop-hook.sh", "timeoutSec": 900}
+        path.write_text(json.dumps({"version": 1, "hooks": {"agentStop": [stop]}}))
+        self.assertTrue(init._register_copilot_hook(self.target))
+        hooks = json.loads(path.read_text())["hooks"]
+        self.assertEqual(hooks["agentStop"], [stop])
+        self.assertEqual(hooks["preToolUse"], init.COPILOT_HOOKS["hooks"]["preToolUse"])
+        path.write_text("[]")
+        self.assertFalse(init._register_copilot_hook(self.target))
+        self.assertEqual(path.read_text(), "[]")
 
     def test_merges_existing_settings_and_is_idempotent(self):
         (self.target / ".claude").mkdir()

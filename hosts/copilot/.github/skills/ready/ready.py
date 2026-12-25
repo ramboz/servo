@@ -674,8 +674,10 @@ def verify_copilot_glob(glob: str, deny: bool) -> None:
     elif any(first > last for body in re.findall(r"\[[!^]?(\]?[^\]/]*)\]", glob)
              for first, last in re.findall(r"(?=(.)-(.))", body)):
         why = "has a range that runs backwards, which in Copilot matches nothing"
-    elif re.search(r"\[[^\]/]*\[:", glob):
+    elif re.search(r"\[[!^]?\]?[^\]/]*\[:", glob):
         why = "has a named class, such as `[[:digit:]]`"
+    elif "[" in re.sub(r"\[([!^]?\][^\]/]*|[!^][^\]/]+|[^\]/!^][^\]/]*)\]", "", glob):
+        why = "has a `[` that begins no list, or a list with a `/`: git and Copilot differ on it"
     elif "***" in glob:
         why = "has more than two `*` together, which Copilot reads as one"
     elif not deny and re.search(r"//|(^|/)\.(/|$)", glob):
@@ -728,6 +730,72 @@ def copilot_edits(target: Path, perimeter: dict, perimeter_rel=None) -> tuple:
     return allowed, list(dict.fromkeys(denied))
 
 
+def _rule_pattern(path: str) -> str:
+    """The regular expression for the path of a Copilot rule (`copilot_path`)."""
+    path = re.sub(r"(/\*\*)+(?=/|$)", "/**", path)  # `**/**/` says no more than `**/`
+    out, at = "", 0
+    while at < len(path):
+        group = re.compile(r"\[([!^]?)(\]?[^\]]*)\]").match(path, at)
+        if path.startswith("/**/", at):
+            out, at = out + "/(?:.+/)?", at + 4
+        elif path[at:] == "/**":
+            out, at = out + "/.+", len(path)
+        elif group:
+            body = re.sub(r"([\\\[\]&|~^])", r"\\\1", group[2])
+            out, at = f"{out}(?!/)[{'^' if group[1] else ''}{body}]", group.end()
+        else:
+            out += {"*": "[^/]*", "?": "[^/]"}.get(path[at], re.escape(path[at]))
+            at += 1
+    return out
+
+
+def files_outside(target: Path, edits: tuple) -> tuple:
+    """(repository folder, the files in it that a worker with these `write` rules may not
+    edit). Tracked files, and those that git neither tracks nor ignores. Without the records that
+    servo and hopper write during a run."""
+    root = Path(ledger.git_output(target, "rev-parse", "--show-toplevel").rstrip("\n")).resolve()
+    flags = re.I if sys.platform in ("darwin", "win32") else 0  # as Copilot there
+    allowed, denied = (re.compile("|".join(map(_rule_pattern, paths)), flags | re.S)
+                       for paths in edits)
+    base = target.resolve()
+    records = [re.escape(f"{(base / rel).as_posix()}/") + r"(.*/)?(runs/|shots/|ledger\.jsonl$)"
+               for rel in (".servo", *(Path(c).parent for c in approved_components(target)))]
+    own = re.compile("|".join([*records, re.escape(f"{base.as_posix()}/.servo/")
+                               + r"(ready|gate-runs)/", ".*/__pycache__/",
+                               re.escape(f"{root.as_posix()}/.hopper/")]), re.S)
+    names = ledger.git_output(root, "ls-files", "-z", "--cached", "--others",
+                              "--exclude-standard").split("\0")
+    paths = {name: (root / name).as_posix() for name in names if name}
+    return root, [name for name, path in paths.items() if not own.match(path) and (
+        denied.fullmatch(path) or not allowed.fullmatch(path))]
+
+
+def launch_files(target: Path, edits: tuple, before: tuple) -> tuple:
+    """(repository folder, commit, the state of each file outside the perimeter), read after the
+    oracle ran. What it rewrites there itself cannot be held against the worker: refuse a
+    tracked file, which the worker's own runs would rewrite too, and leave out the others."""
+    root, head, old = before
+    now = outside_now(target, edits)
+    moved = {name for name in {*old, *now[2]} if old.get(name) != now[2].get(name)}
+    tracked = {*ledger.git_output(root, "ls-files", "-z").split("\0")}
+    if moved & tracked:
+        names = ", ".join(sorted(moved & tracked))
+        raise Refusal("oracle_changes_files", f"oracle.sh changed {names}, outside the perimeter's "
+                      "`allow`, so no run could pass. Make it leave tracked files alone, take the "
+                      "file out of git, or add it to `allow`")
+    return root, head, {name: state for name, state in now[2].items() if name not in moved}
+
+
+def outside_now(target: Path, edits: tuple) -> tuple:
+    try:
+        root, names = files_outside(target, edits)
+        head = ledger.git_output(root, "rev-parse", "--verify", "HEAD").strip()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise Refusal("no_file_list", "git cannot list the files that the run must leave as they "
+                      f"are ({exc})") from exc
+    return root, head, ledger.file_states(root, names)
+
+
 def verify_copilot_paths(target: Path, perimeter_rel: str) -> None:
     """For `check`, which reports an invalid perimeter on its own."""
     with contextlib.suppress(OSError, ValueError):
@@ -747,9 +815,7 @@ def copilot_grant(target: Path, perimeter: dict, commands: list, perimeter_rel=N
              *(f"shell({c})" for c in [*commands, "./oracle.sh"]),
              *(f"shell(git {sub})" for sub in GIT_WITH_ARGS),
              *(f"shell({b})" for b in BUILTINS)]
-    # Copilot checks only where `apply_patch` moves a file to, so it could take a protected file,
-    # or a failing test, out of its place.
-    out = ["--excluded-tools=apply_patch"]
+    out = []
     for tool in tools:
         out += ["--allow-tool", tool]
     for tool in [*(f"write({path})" for path in denied), "shell(git push)"]:
@@ -767,9 +833,9 @@ def copilot_note(perimeter: dict, commands: list, jig: bool = False) -> str:
         f"You may edit only files matching {quoted(perimeter['allow'])}, relative to the "
         "folder you start in"
         + (f", and none matching {quoted(perimeter['deny'])}" if perimeter["deny"] else "")
-        + ". Servo's, the hosts' and git's own files are never editable. If you have no "
-        "tool that edits files, say so and stop at once. Name a file without "
-        f"`..` in its path. You may run only these commands, with any arguments: "
+        + ". Servo's, the hosts' and git's own files are never editable. A patch that moves a "
+        "file is refused, and a file that is moved or changed elsewhere fails the run. Name a "
+        f"file without `..` in its path. You may run only these commands, with any arguments: "
         f"{quoted(granted)}. Another way to call the same program is refused. rm, mv and cp are "
         "not granted: write a file's new content with the edit tools instead. Run each command "
         "plainly and on its own: a line that writes to a file (`>`) or chains another program "
@@ -1087,6 +1153,7 @@ def cmd_check(args) -> int:
             ("claude", lambda: not jig and args.host in (None, "claude") and claude
              and verify_installed_jig(target)),
             ("claude", lambda: claude and verify_project_rules(target)),
+            ("copilot", lambda: args.host == "copilot" and verify_copilot_hooks(target)),
             ("copilot", lambda: args.host == "copilot" and verify_copilot_version()),
             ("copilot", lambda: args.host == "copilot" and verify_copilot_home(target)),
             ("copilot", lambda: args.host == "copilot" and perimeter
@@ -1175,6 +1242,10 @@ def registered_timeouts(target: Path, host: str):
         yield from ((rel, key, s) for s in found if isinstance(s, (int, float)))
 
 
+def _same_file(copy: Path, source: Path) -> bool:
+    return copy.is_file() and copy.read_bytes() == source.read_bytes()
+
+
 def verify_stop_hook(target: Path, host: str, limit: float) -> None:
     """The run is gated by the target's own copies of the hook and ledger, under the host's
     timeout. Copies that lack the gate's time limit, and a host that cuts the hook off first,
@@ -1185,6 +1256,10 @@ def verify_stop_hook(target: Path, host: str, limit: float) -> None:
                          ("ledger.py", plugin / "skills/ready/ledger.py")):
         copy = target / ".servo" / name
         needs = ("gate_timeout", PINS_ENV if name == "stop-hook.sh" else "def changed(")
+        if host == "copilot" and not _same_file(copy, source):  # bug 024
+            raise Refusal("stale_stop_hook",
+                          f".servo/{name} is missing or not this servo's, so nothing may gate the "
+                          f"run. Copy {source} there, commit, then run check and approve again")
         text = copy.read_text() if copy.is_file() else ""
         if (host in HOOK_FILES and (target / ".servo/stop-hook.sh").is_file()
                 and not all(word in text for word in needs)):
@@ -1199,6 +1274,46 @@ def verify_stop_hook(target: Path, host: str, limit: float) -> None:
                           f"own limit ({f'{limit:g}s' if limit else 'none'}) plus {HOOK_MARGIN}s; "
                           f"set its `{key}` to 600, or the run could stop unchecked, commit, "
                           "then run check and approve again")
+
+
+COPILOT_HOOK_FILE = ".github/hooks/servo-stop.json"
+# As `init` writes them (init.py; a test compares the two).
+PATCH_HOOK = {"type": "command", "bash": "sh .servo/patch-hook.sh", "cwd": ".",
+              "matcher": "apply_patch", "timeoutSec": 600}
+COPILOT_HOOKS = {"version": 1, "hooks": {
+    "agentStop": [{"type": "command", "bash": "sh .servo/stop-hook.sh", "cwd": ".",
+                   "timeoutSec": 600}],
+    "preToolUse": [PATCH_HOOK]}}
+
+
+def verify_copilot_hooks(target: Path) -> None:
+    """Without servo's Stop hook nothing gates the run. Without its hook for `apply_patch`, a
+    worker can move a failing test out of its place (bug 024)."""
+    script = target / ".servo/patch-hook.sh"
+    source = Path(__file__).resolve().parents[2] / "templates/patch-hook.sh"
+    if not _same_file(script, source):
+        raise Refusal("copilot_hooks", ".servo/patch-hook.sh is missing or not this servo's, so a "
+                      f"worker could move files away. Copy {source} there, commit, then run check "
+                      "and approve again")
+    fix = (f"Make sure that {COPILOT_HOOK_FILE} has all of this: {json.dumps(COPILOT_HOOKS)}, "
+           "commit, then run check and approve again")
+    try:
+        data = json.loads((target / COPILOT_HOOK_FILE).read_text())
+        off = data.get("disableAllHooks") or data.get("version") != 1
+        # Servo's own entry, word for word: another `cwd`, `type` or command may not run it.
+        # The time is the owner's to set, but a hook that times out lets the patch through.
+        missing = [event for event, (own,) in COPILOT_HOOKS["hooks"].items() if not any(
+            {"cwd": ".", **h, "timeoutSec": 0} == {**own, "timeoutSec": 0}
+            and h.get("timeoutSec", 30) >= 30 for h in data["hooks"].get(event, []))]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise Refusal("copilot_hooks", f"{COPILOT_HOOK_FILE} cannot be read ({exc!r}), so servo's "
+                      f"hooks would not run. {fix}") from exc
+    if off:
+        raise Refusal("copilot_hooks", f"{COPILOT_HOOK_FILE} has `disableAllHooks`, or no "
+                      f"`version` 1, so servo's hooks would not run. {fix}")
+    if missing:
+        raise Refusal("copilot_hooks", f"{COPILOT_HOOK_FILE} does not have servo's own entry, with "
+                      f"at least 30 seconds, for {' and '.join(missing)}. {fix}")
 
 
 def oracle_limit(target: Path, args) -> float:
@@ -1260,6 +1375,8 @@ def verify_launch(target: Path, args, data: dict) -> None:
     if tree_state(target) != "clean":
         raise Refusal("dirty_tree", "the work tree must be clean (tracked files) and in git")
     verify_stop_hook(target, args.host, ledger.gate_timeout(target))  # fixing it changes a pin
+    if args.host == "copilot":
+        verify_copilot_hooks(target)
     verify_pins(target, args, data)
     verify_oracle_time(data.get("oracle_seconds"), oracle_limit(target, args))
     if args.host == "copilot":
@@ -1559,9 +1676,12 @@ def cmd_launch(args) -> int:
         raise Refusal("mutation_perimeter_invalid", str(exc)) from exc
     if args.host == "copilot":
         # Refuse a path it cannot name before the oracle runs.
-        copilot_edits(target, perimeter, data["perimeter"])
+        edits = copilot_edits(target, perimeter, data["perimeter"])
+        files = outside_now(target, edits)
     verify_oracle_now(target, args)  # last of the checks, before any budget is read
     verify_pins(target, args, data)  # the oracle ran the project's tests: they can write files
+    if args.host == "copilot":
+        files = launch_files(target, edits, files)
     book = ledger.ledger_path(target)
     unit, cap, reserved = budget_within_ceiling(target, args, book)
     run_id = uuid.uuid4().hex[:12]
@@ -1581,8 +1701,9 @@ def cmd_launch(args) -> int:
         # would never run; --trust-folder trusts it for this run only (W18).
         commands = launch_commands(target, args.host)
         jig = bool(data.get("slice")) or names_jig(target)
-        env += [f"{name}={value}"
-                for name, value in {**COPILOT_ENV, **copilot_setup()}.items()]
+        env += [f"{name}={value}" for name, value in {
+            **({ledger.LEDGER_ENV: os.path.abspath(book)} if os.environ.get(ledger.LEDGER_ENV)
+               else {}), **COPILOT_ENV, **copilot_setup()}.items()]
         command = ["copilot", "-p", f"{objective}\n\n{copilot_note(perimeter, commands, jig)}",
                    "--trust-folder", "--disable-builtin-mcps", "--autopilot",
                    "--max-autopilot-continues", str(args.max_continues),
@@ -1594,6 +1715,14 @@ def cmd_launch(args) -> int:
                          "host": args.host, "unit": unit, "reserved": reserved,
                          "fingerprint": fingerprint(objective, data.get("pins") or {}),
                          **({"usage_file": usage_file} if usage_file else {})})
+    if args.host == "copilot":  # after the launch's own line, which must stay as it is too
+        try:
+            env.append(f"{ledger.FILES_ENV}={ledger.record_files(target, run_id, *files)}")
+        except (OSError, subprocess.CalledProcessError) as exc:
+            ledger.append(book, {"kind": "settle", "run_id": run_id, "spent": 0,
+                                 "source": "not_launched"})
+            raise Refusal("no_file_list", "cannot write down the files that the run must leave "
+                          f"as they are ({exc})") from exc
     print(" ".join(shlex.quote(part) for part in env + command))
     return 0
 
