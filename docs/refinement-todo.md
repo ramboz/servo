@@ -32,6 +32,52 @@ approval stays a human step today; decide whether that still holds in a factory.
 
 ---
 
+## v1: a sandbox for launched workers (ADR-0054, deferred)
+
+**Deferred:** main's ADR-0054 (at `71e2da9`) ran launched workers in Claude Code's sandbox, or Copilot's
+`--sandbox`, where it engaged. v1's ADR-0054 defers it. Spec 052 left a sandbox out on purpose
+(`docs/specs/052-claude-launch-command/spec.md:33`). A sandbox that denies `.git` would break the worker's required
+commits (`skills/ready/ready.py:290`, `:420`, bug 017), and one that hides the parent processes would break spec
+053's time left (`skills/ready/SKILL.md:321-322`). Today the launch allowlist keeps the edit tools off the approved
+files, and the Stop hook's comparison (bug 012) catches what a granted command writes.
+
+**Resolution trigger:** a probe shows that Claude Code's sandbox lets the worker commit and still lets `ps` see the
+`timeout` it runs under, or a field run's hook rows show a granted test command rewriting an approved file
+(`changed` in `.servo/runs/<session>.jsonl`).
+
+---
+
+## v1: judge regression re-score (ADR-0053, spec 048), parked
+
+**Deferred:** main's ADR-0053 (Proposed, parked by the owner on 2026-12-24) and its spec 048-01 to 048-03 (all
+`DEFERRED`) re-score a judge against frozen labeled cases whenever its definition changes. Their anchors are gone on
+v1: `judge.py` has no `audit` (`skills/judge/judge.py:420-421`; W2 dropped "triage/params/audit",
+`docs/research/servo-v1-poc-plan.md:271`), and the three eval skills are one. Main's 048-04 measured the deleted loop
+judge and is dropped. The parked ADR's own revision starts from servo-owned labeled sets per judge kind, measured
+per release, and v1's `bench/` already keeps such sets: the readiness judge's frozen held-out and novel cases
+(`bench/w9_cases.py`, `bench/w9_novel_cases.py`; protocol in the plan, `:119-138`) and the design judge's
+anti-gaming replay (T7, `docs/research/servo-modernization.md:414`). The number 0053 is left unused on v1; main's
+text stays at `71e2da9`.
+
+**Resolution trigger:** a real eval's human `fail` labels reach the minimum main's 048-02 set, or a user reports
+that a judge-code or transport change moved scores. Then write a v1 ADR that starts from `bench/`'s sets.
+
+---
+
+## v1: commit-bound eval evidence (spec 046), dropped
+
+**Deferred:** main's spec 046 (at `71e2da9`) stamps every evaluation record with the tree it scored. Its anchors
+(`state.json`, the loop's history, the campaign verifier) are deleted on v1, where neither the gate payload nor the
+Stop hook's row carries a tree (`templates/stop-hook.sh:102-104`). jig v3 binds a review to a tree and judges
+landing by content instead (jig v3's
+[ADR-0084](https://github.com/ramboz/jig/blob/v3-poc/docs/decisions/adr-0084-landing-judged-by-content.md) and
+[spec 145](https://github.com/ramboz/jig/blob/v3-poc/docs/specs/145-reviewed-tree-on-branch/spec.md)).
+
+**Resolution trigger:** hopper, gauge or jig needs to know which tree a recorded `pass` scored; then add a `tree` to
+the hook row and the gate payload.
+
+---
+
 ## Native generic constraint actual-value extraction is unsupported
 
 **Deferred:** ADR-0042's native file-v1 supports real constraint-free scored
@@ -889,15 +935,20 @@ functional for both of its own documented use cases.
 
 ---
 
-## eval-authoring — candidate-gather (running the system under test) is unbuilt
+## Judge candidates from a repository's verify command (spec 049, parked)
 
-**Deferred:** Spec 008 ships `/servo:eval-authoring` end to end (goal→criteria → triage → rubric → reference-set → freeze → install → judge-audit), but `skills/eval-authoring/score.py::_gather_candidate` is a documented, deliberately-unbuilt seam. An installed `score_<name>` component can score **fake** samples (the `SERVO_EVAL_AUTHORING_FAKE_SCORES` / `SERVO_EVAL_AUTHORING_FAKE_ACTUALS` test hooks) but a **live** `score()` — running the system under test on a case's `input` to produce the text the judge scores, and extracting the constraint-DSL `actual_values` from it — always raises `env_error` today (never a placeholder score, honoring ADR-0005). The skill *authors* the eval; it does not yet *run* a real candidate through it. The two presets (design-eval `capture_app`, content-fidelity `gather_text`) each ship a real modality-specific gather step; the generic surface needs a generic one.
+**Deferred:** this entry used to say that eval-authoring could not run a live candidate. On v1 that is resolved the
+way it predicted: the judge's `text` and `rubric` modalities gather the candidate from a file or a command
+(`{"type": "file"}` or `{"type": "command", "run": [...]}`, `skills/judge/score.py:637-667`). Main's spec 049 (at
+`71e2da9`) went one step further and took the command from jig's repo-verify contract, jig ADR-0073. jig v3 ships
+no verify skill and keeps that contract open, as the verify-command entry in its
+[refinement-todo](https://github.com/ramboz/jig/blob/v3-poc/docs/refinement-todo.md). The minor items once parked
+here (`criteria-split`'s timeout, `audit`'s unmatched labels, the `--scores` loader) went with eval-authoring in W2.
 
-**Resolution trigger:** the first real eval-authoring consumer that needs to score a live (non-fake) candidate — design the generic candidate-gather then (likely a per-case `source: {type: file|command}` descriptor mirroring content-fidelity's, plus the constraint-DSL `actual_values` extraction), informed by what that project actually needs.
+**Resolution trigger:** jig v3 accepts a verify command, and a servo judge needs its candidate from that command
+rather than from a file or a command of its own.
 
-**Also parked here (minor, non-blocking, from the 008 review passes):** `criteria-split`'s `oracle_plan classify` subprocess has no `timeout` (008-05); unmatched `--labels` ids in `audit` are silently dropped — an advisory count would help (008-06); the `--scores` override loader + a numeric `==` constraint value are untested edge paths.
-
-**Surfaced by:** spec 008 slice 008-04/05/06 deviation logs + reconciliation reviews (2026-07-12). Documented as a named limitation in `skills/eval-authoring/SKILL.md`.
+**Surfaced by:** spec 008's reviews (2026-07-12); rewritten for v1 on 2026-12-25 from main's spec 049.
 
 ---
 
