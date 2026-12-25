@@ -19,8 +19,9 @@ it against what was approved at run start. v1 already does most of that:
 
 Three gaps are left (ADR-0054, "What v1 lacks"):
 
-1. A weakened oracle that a run committed is pinned again by the next `check` without a word, and ADR-0051 counts
-   that change as new evidence (`skills/ready/ready.py:1149`, `:1192-1201`).
+1. `check` refuses an oracle that a run made pass (`oracle_already_passes`, `skills/ready/ready.py:190-194`). A
+   weakening that still fails there, such as a lower `THRESHOLD` not yet reached or a dropped component, is pinned
+   again by the next `check` without a word (`:1149`, `:1192-1201`), and ADR-0051 releases its stop on that change.
 2. The oracle's own `claude -p` judges run with the target's settings, hooks and `CLAUDE.md`
    (`skills/judge/score.py:508-512`, `:697-700`), unlike the readiness judge (`ready.py:63`).
 3. CI shows nobody which approved files a pull request changed (`templates/servo-gate.yml:18`); the review that
@@ -33,7 +34,7 @@ design for the deleted loop; none of its slices carry over.
 
 | # | Slice | Depends on |
 |---|---|---|
-| 01 | [`check` shows the approved files a run changed](slice-01-check-shows-run-changes.md) | — |
+| 01 | [`check` and `approve` list the approved files a run changed](slice-01-check-shows-run-changes.md) | — |
 | 02 | [The oracle's judges load nothing from the target](slice-02-judges-load-nothing.md) | — |
 | 03 | [CI lists the approved files a pull request changed](slice-03-ci-lists-approved-changes.md) | — |
 
@@ -45,20 +46,20 @@ design for the deleted loop; none of its slices carry over.
   test settings stay the worker's to change unless the perimeter denies them (`skills/ready/SKILL.md:372-374`). For
   jig slices, jig v3's required review asks about tests that check nothing.
 - Halting, restoring or adopting a changed file, `state.json`, `--resume` and a goal driver. v1 blocks the stop.
+- A stop on a listed change: marking the changes a run made, an `override` before such a goal runs again, or any
+  change to ADR-0051 or the run ledger (ADR-0054, Option C).
 - Running the base's oracle in CI, or failing CI on what the report finds.
 - Writing a CODEOWNERS file for a target, or turning on branch settings.
 - Anything `skills/ready/SKILL.md:361-381` lists as not covered, apart from what slice 02 changes.
 
 ## Limits
 
-- A run cut off by `timeout` reaches no last stop, so a change in its last turn has no hook row. 045-01 lists it
-  without marking it.
+- 045-01 lists every change since the last approval, the owner's own too, and stops nothing: the owner who approves
+  has to read it.
 - The CI step comes from the pull request's head, like the rest of `servo-gate`, so a pull request can remove it.
 
 ## Open questions for the owner
 
-1. 045-01: should a run-made change keep the repeat-failure stop only after `plateau` or `cap`, as ADR-0054 says, or
-   also make `approve` refuse until `override`? Proposed: the former; `approve` shows the list either way.
-2. 045-03: should the report also name the pull request's changes to the perimeter and the launch policy? Proposed:
+1. 045-03: should the report also name the pull request's changes to the perimeter and the launch policy? Proposed:
    no. They are the owner's own files, not what scores a run, and `launch` refuses a change to them until `check`
    and `approve` run again.

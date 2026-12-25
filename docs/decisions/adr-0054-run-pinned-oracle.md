@@ -62,12 +62,15 @@ outside the perimeter that changed since launch, in the folder, the index or a c
 
 ### What v1 lacks
 
-- **(a) `check` re-pins silently.** It computes fresh pins from the tree and overwrites the goal's artifact
-  (`ready.py:1149`, `:1192-1201`); `approve` only flips `approval_status` (`:1213`). ADR-0051 releases the
-  repeat-failure stop on any pin change (`adr-0051-v1-repeat-failure-stop.md:47-50`). A granted test command can
-  rewrite `oracle.sh`, and the worker may commit (`git commit` is granted, `ready.py:290`; "commit what you have",
-  `:474`). The hook blocks and the run ends in `plateau`. The next `check` pins the weakened oracle, ADR-0051 reads it
-  as new evidence, and only an `approve` that shows nothing stands before the next run.
+- **(a) `check` silently re-pins a weakening that still fails.** A granted test command can rewrite `oracle.sh`, and
+  the worker may commit (`git commit` is granted, `ready.py:290`; "commit what you have", `:474`). The hook blocks
+  and the run ends in `plateau`. The next `check` runs the oracle on the tree the run left (`measure_oracle`,
+  `:1182`). An oracle that now passes gets `oracle_already_passes` (`:190-194`), so the verdict is not `ready`
+  (`compose`, `:1036-1046`) and `approve` refuses it (`:1211-1212`). A weakening that still fails there but makes the
+  next run easier is not caught: a `THRESHOLD` lowered but not yet reached, a dropped component, a loosened judged
+  config. `check` computes fresh pins and overwrites the goal's artifact (`:1149`, `:1192-1201`), ADR-0051 releases
+  the repeat-failure stop on the pin change (`adr-0051-v1-repeat-failure-stop.md:47-50`), and `approve` only flips
+  `approval_status` (`:1213`), showing nothing.
 - **(b) The oracle's own judges load the target's host config.** The readiness judge runs with `JUDGE_ISOLATION`
   (`ready.py:63`) from a scratch folder (`:973-978`). The oracle's `cli` judges do not. The visual judge runs
   `claude -p … --allowedTools Read` with its cwd under the target (`skills/judge/score.py:508-512`); the text and
@@ -86,14 +89,20 @@ the loop v1 deleted; v1 blocks the stop instead of halting a run. They are not p
 ## Options considered
 
 ### Option A: v1 as it stands
-Rejected: (a) to (c) stay open, and (a) lets a weakened oracle be scored after one human act that shows nothing.
+Rejected: (a) to (c) stay open. `check` refuses an oracle that a run made pass, but one weakened short of that
+reaches the next run after one `approve` that shows nothing.
 
 ### Option B: port main's design
 Halt records and pre-images, a sandboxed launch, a judge weakening check. Rejected: its hosts (`loop.py`, the
 between-turn judge) are deleted, and its sandbox conflicts with spec 052 and with v1's granted commits (Option G).
 
-### Option C: fill (a) to (c) with v1's own parts (chosen)
-One slice each, no new store: the approval, the run ledger, `JUDGE_ISOLATION` and the CI job already exist.
+### Option C: for (a), list the changes, mark the run's, and narrow ADR-0051
+`check` would mark each listed file that a launched run's Stop hook recorded as changed. A marked change would be no
+new evidence, so after `plateau` or `cap` the goal would stay stopped until `ready.py override`. Rejected: the mark
+rests on the hook's `changed` row (`templates/stop-hook.sh:102-105`). A run that `timeout` cuts off
+(`skills/ready/SKILL.md:306-307`) reaches no last stop, so its last turn leaves no row, and a run that rewrites
+`.servo/stop-hook.sh` writes none (a stated residual, `:361-365`). It also adds a second human act, an `override` on
+top of `approve`, which kill criterion 2 already suspects becomes a reflex.
 
 ### Option D: for (a), keep `approve` as the human act, with nothing shown
 Rejected: the owner approves without seeing that a run changed the oracle.
@@ -117,16 +126,22 @@ frozen oracle component, and a fresh question per run would enter the verdict. F
 fresh review covers some of it: its reviewer looks for "Tests that pass without checking anything" (jig
 [`review/SKILL.md`](https://github.com/ramboz/jig/blob/v3-poc/v3/plugin/skills/review/SKILL.md), item 3).
 
+### Option I: fill (a) to (c) with v1's own parts, and for (a) only list (chosen)
+One slice each, no new store: the ready artifact, `JUDGE_ISOLATION` and the CI job already exist. For (a), `check`
+and `approve` list each approved file that differs from the last approval, with a diff summary, before the new pins
+are approved. ADR-0051 stays as it is, the run ledger is unchanged, and no human act is added. It is the cheapest
+option that ends the silent re-pin; kill criterion 2 says when to revisit Option C.
+
 ## Decision
 
 We will keep v1's launch allowlist, approval pins and Stop hook as the way a worker is kept out of its oracle and
-scored against what was approved at run start, and add three things, one slice each of spec 045:
+scored against what was approved at run start, and add three things, one slice each of spec 045 (Option I):
 
-1. **`check` shows the approved files a run changed before it re-pins (045-01).** It compares what it would pin with
-   the goal's last approved artifact and lists every difference, marking the files that a launched run's Stop hook
-   found changed. It never re-pins silently. **This narrows ADR-0051:** a pin change that a run made is not new
-   evidence, so a goal whose last run ended in `plateau` or `cap` stays stopped until the owner runs
-   `ready.py override`, after `check` and `approve` have shown the change. ADR-0051's text is not edited.
+1. **`check` and `approve` list the approved files changed since the last approval (045-01).** Before it writes the
+   new artifact, `check` compares what it would pin with the goal's last approved artifact, whose pins `launch`
+   verifies, and lists each approved file that was added, changed or removed, with a diff summary. `approve` prints
+   the same list before it approves. `check` never re-pins silently. ADR-0051, the run ledger and `override` stay as
+   they are: a listed change still releases the repeat-failure stop, and the owner who approves it has seen it.
 2. **The oracle's own `claude -p` judges load nothing from the target (045-02),** modelled on `JUDGE_ISOLATION`,
    with the `Read` access the visual judge needs for its two images. A probe first settles whether a judge session in
    a launched run fires the target's Stop hook.
@@ -134,8 +149,9 @@ scored against what was approved at run start, and add three things, one slice e
    against the pull request's base. It never fails on content, does not run the base's oracle and leaves the gate's
    exit as it is. CODEOWNERS review stays the control.
 
-Residuals, stated: no sandbox (Option G); no weakening check (Option H); and everything `skills/ready/SKILL.md:361-381`
-lists as not covered, such as weaker tests or test settings and a script that changes a file and puts it back.
+Residuals, stated: no stop on a listed change (Option C); no sandbox (Option G); no weakening check (Option H); and
+everything `skills/ready/SKILL.md:361-381` lists as not covered, such as weaker tests or test settings and a script
+that changes a file and puts it back.
 
 ## Consequences
 
@@ -143,8 +159,9 @@ lists as not covered, such as weaker tests or test settings and a script that ch
 in a launched run as in a person's shell. A reviewer sees on the pull request which approved files changed.
 
 **Harder:**
-- 045-01 changes `check`'s output and the ledger's `observe` entry. A goal whose last run changed an approved file
-  needs an `override` before it runs again, unless the owner changes that file once more.
+- 045-01 adds a list to `check`'s and `approve`'s output and to the ready artifact, which must also keep what a
+  summary needs. The list holds every change since the approval, the owner's own too, and stops nothing: an
+  `approve` given without reading it lets a weakening through, as today.
 - 045-02 changes how the frozen judges call `claude`, so each target re-approves its goals once, as after any judge
   update. A judge that relied on the target's own config no longer gets it.
 - The CI step comes from the pull request's head, so a pull request can remove it. It informs a review and protects
@@ -155,8 +172,7 @@ in a launched run as in a person's shell. A reviewer sees on the pull request wh
 - Claude Code applies the printed `dontAsk` rules as probed on 2.1.339 (spec 052-02, bug 008).
 - The Stop hook runs at every stop of a launched run on both hosts (W18 and W21 in
   `docs/research/servo-v1-poc-plan.md`).
-- A run cut off by `timeout` reaches no last stop, so a change in its last turn leaves no hook row. 045-01 lists it,
-  unmarked, and the owner sees it at `check` and `approve`.
+- The owner reads what `check` and `approve` list before approving (kill criterion 2).
 - `--setting-sources ""` and a cwd outside the target keep a `claude -p` judge from loading the target's settings,
   hooks and `CLAUDE.md`. The readiness judge relies on it (`ready.py:62-63`); it is unverified for any judge until
   045-02's probe.
@@ -167,8 +183,9 @@ in a launched run as in a person's shell. A reviewer sees on the pull request wh
 
 1. **A silent re-pin.** A run launches with pins that hold a file as an earlier run of the goal left it, and no
    `check` or `approve` showed that change. Expected: zero. Above zero, 045-01 has a hole; fix it first.
-2. **Noise.** Over half of the first 20 overrides that release a run-made change keep the file as the run left it:
-   the stop is friction, or releasing it is a reflex. Revisit 045-01 with the owner.
+2. **Approving the list is a reflex.** A launched run passes on a weakening that `check` and `approve` listed
+   before it, and the owner, shown that list again, would not have approved it. Expected: zero. Above zero, revisit
+   Option C with the owner.
 3. **Isolation breaks scoring.** A frozen judge that scored honestly before 045-02 cannot after it. Revisit (b)
    before loosening it, and weigh Option E.
 4. **The report goes unread.** A pull request that weakened an approved file merges with the report showing it.
