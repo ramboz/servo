@@ -1,7 +1,7 @@
 ---
-status: DRAFT
+status: DEFERRED
 dependencies: [adr-0053]
-last_verified: 2026-11-21
+last_verified: 2026-12-21
 ---
 
 <!-- jig self-defining vocabulary (soft, forward-only): expand each acronym on
@@ -13,21 +13,32 @@ last_verified: 2026-11-21
      else mark them as assumptions in the spec's `## Assumptions` section —
      never assert an unverified claim as fact. -->
 
-## Slice 048-03 — loop-judge-recall
+## Slice 048-04 — loop-judge-recall
+
+**Resolution trigger:** re-opens with 048-01 (ADR-0053 parked 2026-12-24; see 048-01's trigger).
 
 **Goal:** The loop's judge (`agents/judge.md`) is scored against a labeled case
 set — runner changes with a seeded defect and a one-sentence answer key, plus
 clean controls — reporting recall per stage (the finding in `reasoning`, then
-the verdict) and an over-flagging rate, in results tied to the prompt, tools and
-model they measured, so any change to those marks the results stale.
+the verdict) and an over-flagging rate, in results tied to the prompt, tools,
+model and loop code they measured, so any change to those marks the results
+stale.
 
 **DoR:**
 - ⬜ [ADR-0053](../../decisions/adr-0053-judge-regression-rescore.md) Accepted.
-- ⬜ The owner has agreed who pays for runs (one judge call per case per run) and
-  that no CI step requires a billed run (ADR-0053 Open questions).
-- ✅ If jig [spec 126](https://github.com/ramboz/jig/blob/main/docs/specs/126-reviewer-recall-eval/spec.md)
-  has landed, its case format has been read and adopted where it fits; this
-  slice does not depend on it.
+- ⬜ The owner has agreed who pays for runs (one judge call per case per run)
+  (ADR-0053 Open questions).
+- ✅ No CI step requires a billed run (owner, 2026-12-21; ADR-0053 Open
+  questions).
+- ⬜ The current case format of jig
+  [spec 126](https://github.com/ramboz/jig/blob/main/docs/specs/126-reviewer-recall-eval/spec.md)
+  has been read and AC1's case layout aligned with it (owner, 2026-12-21:
+  align). 126 is DRAFT as of 2026-12-21; no code is shared, so this slice does
+  not wait for 126 to land, and any later divergence goes in the deviation log.
+- ⬜ The loop functions AC4 hashes are listed: AC2's entry points
+  (`_assemble_iteration_prompt`, `loop.py:676`; `_parse_verdict_block`,
+  `:611`; the agent invocation) and each helper they call that adds prompt
+  text, sets agent flags or parses output (ADR-0053 Assumptions).
 
 **Acceptance Criteria:**
 
@@ -38,7 +49,8 @@ model they measured, so any change to those marks the results stale.
    source: a captured run log or authored). The set lands with at least six
    defect cases — including a fix the oracle still scores low, a fix that breaks
    an unrelated required item, and a violated runner assumption (spec 021) — and
-   at least three controls that are correct changes.
+   at least five controls that are correct changes (ADR-0053 constraint 7's
+   minimum of five of each).
 2. **The loop's own prompt and parser.** `judge_eval.py run` builds each prompt
    with `_assemble_iteration_prompt` (`skills/agent-loop/loop.py:676`), invokes
    the `judge` agent the way the loop does with the configured `models.judge`
@@ -52,12 +64,15 @@ model they measured, so any change to those marks the results stale.
    the over-flag rate is the share not judged `PASS`.
 4. **Bound to what it measured.** Each run appends to
    `skills/agent-loop/judge-eval/results.jsonl` with the sha256 of
-   `agents/judge.md`, its frontmatter `tools`, the model id, the case-set hash,
-   per-case raw output, and the metrics.
+   `agents/judge.md`, its frontmatter `tools`, the model id, a sha256 of the
+   source of the loop functions AC2 calls to build the prompt, invoke the agent
+   and parse the verdict (not all of `loop.py`, which changes for unrelated
+   reasons), the host CLI version the run saw, the case-set hash, per-case raw
+   output, and the metrics.
 5. **Staleness is visible, not blocking.** `judge_eval.py status` prints `current`
-   or `stale` (no results, or the prompt hash, tools or model differ from the
-   latest result) and exits 0 either way; `scripts/ci_check.py` prints that line
-   without failing.
+   or `stale` (no results, or the prompt hash, tools, model or loop-code hash
+   differ from the latest result) and exits 0 either way;
+   `scripts/ci_check.py` prints that line without failing.
 6. **Offline-testable.** `judge_eval.py score --replay <results>` recomputes the
    metrics from recorded outputs with no model call, so the scoring and crediting
    logic is unit-tested.
@@ -106,9 +121,9 @@ from the count.
       update its row in the Skills table.
 
 **Anti-horizontal-phasing check:** After this slice, an edit to the loop judge's
-prompt or model shows up as stale results, and one command says whether the new
-judge still catches the seeded defects, still passes the clean changes, and
-whether it finds bugs it then lets through.
+prompt, model or prompt-building code shows up as stale results, and one
+command says whether the new judge still catches the seeded defects, still
+passes the clean changes, and whether it finds bugs it then lets through.
 
 ### Deviation log (after reconciliation)
 

@@ -11,12 +11,13 @@ use_cases: []
 > Consumes jig's repo-verify contract — jig
 > [ADR-0073](https://github.com/ramboz/jig/blob/main/docs/decisions/adr-0073-repo-verify-skill-contract.md) /
 > [spec 128](https://github.com/ramboz/jig/blob/main/docs/specs/128-repo-verify-skill/spec.md)
-> (ADR Proposed, spec DRAFT). Investigation record: jig
+> (ADR Proposed and parked by jig's owner 2026-12-24, spec DEFERRED). Investigation record: jig
 > [R-002](https://github.com/ramboz/jig/blob/main/docs/research/R-002-claude-code-verification-assessment.md),
 > item 4 ("Verification means running the change").
 > **Status: recorded, not yet built** — no servo ADR of its own (see
-> "Decision record" below); 049-01 does not move past DRAFT until jig
-> ADR-0073 is Accepted and jig spec 128-01 is DONE.
+> "Decision record" below); 049-01 does not move past DRAFT until a real
+> consumer needs a live candidate (`docs/refinement-todo.md:866`), jig
+> ADR-0073 is Accepted and jig's stub carries the key (049-01 DoR).
 
 ## Overview
 
@@ -46,6 +47,11 @@ seam for verify-sourced cases), and content-fidelity can take its command from
 the same contract (049-02). design-eval's running app is deferred (see
 "Deferred" below). Projects without a verify contract see no change.
 
+**049 waits on the refinement-todo trigger.** 049 is not itself that real
+consumer (`use_cases: []`), and jig's scaffolded stub does not carry
+`verify-command:` until the trigger fires (jig ADR-0073 point 4); a project
+may add the key by hand before then.
+
 **Why this does not contradict spec 008's non-goal.** Spec 008 says "Not running
 evals. This skill authors, freezes, and installs the `score_<name>` component …
 **execution** is `gate.py`/`loop.py`." That stays true: the gather runs inside the
@@ -58,17 +64,23 @@ it. That is already true of content-fidelity's `command` source and design-eval'
 that posture: the declared source is pinned in the eval definition, the
 contract's content is environmental and its sha256 is recorded in every ledger
 row (as `capture_command` is, ADR-0032 §6). Stopping a change from rewriting the
-check that judges it is servo [spec 045](../045-base-anchored-freeze/spec.md) /
-[ADR-0054](../../decisions/adr-0054-base-anchored-freeze.md)'s territory. 045
-anchors `checks.json`, `oracle.sh` and eval-authoring definitions to the base
-ref — which covers the pinned `source` this spec adds — but not the verify
-contract itself; whether it should join that list is a question for 045, not
-decided here.
+check that judges it is servo [spec 045](../045-run-pinned-oracle/spec.md) /
+[ADR-0054](../../decisions/adr-0054-run-pinned-oracle.md)'s territory. 045
+pins the oracle closure for a loop run and denies the runner writes to it —
+which covers the pinned `source` this spec adds — but not the verify
+contract itself. Whether it should join that list is decided on 049-01's DoR
+before 049-01 leaves DRAFT (jig R-002 item 9).
 
 **Decision record.** 049-01 needs no servo ADR: it follows content-fidelity's
-gather semantics, ADR-0005 clause 5 (env error, never a silent zero) and
-ADR-0032 §6 (capture identity is environmental). 049-02 (content-fidelity's
-`verify` source) needs none for the same reason. The deferred design-eval half
+gather semantics, ADR-0005 clause 5 (env error, never a silent zero: a
+`verify: fail` that does not repeat on a second run is an env error; what is
+left, a fault a wrapped runner files as a failed test on both runs, is one
+nothing in the run tells from a failed test, so it scores 0.0 with its tail
+kept, as jig ADR-0073 point 3 names it; on a pass, a script that logs to
+stdout is judged on its logs, the residual ADR-0073 kill criterion 4 reads
+from the kept tail; ADR-0005 is not amended) and ADR-0032 §6 (capture
+identity is environmental). 049-02 (content-fidelity's `verify` source)
+needs none for the same reason. The deferred design-eval half
 is different — it would have the oracle start and stop a served app, a process
 lifetime servo has never owned at score time (today's subprocesses are
 per-call, e.g. the gate's process-group kill, `skills/quality-gate/gate.py:195-221`),
@@ -77,7 +89,7 @@ so it needs a short servo ADR before it is built.
 **Deferred: design-eval's served app.** Having design-eval's web provider start
 the app, discover `app_url` from the contract, and stop the app on every exit
 path was 049-02's second half. jig ADR-0073 point 3 defines one argument-free
-command that exits pass / fail / environment error; it has no served-app
+command that reports pass / fail / could not run; it has no served-app
 lifecycle and no URL. **Resolution trigger:** jig ADR-0073 (or a later revision)
 grows a served-app/URL contract, **and** a short servo ADR on the oracle owning a
 served app's lifetime at score time (start, bounded readiness, stop on every exit
@@ -87,8 +99,9 @@ design-eval reads `app_url` from `config.json` only, as today.
 **Non-goals.** `source: file|command` for eval-authoring (the rest of the
 refinement-todo entry, unchanged by this spec); constraint-DSL actual-value
 extraction (`eval-authoring/score.py:494-529`); hashing the verify contract into
-any freeze; booting apps for any capture provider (deferred above); changing the
-verify contract itself (jig's).
+any freeze (unless 049-01's protection item decides otherwise); booting apps
+for any capture provider (deferred above); changing the verify contract
+itself (jig's).
 
 ## Assumptions
 
@@ -97,15 +110,26 @@ verify contract itself (jig's).
 - **Cited — the jig contract's shape (load-bearing; ADR-0073 still Proposed).**
   jig ADR-0073 point 3: the verify skill's frontmatter may declare one
   `verify-command:` — one command line, split like `.jig/test-command`, run from
-  the repository root; exit `0` = pass, `1` = fail, `2` = environment error;
-  stdout and stderr are the evidence; absent or empty means `not-run`, never
-  pass. "A consumer must not pass extra arguments" — so 049 has no named
-  scenario, no per-case input (an `{input}` placeholder is only an ADR-0073 open
-  question), and no served app or URL. ADR-0073's own assumption, "servo 049 can
-  work with a whole-app command", is what 049-01 tests. **Unverified:** that the
-  command runs headless and non-interactively (no agent at score time —
-  ADR-0032 §7); ADR-0073 does not say. 049-01's DoR re-checks this against the
-  accepted text.
+  the repository root; the last stdout line starting `verify:` decides —
+  `verify: pass` with exit `0` = pass, `verify: fail` = fail, anything else
+  (exit `1` included) = environment error; a script wrapping a test runner
+  prints `verify: fail` only when the runner's own report records a failed
+  test; stdout before the result line is the observation (what the
+  command's Inspect step saw, the text or output the app produced), which a
+  consumer may judge, and runner and boot logs go to stderr; a consumer
+  keeps a tail of both with every score and re-runs a `verify: fail` once
+  before scoring it; absent or empty means `not-run`, never pass. jig's
+  scaffolded stub omits the key until the refinement-todo trigger fires
+  (point 4); a project may add it by hand. "A
+  consumer must not pass extra arguments" — so 049 has no named scenario, no
+  per-case input (an `{input}` placeholder is only an ADR-0073 open
+  question), and no served app or URL. ADR-0073's own assumption, "servo
+  049 can work with a whole-app command", is what 049-01 tests. **Cited:**
+  the command runs unattended —
+  it boots and tears down what it needs, uses no prompt, agent or MCP tool,
+  and exits on its own (jig ADR-0073 point 3, which cites ADR-0032 §7's "no
+  agent at score time"). 049-01's DoR re-checks this against the accepted
+  text.
 - **Cited — where the declaration lives.** jig ADR-0073 point 1 settles it: one
   host-neutral project skill, `.claude/skills/verify/SKILL.md` or
   `.agents/skills/verify/SKILL.md` (a second host links to the first); machine

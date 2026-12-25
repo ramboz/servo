@@ -1,7 +1,7 @@
 ---
 status: DRAFT
 dependencies: [047-01]
-last_verified: 2026-11-21
+last_verified: 2026-12-21
 arch_review: true
 ---
 
@@ -19,16 +19,18 @@ arch_review: true
 **Goal:** Callers can see deterministic-first skips: `gate.py --json` reports
 which judged components were skipped and why, the agent loop records skips per
 iteration, and the run summary totals the judge calls avoided — counted from the
-frozen definitions, never in dollars.
+frozen definitions, never in dollars. Built second (after 047-01, before
+047-02): its counts are the evidence 047-02's skip half waits on.
 
 **DoR:**
-- ⬜ 047-01 DONE (the oracle's skip line and the judged declaration naming each
-  component's definition directory). 047-02 is not required; when it is DONE its
-  required-path payload already carries `skipped` (047-02 AC5) and surfaces
-  through the same fields.
-- ⬜ Arch-review has settled ADR-0052's open question: whether the lower-bound
-  composite on skipped runs needs a gate `schema_version` bump under ADR-0002
-  ("bump on any doubt"), or whether the explicit `skipped` field suffices.
+- ⬜ 047-01 DONE (the oracle's skip line, the judged declaration naming each
+  component's definition directory, and the plain payload's new
+  `schema_version`). 047-02 comes after this slice; if its skip half ships, its
+  required-path payload carries `skipped` (047-02 AC6) and surfaces through the
+  same fields.
+- ⬜ ADR-0052's `schema_version` question is resolved (owner, 2026-12-21: bump,
+  carried by 047-01). This slice's fields are additive under that version; no
+  second bump.
 
 **Acceptance Criteria:**
 
@@ -37,32 +39,36 @@ frozen definitions, never in dollars.
    parse, `gate.py:102-107`) and adds
    `skipped: [{"component": <name>, "reason": <reason>}]` only when non-empty;
    text mode appends `skipped=<names>`. A run with no skip prints byte-for-byte
-   the payload without 047's fields (other specs' additive fields, such as
-   046-01's `evaluated_tree` or 045-02's `freeze_anchor`, may already be there),
-   with `schema_version` as arch-review decided.
+   the payload without this slice's fields (other specs' additive fields, such
+   as 046-01's `evaluated_tree` or 045-01's `freeze_anchor`, may already be
+   there), under the `schema_version` 047-01 set.
 2. **Loop records skips per iteration.** The per-iteration JSON line and the
    `oracle_score_history` entry in `state.json` (`loop.py:4910-4917`) carry
-   `skipped_components` when the gate reported a skip, read from either gate
-   payload version; the key is absent otherwise, so runs without skips keep their
-   existing state shape (an additive field under ADR-0004).
+   `skipped_components` when the gate reported a skip, read from any gate
+   payload version the consumer accepts; the key is absent otherwise, so runs
+   without skips keep their existing state shape (an additive field under
+   ADR-0004).
 3. **The runner and judge see the skip.** Because the iteration prompt embeds the
    gate JSON verbatim (`loop.py:698-704`), the "Last oracle output" section
    shows the `skipped` entries. Observable: a prompt fixture after a skipped
    iteration contains them.
 4. **Judge calls avoided per run.** The run summary (`_summary_payload`,
-   `loop.py:3829`) adds `judged_skips` (component-iterations skipped) and
-   `judge_calls_avoided`. Each skip counts `samples.n` × scored cases
+   `loop.py:3829`) adds `judged_skips` (component-iterations skipped),
+   `judged_skips_by_reason` (the same count split by skip reason, so the floor's
+   share is visible) and `judge_calls_avoided`. Each skip counts `samples.n` × scored cases
    (`skip_case` excluded) from the skipped component's frozen `config.json`,
    per ADR-0005 clause 6. If any skipped component's definition cannot be read,
    `judge_calls_avoided` is `null` and `judge_calls_avoided_note` names the
    component — never an estimate. No USD figure is reported: oracle spend is not
    metered (ADR-0041 Context).
 5. **No skip, no change.** A loop run whose iterations never skip emits a summary
-   and state file byte-for-byte the same as without 047's fields, apart from
-   `judged_skips: 0` and `judge_calls_avoided: 0` in the summary.
+   and state file byte-for-byte the same as without this slice's fields, apart
+   from `judged_skips: 0`, `judged_skips_by_reason: {}` and
+   `judge_calls_avoided: 0` in the summary.
 6. **Docs.** `docs/architecture.md` ("Quality-gate JSON contract") documents
-   `skipped`; `skills/agent-loop/SKILL.md` documents `judged_skips` and
-   `judge_calls_avoided` and states they are call counts, not cost.
+   `skipped`; `skills/agent-loop/SKILL.md` documents `judged_skips`,
+   `judged_skips_by_reason` and `judge_calls_avoided` and states they are call
+   counts, not cost.
    Surface-tested.
 
 **DoD:**
@@ -105,9 +111,10 @@ from the count.
       update its row in the Skills table.
 
 **Anti-horizontal-phasing check:** After this slice, an owner reading a loop's
-summary sees how many judged scorings were skipped and how many judge calls that
-avoided — the first per-run measure of judge spend servo has, and the evidence
-ADR-0052's third kill criterion and spec 039's activation trigger both need.
+summary sees how many judged scorings were skipped, for which reason, and how
+many judge calls that avoided — the first per-run measure of judge spend servo
+has, and the evidence ADR-0052's third kill criterion, 047-02's skip half and
+spec 039's activation trigger all need.
 
 ### Deviation log (after reconciliation)
 

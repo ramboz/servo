@@ -39,7 +39,10 @@ a turn "is **not completion attestation**" (`skills/oracle-hook/SKILL.md:81-82`)
    (git-ignored, and excluded from the fingerprint as `.servo/` bookkeeping):
    `{kind: "gate_evaluation", schema_version: 1, at, status, exit_code, reason,
    composite, threshold, evaluated_tree, freeze_anchor, skipped, gate_ref}`.
-   `freeze_anchor` is present when spec 045 provides it; `skipped` is copied
+   `freeze_anchor` is present when spec 045 provides it; a spec 045 refusal
+   carries no `freeze_anchor`, so its top-level `path`, `region` and `caller`
+   (when the gate payload has them, e.g. `oracle_modified_during_run`) are
+   copied too; `skipped` is copied
    from the gate payload when spec 047 reports a deterministic-first skip
    (047-03 AC1's `[{component, reason}]`), so a lower-bound composite is never
    read as a full score; `gate_ref` is the
@@ -70,6 +73,7 @@ a turn "is **not completion attestation**" (`skills/oracle-hook/SKILL.md:81-82`)
    - `none` when there is no record.
 
    `--json` carries `{freshness, outcome, evaluated_tree, record}`.
+
 4. **Closed exit codes (ADR-0002).** 0 only for `current` with outcome `pass`;
    1 for `stale`, `none`, or a current non-pass outcome; 2 when the ledger is
    unreadable or the target is not a git work tree.
