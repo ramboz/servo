@@ -5,7 +5,7 @@ status: draft
 # 047-02: The floor, and the skip if it earns it, on the required path
 
 On a target with a required policy, `oracle.sh` ends in `exec python3 ".servo/gate.py" oracle "$0"`
-(`skills/quality-gate/gate.py:943-945`). `oracle()` scores each component once in `COMPONENTS` order (`:1709-1777`),
+(`skills/quality-gate/gate.py:943-945`). `oracle()` scores each component once in `COMPONENTS` order (`:1709-1778`),
 `outcome()` decides (`:1637-1660`), and the consumer checks the payload again (`_validate`, `:2017`). This slice
 brings the floor there, and the skip only if slice 01's counts show that it saves enough.
 
@@ -39,13 +39,14 @@ third kill criterion). The floor half ships either way.
 
    The composite is the lower bound and is a number in each case.
 6. *(skip)* **Payload.** `components` stays in `COMPONENTS` order. A skipped one has `score: null`, `exit_code: null`
-   and `skipped: {"reason": <reason>}`, and the payload lists the skipped names in a top-level `skipped`.
+   and `skipped: {"reason": <reason>}`, and the payload lists the skipped names in a top-level `skipped`, which the
+   Stop hook reads as slice 01's criterion 9 does.
 7. *(skip)* **Every skip is checked.** `_validate` works the decided condition out again from the components that ran,
    and refuses a payload that skips when nothing was decided, skips a required component, or exits 0 with a skip.
 8. **Same exit.** Slice 01's matrix, plus required items that pass, fail or are unknown, gives today's exit except
    that an exit 0 becomes 1 when a `test` component is below 1.0. With the skip half, slice 01's one named difference
    has its own test here too.
 9. **Upgrading is loud.** A required-policy target whose policy pins the old `gate.py` refuses with an environment
-   error that names `.servo/gate.py` (`installed_policy`, `:1437-1438`) until its overlays are approved and installed
+   error that names `.servo/gate.py` (`installed_policy`, `:1439-1440`) until its overlays are approved and installed
    again. Then every goal needs `ready check` and `approve`. The required checks' config, fragment and source
    bindings do not change. `docs/v1-field-trial.md` gives the steps.

@@ -5,8 +5,9 @@ status: draft
 # 047-01: Kinds, the floor and the skip, on a plain oracle
 
 A plain oracle (no required policy) learns component kinds, fails on red tests, runs deterministic components first,
-and skips the judge when the exit is already decided. The gate and the Stop hook say what happened. This takes in
-main's 047-03: the skip and the calls it saved are reported here, since v1 has no loop summary.
+and skips the judge once a fail is decided. The gate and the Stop hook say what happened, and the hook's plateau
+leaves out the turns that skipped the judge (ADR-0052, clause 8). This takes in main's 047-03: the skip and the calls
+it saved are reported here, since v1 has no loop summary.
 
 Before building, confirm the leading mechanism with the owner: a `kind_<name>` function inside each component's
 `# SEED:` block. SEED blocks are stripped before `driver_identity` hashes the prefix
@@ -14,7 +15,7 @@ Before building, confirm the leading mechanism with the owner: a `kind_<name>` f
 
 ## Acceptance Criteria
 
-1. **Kinds.** After `init`, each test-runner component (`TEST_COMPONENTS`, `skills/init/init.py:56`) declares `test`.
+1. **Kinds.** After `init`, each test-runner component (`TEST_COMPONENTS`, `skills/init/init.py:57`) declares `test`.
    After `judge.py install`, `judge_fidelity` declares `judged`. Linters and spec-oracle overlays declare nothing,
    and a component with no declaration is `deterministic`. An unknown kind makes the oracle exit 2.
 2. **The floor.** A `test` component below 1.0 makes the oracle exit 1, whatever the composite, whatever its weight
@@ -54,17 +55,36 @@ Before building, confirm the leading mechanism with the owner: a `kind_<name>` f
    `judge_calls_avoided`: `samples.n` times the scored `cases` or `screens` (`skip_case` excluded) of
    `.servo/judge/config.json`, or `null` with a note naming the component when that file cannot be read. It never
    reports dollars. Text mode adds `reason=` and `skipped=`. Any other oracle's payload is byte-identical to today's, and the folded consumer
-   (`accept`, `gate.py:2113`; `_version`, `:1996`) accepts the new version.
+   (`accept`, `gate.py:2114`; `_version`, `:1996`) accepts the new version.
 8. **The Stop hook says it.** The hook's row for a turn carries `skipped` when the gate reported a skip. When the gate's
    reason is `tests_not_passed`, the block reason says that the tests did not pass and names them, instead of
-   "composite … is below threshold" (`templates/stop-hook.sh:112-113`). Plateau still compares composites.
-9. **CI trimming still works.** `TEMPLATE_DRIVER` (`gate.py:578-637`) changes with the template, and the test that
-   compares them still passes. On a new-template oracle `--only-done-slices` still leaves out a `ready` slice's
-   spec-oracle (bug 018). `oracle_overlay`'s first required install accepts an oracle from the old and from the new
-   template (`skills/spec-oracle/oracle_overlay.py:274-275`).
-10. **Existing targets.** Running `judge.py install` again on a frozen eval adds the declaration, changes no
+   "composite … is below threshold" (`templates/stop-hook.sh:112-113`).
+9. **Skipped turns do not count toward the plateau.** The hook's plateau (`templates/stop-hook.sh:91-93`) compares
+   the composites of the last `SERVO_STOP_K` turns whose row has no `skipped`, whatever the skip's reason. A turn
+   with `skipped` blocks and is never a plateau. The turn cap still counts every turn (`:96-97`). With a stub gate, as
+   `scripts/test_stop_hook.py::test_plateau_after_k_flat_turns` uses, at `SERVO_STOP_K=3`:
+   - red tests on every stop (exit 1, composite 0.0, the judge in `skipped`, as pytest 1 and the judge 1 give): stops
+     1 to 4 all `block`, where today's hook ends stop 3 in `plateau`;
+   - green tests and a flat judge on every stop (exit 1, composite 0.7, nothing skipped, as pytest 1 and the judge 1
+     at 0.4 give under `THRESHOLD=0.8`): `block`, `block`, `plateau`, as today;
+   - green at 0.7, red, green at 0.7, red, green at 0.7: four `block`s, then `plateau` on stop 5, the third turn with
+     no skip;
+   - red tests on every stop with `SERVO_STOP_N=3`: `block`, `block`, `cap`.
+
+   An oracle with no judged component skips nothing and plateaus as today. This fits ADR-0051's repeat-failure stop,
+   which reads only the decision in each run-ledger `observe` row and takes a run's last decision other than `block`
+   (`skills/ready/ledger.py:526-543`). In a launched run, as in
+   `scripts/test_stop_hook.py::test_launched_run_records_its_end_in_the_ledger`, the red stops leave
+   `ledger.repeat_failure` with no failed end, while the green plateau and the red cap each give it one
+   (`FAILED_ENDS`, `skills/ready/ledger.py:50`), so `ready check` reports `repeat_failure` and `ready launch` refuses
+   (`skills/ready/ready.py:254-261`, `:1179-1181`, `:1676-1678`).
+10. **CI trimming still works.** `TEMPLATE_DRIVER` (`gate.py:578-637`) changes with the template, and the test that
+    compares them still passes. On a new-template oracle `--only-done-slices` still leaves out a `ready` slice's
+    spec-oracle (bug 018). `oracle_overlay`'s first required install accepts an oracle from the old and from the
+    new template (`skills/spec-oracle/oracle_overlay.py:274-275`).
+11. **Existing targets.** Running `judge.py install` again on a frozen eval adds the declaration, changes no
     `definition_hash` and needs no re-freeze. `docs/v1-field-trial.md` gives the steps to move a target, and says that
     a target that is not moved keeps today's verdicts and that every goal then needs `ready check` and `approve`.
-11. **Docs.** The template's header, `docs/architecture.md` and `skills/quality-gate/SKILL.md` describe the kinds,
-    the floor (a zero weight or `THRESHOLD=0` does not clear it), the order, the skip and the lower-bound composite,
-    and how a custom test or judged component declares its kind.
+12. **Docs.** The template's header, `docs/architecture.md` and `skills/quality-gate/SKILL.md` describe the kinds,
+    the floor (a zero weight or `THRESHOLD=0` does not clear it), the order, the skip, the lower-bound composite and
+    the plateau that leaves skipped turns out, and how a custom test or judged component declares its kind.
