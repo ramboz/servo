@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.1](https://github.com/ramboz/servo/compare/v0.14.0...v0.14.1) (2026-12-25)
+
+
+### Documentation
+
+* **decisions:** settle the R-002 ADRs (accept 0052, park 0053, revise 0054) ([#144](https://github.com/ramboz/servo/issues/144)) ([71e2da9](https://github.com/ramboz/servo/commit/71e2da9acc9ddc478d988046b476b89e7ad4367d))
+* **specs:** draft five verification specs and three ADRs from jig R-002 ([#76](https://github.com/ramboz/servo/issues/76)) ([80c2831](https://github.com/ramboz/servo/commit/80c28312dc66c22d9ab5a52447f6358de438b18f))
+
 ## [0.14.0](https://github.com/ramboz/servo/compare/v0.13.0...v0.14.0) (2026-11-20)
 
 
