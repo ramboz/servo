@@ -42,8 +42,9 @@ The Claude Code team runs build, lint and tests before any model review. servo's
   transports (`skills/judge/score.py:769-778`).
 - **The plateau brake reads composites.** The Stop hook ends a run in `plateau` when its last `SERVO_STOP_K` (3)
   composites are equal (`templates/stop-hook.sh:15`, `:91-99`), and ADR-0051 then refuses to relaunch the goal under
-  the same pins (`ledger.py:50`, `:526-543`). Every shipped fragment scores 1.0 or 0.0 (`templates/components/`), so
-  on a red-test turn only the judge's score moves the composite, unless a linter flips.
+  the same pins (`ledger.py:50`, `:526-543`). Every fragment in `templates/components/` scores 1.0 or 0.0, so on a
+  red-test turn only the judge's score moves the composite, unless a linter flips or a spec-oracle overlay's score
+  changes (it scores the share of checks passing, `skills/spec-oracle/checks.py:479-492`).
 - **The required path lives in `gate.py`.** A required install replaces the template's driver with
   `exec python3 ".servo/gate.py" oracle "$0"` (`skills/quality-gate/gate.py:943-945`). `oracle()` scores each
   component once, in `COMPONENTS` order (`:1709-1778`), and `outcome()` decides (`:1637-1660`). The installed
@@ -94,8 +95,7 @@ A target holds one `judge_fidelity` (`skills/judge/SKILL.md:93-94`), so row h ne
 ### Option H: raise the default test weight above the sum of the others
 Rejected: it holds only at the shipped weights and `THRESHOLD`. An owner's own weights, one more component (a second
 judge, a spec-oracle overlay) or `THRESHOLD=0` undo it, so it cannot keep the ruling that red tests never pass. The
-judge still runs on every red-test turn, and with green tests the composite clears 0.5 whatever the judge scores, so
-the judge would decide nothing.
+judge also still runs, and is paid, on every red-test turn.
 
 ### Option I: also skip the judges on a decided pass
 In row b the judge cannot change the exit. Rejected: a pass is the verdict that ships, and the skip would hide a judge
