@@ -6,6 +6,7 @@
     ready.py approve --target T --goal G      # human step: proposed -> approved
     ready.py launch  --target T --goal G --host claude|copilot|codex
                      [--budget-usd B] [--credits C] [--max-continues N]
+    ready.py start   ...                      # only as part of a command that `launch` printed
     ready.py override --target T --goal G --reason TEXT   # owner: relaunch after plateau/cap
     ready.py spend status --target T [--goal G]           # ceiling, charged, remaining (JSON)
     ready.py spend record --target T --run R --usd X|--credits X
@@ -22,6 +23,10 @@ continuation is the Stop hook's job, the per-run cap is the host's. Across runs,
 run ledger (`ledger.py`) holds each run's reservation and settled spend against the
 optional ceiling in `.servo/spend.json`, and refuses a goal whose last run ended in
 plateau or cap under unchanged pins.
+
+A Copilot command begins with `start`, which fits it to the worktree it was started in and
+then becomes Copilot (bug 025): its rules need absolute paths, and a dispatcher may make the
+worktree only after `launch`.
 """
 
 from __future__ import annotations
@@ -35,6 +40,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1696,7 +1702,7 @@ def cmd_launch(args) -> int:
         command = claude_command(target, objective, cap, perimeter, data["perimeter"], given,
                                  data.get("jig"))
     elif args.host == "copilot":
-        usage_file = str(book.parent / "usage" / f"{run_id}.json")
+        usage_file = os.path.abspath(book.parent / "usage" / f"{run_id}.json")
         # A -p run in an untrusted folder skips the repository's hooks, so the gate
         # would never run; --trust-folder trusts it for this run only (W18).
         commands = launch_commands(target, args.host)
@@ -1709,6 +1715,8 @@ def cmd_launch(args) -> int:
                    "--max-autopilot-continues", str(args.max_continues),
                    "--max-ai-credits", f"{cap:g}", "--usage-output-file", usage_file,
                    *copilot_grant(target, perimeter, commands, data["perimeter"])]
+        command = [sys.executable, "-I", "-B", os.path.abspath(__file__), "start",
+                   "--target", str(target), "--goal", args.goal, "--", *command]
     else:
         command = ["codex", "exec", objective]
     ledger.append(book, {"kind": "launch", "run_id": run_id, "goal": args.goal,
@@ -1725,6 +1733,104 @@ def cmd_launch(args) -> int:
                           f"as they are ({exc})") from exc
     print(" ".join(shlex.quote(part) for part in env + command))
     return 0
+
+
+def verify_worktree(here: Path, target: Path, data: dict) -> None:
+    """That `here` holds what was approved in `target`: the oracle, the hooks, the slice, the
+    perimeter and the policy. Other files may differ, as hopper's worktree is at the remote's
+    newest commit. The oracle does not run again. Copilot and its home are looked at again too,
+    since the worker's environment may name others."""
+    if not _same_place(here, target):
+        raise Refusal("wrong_folder", f"{here} is neither {target}, which `launch` was run for, "
+                      "nor the same folder in another worktree of its repository")
+    if tree_state(here) != "clean":
+        raise Refusal("dirty_tree", f"the tracked files of {here} must be clean")
+    try:
+        verify_stop_hook(here, "copilot", ledger.gate_timeout(here))
+        verify_copilot_hooks(here)
+        verify_pins(here, argparse.Namespace(host="copilot"), data)
+    except Refusal as refusal:
+        raise Refusal(refusal.code, f"the worktree {here} is not what was approved in {target}. "
+                      f"There: {refusal}") from refusal
+    verify_copilot_version()
+    verify_copilot_home(here)
+
+
+def _same_place(here: Path, target: Path) -> bool:
+    """Whether both are one folder of one clone, in two worktrees."""
+    try:
+        (a_repo, a), (b_repo, b) = ((
+            os.path.realpath(folder / ledger.git_output(folder, "rev-parse", "--git-common-dir")
+                             .rstrip("\n")),
+            ledger.git_output(folder, "rev-parse", "--show-prefix")) for folder in (here, target))
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    return a_repo == b_repo and a == b
+
+
+def fit_to_worktree(command: list, here: Path, target: Path, goal: str, run_id: str,
+                    approved: str) -> tuple:
+    """(the printed command with the `write` rules of `here`, the hash of its files' record)."""
+    data = load_artifact(target, goal)
+    changed = Refusal("approval_changed", "the approval changed since launch; run launch again")
+    if (data.get("approval_status") != "approved"
+            or fingerprint(data["objective"], data.get("pins") or {}) != approved
+            or data.get("scoring_code") != json.loads(os.environ.get(PINS_ENV) or "null")):
+        raise changed
+    verify_worktree(here, target, data)
+    try:
+        perimeter = load_perimeter(here / data["perimeter"])
+    except (OSError, ValueError) as exc:
+        raise Refusal("mutation_perimeter_invalid", str(exc)) from exc
+    commands = launch_commands(here, "copilot")
+    printed = copilot_grant(target, perimeter, commands, data["perimeter"])
+    if command[-len(printed):] != printed:
+        raise changed
+    files = outside_now(here, copilot_edits(here, perimeter, data["perimeter"]))
+    try:
+        record = ledger.record_files(here, run_id, *files)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise Refusal("no_file_list", "cannot write down the files that the run must leave as they "
+                      f"are ({exc})") from exc
+    return [*command[:-len(printed)],
+            *copilot_grant(here, perimeter, commands, data["perimeter"])], record
+
+
+def cmd_start(args) -> int:
+    """Become the host command after `--`. In the folder that `launch` was run for, it is as
+    printed. One command is one run: whoever starts it first has it, and gives the reservation
+    back when nothing runs after all."""
+    target, here, env = args.target, Path.cwd().resolve(), dict(os.environ)
+    book, run_id = ledger.ledger_path(target), env.get(ledger.RUN_ID_ENV)
+    run = ledger.runs(ledger.read(book)).get(run_id)
+    try:
+        mine = run is not None and run["settled"] is None and ledger.claim_start(target, run_id)
+    except OSError as exc:
+        raise Refusal("cannot_start", f"cannot write beside the run ledger ({exc}), so run "
+                      f"{run_id} keeps its reservation: settle it with `spend record`") from exc
+    if not mine:
+        raise Refusal("run_over", f"run {run_id} was started or settled before, or is not in the "
+                      "ledger. A printed command is for one run; run launch again")
+    try:
+        command = args.command_line
+        if not here.samefile(target):
+            # The home that the command names, which its caller's environment may not.
+            os.environ[COPILOT_HOME_ENV] = env.get("COPILOT_HOME", "")
+            command, env[ledger.FILES_ENV] = fit_to_worktree(
+                command, here, target, args.goal, run_id, run.get("fingerprint"))
+        program = shutil.which(command[0])
+        if not program:
+            raise Refusal("no_copilot", f"`{command[0]}` is not on the PATH")
+        for name in ("SIGPIPE", "SIGXFSZ"):  # Python ignores them, and exec would pass that on
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), signal.SIG_DFL)
+        os.execve(program, command, env)
+    except Exception as exc:
+        ledger.append(book, {"kind": "settle", "run_id": run_id, "spent": 0,
+                             "source": "not_launched"})
+        if isinstance(exc, Refusal):
+            raise
+        raise Refusal("cannot_start", f"the run did not start ({exc!r})") from exc
 
 
 def cmd_override(args) -> int:
@@ -1804,6 +1910,10 @@ def parser() -> argparse.ArgumentParser:
                            "(default: the limit the Stop hook gives the gate)")
             p.add_argument("--bg", action="store_true")
             p.add_argument("--allow-codex", action="store_true")
+    start = sub.add_parser("start")
+    start.add_argument("--target", type=Path, required=True)
+    start.add_argument("--goal", required=True)
+    start.add_argument("command_line", nargs="+")
     spend = sub.add_parser("spend").add_subparsers(dest="spend", required=True)
     status = spend.add_parser("status")
     status.add_argument("--target", type=Path, required=True)
@@ -1821,7 +1931,8 @@ def main(argv=None) -> int:
     args = parser().parse_args(argv)
     try:
         return {"check": cmd_check, "approve": cmd_approve, "launch": cmd_launch,
-                "override": cmd_override, "spend": cmd_spend}[args.command](args)
+                "start": cmd_start, "override": cmd_override,
+                "spend": cmd_spend}[args.command](args)
     except Refusal as refusal:
         print(f"ready: refused ({refusal.code}): {refusal}", file=sys.stderr)
         return 2

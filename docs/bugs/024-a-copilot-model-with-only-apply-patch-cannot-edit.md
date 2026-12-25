@@ -91,10 +91,7 @@ printed `launch` command.
 - The files are hashed at launch and twice for each stop, outside the gate's time limit: about 5 seconds for each time with
   40,000 files. If Copilot cuts the Stop hook off, the run ends without a `pass`.
 - After a servo update that changes one of the three files, copy it to the target again.
-
-- **The printed command works only in the folder that `launch` was run for.** The `write` rules name that folder (bug
-  020), so in another worktree every edit is refused, and the Stop hook now records no `pass` there. hopper starts the
-  command in a new worktree, so a Copilot worker that hopper starts cannot do any work yet.
+- The printed command worked only in the folder that `launch` was run for, so not for hopper. Bug 025 fixed that.
 
 ## Not checked
 

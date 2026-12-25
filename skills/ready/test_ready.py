@@ -881,7 +881,7 @@ def test_claude_grant_is_the_perimeter_and_nothing_wider(target, tmp_path):
     # `git diff --output=oracle.sh`. Only these git subcommands take arguments.
     exact = {"python3 -m pytest", "pytest", "./oracle.sh", "git diff", "git log",
              "git branch --show-current", "git add", "git commit", "git status",
-             "git rev-parse", "git ls-files"}
+             "git rev-parse", "git ls-files", "python3 -I .servo/ledger.py"}  # the time left
     with_args = {"git add", "git commit", "git status", "git rev-parse", "git ls-files"}
     # Harmless built-ins, with arguments: they cannot change what judges the run.
     with_args |= {"ls", "mkdir"}

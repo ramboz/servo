@@ -8,9 +8,10 @@ worktrees and sessions. It backs two rules no host enforces on its own:
 Servo supervises nothing. Entries come from four moments it already owns:
 `ready check` appends `judge` before its one paid call and `settle` after it,
 `ready launch` appends `launch` (the run id and the reservation, i.e. the printed
-cap), the Stop hook appends `observe` every turn of a launched run (its decision
-and the spend the host has logged so far), and `reconcile` appends `settle` once
-the host's own final total is readable. Unknown spend is never zero: a run counts
+cap; `ready start` appends `settle` at 0 when it refuses to run the command), the Stop
+hook appends `observe` every turn of a launched run (its decision and the spend the host
+has logged so far), and `reconcile` appends `settle` once the host's own final total is
+readable. Unknown spend is never zero: a run counts
 at its full reservation until settled (or at what was observed, if more).
 
 The default path is `<git common dir>/servo/ledger.jsonl`, shared by every
@@ -217,10 +218,21 @@ def _files_record(target: Path, run_id: str) -> Path:
     return ledger_path(target).parent / "launch" / f"{run_id}.json"
 
 
+def claim_start(target: Path, run_id: str) -> bool:
+    """Whether this is the first start of the run's command, of any number at once."""
+    mark = _files_record(target, run_id).with_suffix(".started")
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.close(os.open(str(mark), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644))
+    except FileExistsError:
+        return False
+    return True
+
+
 def record_files(target: Path, run_id: str, root: Path, head: str, files: dict) -> str:
     """Write down, before a run, the files that it must leave as they are, and return the
-    record's hash for its environment. The ledger is among them, up to the line of this run's
-    own launch, which must be in it by now: other runs add to it."""
+    record's hash for its environment. The ledger is among them as it is now, with the line of
+    this run's own launch, which must be in it: other runs add to it."""
     book = ledger_path(target).read_bytes()
     branch = git_output(root, "rev-parse", "--symbolic-full-name", "HEAD").strip()
     record = _files_record(target, run_id)
@@ -248,7 +260,7 @@ def strayed(target: Path) -> list:
         data = json.loads(text)
         root, head, files = data["root"], data["head"], data["files"]
         top = git_output(target, "rev-parse", "--show-toplevel").rstrip("\n")
-        if not os.path.samefile(top, root):  # another worktree: its files are not in the record
+        if not os.path.samefile(top, root):  # not where `ready start` ran: a copy, or a link
             return ["the folder (this run was launched for another one)"]
         now = file_states(root, files)
         found = {name for name in files if now[name] != files[name]}
