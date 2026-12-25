@@ -75,8 +75,9 @@ outside the perimeter that changed since launch, in the folder, the index or a c
   (`ready.py:63`) from a scratch folder (`:973-978`). The oracle's `cli` judges do not. The visual judge runs
   `claude -p … --allowedTools Read` with its cwd under the target (`skills/judge/score.py:508-512`); the text and
   rubric judge runs `claude -p … --output-format json` in the cwd it inherits, which is the target when the hook runs
-  it (`:697-700`). Both can load the target's settings, hooks and `CLAUDE.md`, which no pin covers
-  (`skills/ready/SKILL.md:377-379`). They inherit the hook's environment (`stop-hook.sh:72-74`), the unattended
+  it (`:697-700`). Both can load the target's `CLAUDE.md` and `.claude/settings.local.json`, which no pin covers
+  (`skills/ready/SKILL.md:377-379`); only `.claude/settings.json` is pinned and compared (`ready.py:213-216`), and the
+  worker never loads the local file (`--setting-sources project`, `ready.py:1630`). They inherit the hook's environment (`stop-hook.sh:72-74`), the unattended
   signal included; whether a judge session then fires the target's Stop hook, and so servo's gate, is unverified. The
   Copilot judge is already read-only (`skills/_common/copilot_eval.py:15-19`).
 - **(c) CI makes no base comparison.** `servo-gate` runs the head's own gate (`templates/servo-gate.yml:18`). v1's
@@ -149,13 +150,17 @@ scored against what was approved at run start, and add three things, one slice e
    against the pull request's base. It never fails on content, does not run the base's oracle and leaves the gate's
    exit as it is. CODEOWNERS review stays the control.
 
-Residuals, stated: no stop on a listed change (Option C); no sandbox (Option G); no weakening check (Option H); and
-everything `skills/ready/SKILL.md:361-381` lists as not covered, such as weaker tests or test settings and a script
+Residuals, stated: no stop on a listed change (Option C); no sandbox (Option G); no weakening check (Option H); a
+script that rewrites the ready artifact `.servo/ready/<goal>.json` in place, since it is git-ignored plain data
+(`skills/init/SKILL.md:118`), outside the Stop hook's comparison (`NOT_CODE`, `skills/ready/ledger.py:81`) and loaded
+with no integrity check (`ready.py:1068-1076`): rewritten pins pass `verify_pins` (`:1339-1362`), so the next
+`launch` needs no `check` (a script that deletes it is caught, 045-01); and everything `skills/ready/SKILL.md:361-381` lists as not covered, such as weaker tests or test settings and a script
 that changes a file and puts it back.
 
 ## Consequences
 
-**Easier:** an oracle that a run weakened and committed cannot reach the next run unseen. A judge scores the same way
+**Easier:** an oracle that a run weakened and committed cannot reach the next run through `check` and `approve`
+unseen. A judge scores the same way
 in a launched run as in a person's shell. A reviewer sees on the pull request which approved files changed.
 
 **Harder:**

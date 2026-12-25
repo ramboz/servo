@@ -20,8 +20,12 @@ compared with the goal's last approved artifact, whose pins and scoring code `la
 
 1. Before it writes the new artifact, `check` compares the pins and scoring code it computed with those of the goal's
    last approved artifact. It prints one line on stderr for each approved file that was added, changed or removed,
-   with a diff summary, and records the same lines in the artifact as `changed_since_approval`. With no earlier
-   approval, or with nothing changed, the list is empty and stderr is as today.
+   with a diff summary, and records the same lines in the artifact as `changed_since_approval`. With nothing changed,
+   the list is empty and stderr is as today. With no earlier approval, the list is empty too, unless the run ledger
+   already holds a `launch` entry for the goal (`skills/ready/ledger.py:533`): then `check` and `approve` print
+   `ready: no approval to compare with: <goal> was launched before` and record it in the artifact, since the approved
+   artifact was deleted. This only reads the ledger. A goal never launched, and one launched with its artifact in
+   place, print nothing new.
 2. A summary says `added`, `removed`, or `changed` with the lines added and removed. For `oracle.sh` it also names
    each part that changed: `THRESHOLD` with its old and new value, `COMPONENTS` with the names added or removed, a
    named `# SEED:` block, or the rest. `THRESHOLD` lowered from 0.9 to 0.7 prints
