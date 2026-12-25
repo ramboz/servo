@@ -4,6 +4,7 @@
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -112,7 +113,9 @@ def test_the_other_hosts_are_told_no_limit(target, tmp_path, host, args):
         limit(target, minutes)
         approved(target, tmp_path)
         out = launch(target, host, *args)
-        printed.append(words(out) and out.stdout.replace(ledger_of(target)[-1]["run_id"], "ID"))
+        said = words(out) and out.stdout.replace(ledger_of(target)[-1]["run_id"], "ID")
+        # The hash of the files at launch (bug 024): the limit is in one of them.
+        printed.append(re.sub(r"SERVO_LAUNCH_FILES=\S+", "", said))
     assert printed[0] == printed[1]
     if host == "codex":
         assert shlex.split(printed[1])[-3:] == ["codex", "exec", "Make tests pass."]
@@ -302,6 +305,9 @@ def test_an_older_target_is_served_without_the_command(current, tmp_path):
 
 
 def test_a_target_without_a_ledger_gets_no_command(target, tmp_path):
+    for name in ("ledger.py", "stop-hook.sh"):
+        (target / ".servo" / name).unlink()
+    commit(target)
     approved(target, tmp_path)
     assert not [a for a in words(launch(target, "claude", *BUDGET)) if ready.TIME_LEFT in a]
 

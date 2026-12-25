@@ -308,7 +308,8 @@ def test_a_policy_may_name_both_hosts_forms(target, tmp_path):
     with_commands(target, "python3 -m pytest", "python3 -m pytest -q tests", "pytest")
     approved(target, tmp_path)
     argv = argv_of(launch(target, "copilot", *CREDITS))
-    assert "shell(pytest)" in argv and "python3" not in " ".join(argv)
+    assert "shell(pytest)" in argv
+    assert "python3" not in " ".join(argv[argv.index("copilot"):])
     claude = flag_value(argv_of(launch(target, "claude", "--budget-usd", "1")), "--settings")
     assert "Bash(python3 -m pytest -q tests)" in claude and "Bash(pytest)" in claude
 
