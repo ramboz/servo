@@ -8,17 +8,21 @@ servo reads what a pull request claims from its files and its title. There are n
 
 ## Acceptance Criteria
 
-1. A pull request that sets a slice from `ready` to `done` claims that slice. The files in its `tests:`, taken from main, must pass.
+1. A pull request that sets a slice from `ready` to `done` claims that slice. The files in its `tests:`, taken from main, are run and must
+   pass, also when nothing but the status changed.
 2. The claim is refused if the slice isn't `ready` on main (it is missing, or `draft`), has no `tests:` on main, or names a file that main
    doesn't have. The message says to merge the plan first.
 3. If those tests already pass on main, the claim holds and the job says "nothing was left to build". An earlier slice may have done the work.
 4. In a claimed slice, only the `status` line and a `## Notes` section may differ from main. Changing "at most 10" to "at most 20" in a
-   criterion is refused.
+   criterion is refused. Together with code, a slice that isn't claimed may not differ at all.
 5. A pull request claims a bug fix when its title starts with `fix`, as in `fix: …` or `fix(money): …`, and it changes code. `fixture: …`
-   doesn't. Then at least one test file that it adds or changes must fail on main's code by a failed assertion, and pass with the fix.
-6. An import error, a time-out or no tests found on main's code is not that proof. The job says which it was.
+   doesn't. Then at least one of the `tests` that it adds or changes must fail on main's code, and pass with the fix.
+6. It has to fail as a test, which the report calls a failure. A file that can't be loaded, for instance for an import error, a time-out, or no test
+   run on main's code is not that proof. The job says which it was.
 7. A pull request that claims two slices has to prove both.
 8. One that claims nothing passes this part, and the job says "nothing claimed". People's small changes need no slice.
 9. One whose author is in `workers` has to claim exactly one slice or a bug fix. The exception is one that changes no code and adds a proposed
    decision: that is a worker that stopped, and it passes with the line "stopped: 0063 is proposed".
-10. A fix that changes only docs, tests or owner files needs no proof.
+10. A fix that changes no code, such as one of a flaky test, needs no proof.
+11. Changing the title of an open pull request runs the check again: `chore: …` that becomes `fix: …` then has to be proven.
+12. `servo check` in a checkout takes `--title` and `--author`. Without them it says that it could not tell whether this is a fix or a worker's.

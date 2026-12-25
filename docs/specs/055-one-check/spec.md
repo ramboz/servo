@@ -19,8 +19,10 @@ A workflow that calls `ramboz/servo/check`, and one file at the root:
 {
   "setup": "python3 -m pip install -q pytest ruff",
   "checks": {"unit": "python3 -m pytest -q tests", "lint": "ruff check ."},
-  "run_tests": "python3 -m pytest -q {files}",
+  "run_tests": "python3 -m pytest -q --junitxml={report} {files}",
   "owner_files": ["servo.json", "acceptance/**", ".github/**", "conftest.py", "pytest.ini", "pyproject.toml"],
+  "docs": ["docs/**"],
+  "tests": ["tests/**"],
   "owners": ["ramboz"],
   "workers": [],
   "timeout_minutes": 10,
@@ -28,14 +30,17 @@ A workflow that calls `ramboz/servo/check`, and one file at the root:
 }
 ```
 
-`checks` run on every change of code. `run_tests` runs the test files that servo names. Slices, decisions and their statuses are read from
+`checks` run on every change of code or tests. `run_tests` runs the test files that servo names and writes a JUnit report, which most test
+runners can, so that servo reads what ran and doesn't guess from an exit code. Slices, decisions and their statuses are read from
 the project's files as jig writes them: a slice names its acceptance tests in `tests:`. `owner_files` also has to hold whatever can
 change how the test runner works, as the last three do here for pytest.
 
 ## Words used here
 
 - **main:** the branch that the pull request goes to, whatever its name.
-- **Plan:** a pull request that changes owner files and `docs/`, and nothing else.
+- **Docs:** the files that `docs` matches. A project with its specs elsewhere, as in jig ADR-0088, lists those folders too.
+- **Plan:** a pull request that changes owner files and docs, and nothing else.
+- **Code:** everything that is not an owner file, docs or one of the project's `tests`.
 - **Not known:** servo could not find out. It fails the check and says why, apart from what did fail.
 
 ## Slices
@@ -63,7 +68,7 @@ At most 700 lines of Python for the check, against about 11,600 in `skills/` tod
 - Unattended runs, the worker's own identity, a cap per run and a limit per day: phase 2, in hopper.
 - Merging by risk, hidden scenarios: phase 4.
 - Moving a servo 0.x or 1 beta project to this: phase 3.
-- Changing the judge. A project can call it as one of its `checks`.
+- Changing how the judge judges. Slice 06 only lets it run without the machinery around it.
 - Other forges than GitHub.
 - Looking for tests that were removed or weakened outside `acceptance/`. The review looks at that (055-04).
 
@@ -78,6 +83,8 @@ needs its idea in phase 2.
   when the check still runs; the rest needs branch rules. Today only jig has rules on `main`.
 - **You can't approve your own pull request on GitHub**, and agents still work under your account. Until the worker has its own (phase 2),
   "the owner's review" is a habit and not a lock.
+- **A change can hide what it is.** A bug fix titled `chore: …` gets no proof and no review; the job says "nothing claimed", and the
+  owner sees that before merging. Once workers have their own account (phase 2), theirs have to claim something.
 - **The reviewer in CI only reads.** The one in the comparison could also run the code. Slice 04 measures what that costs.
 
 ## For the owner

@@ -37,5 +37,6 @@ held up work that was right. Once it refused to start a slice whose bug an earli
 - The check defends against shortcuts and mistakes. Code written to deceive runs in the same job as the tests, so a person or a
   policy still decides to merge.
 - If accepted, this replaces for v1 the ADRs on what goes: 0002 and 0006 (gate and stop hook contracts), 0022 and 0023 (the spec oracle),
-  0029 (readiness), 0051 (run ledger and repeat-failure stop). ADRs on the judge and on packaging stand.
+  0029 (readiness), 0051 (run ledger and repeat-failure stop), and 0014 to 0016, 0018, 0021, 0036 and 0050 as far as they put
+  compiling an oracle or a suitability verdict before the work. ADRs on the judge and on packaging stand.
 - Spending is capped per run by whoever starts it (hopper, phase 2), not by servo.
