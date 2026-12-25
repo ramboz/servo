@@ -1,5 +1,5 @@
 ---
-status: draft
+status: ready
 ---
 
 # 055-02: A slice or a bug fix is proven
@@ -21,8 +21,8 @@ servo reads what a pull request claims from its files and its title. There are n
    run on main's code is not that proof. The job says which it was.
 7. A pull request that claims two slices has to prove both.
 8. One that claims nothing passes this part, and the job says "nothing claimed". People's small changes need no slice.
-9. One whose author is in `workers` has to claim exactly one slice or a bug fix. The exception is one that changes no code and adds a proposed
+9. One whose branch matches `workers` has to claim exactly one slice or a bug fix. The exception is one that changes no code and adds a proposed
    decision: that is a worker that stopped, and it passes with the line "stopped: 0063 is proposed".
 10. A fix that changes no code, such as one of a flaky test, needs no proof.
 11. Changing the title of an open pull request runs the check again: `chore: …` that becomes `fix: …` then has to be proven.
-12. `servo check` in a checkout takes `--title` and `--author`. Without them it says that it could not tell whether this is a fix or a worker's.
+12. `servo check` in a checkout takes `--title`, and reads the branch by itself. Without a title it says that it could not tell whether this is a fix.

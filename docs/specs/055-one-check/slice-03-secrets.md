@@ -1,5 +1,5 @@
 ---
-status: draft
+status: ready
 ---
 
 # 055-03: No secret goes in

@@ -1,5 +1,5 @@
 ---
-status: draft
+status: ready
 ---
 
 # Spec 055: one check, run by main's rules
@@ -24,11 +24,14 @@ A workflow that calls `ramboz/servo/check`, and one file at the root:
   "docs": ["docs/**"],
   "tests": ["tests/**"],
   "owners": ["ramboz"],
-  "workers": [],
+  "workers": ["hopper/**"],
   "timeout_minutes": 10,
   "review": {"model": "<full model name>", "max_usd": 0.5}
 }
 ```
+
+`workers` names the branches on which an unattended worker's changes arrive. The worker acts under the owner's login for now, so the
+branch tells them apart, and only hopper can push it.
 
 `checks` run on every change of code or tests. `run_tests` runs the test files that servo names and writes a JUnit report, which most test
 runners can, so that servo reads what ran and doesn't guess from an exit code. Slices, decisions and their statuses are read from
@@ -51,13 +54,14 @@ change how the test runner works, as the last three do here for pytest.
 | 02 | [A slice or a bug fix is proven](slice-02-proof.md) | 01, jig 160-03 |
 | 03 | [No secret goes in](slice-03-secrets.md) | 01 |
 | 04 | [A fresh review, at most twice](slice-04-review.md) | 02 |
-| 05 | [Pilot on hopper](slice-05-pilot.md) | 02, 03, 04, jig 160-01 to 160-03 |
+| 05 | [Pilot on a demo repo, then hopper](slice-05-pilot.md) | 02, 03, 04, jig 160-01 to 160-03 |
 | 06 | [The old machinery goes](slice-06-remove-the-old.md) | 05 |
 
 ## Where it is built
 
-On `v1-lean`, cut from `v1-poc` at 69357da. No tag, no release, and `v1-poc` and `main` don't change. Until slice 06 the old
-servo stays in the tree. Pull requests to `v1-lean` go through `jig-check`, as today.
+On `v1-lean`, cut from `v1-poc` at 69357da, with commits straight to the branch. No tag, no release, and `v1-poc` and `main` don't change.
+Until slice 06 the old servo stays in the tree. The order of work across the four repos is in
+[the plan](https://github.com/ramboz/jig/blob/v3-lean/docs/lean/plan.md).
 
 ## Size
 
@@ -65,7 +69,7 @@ At most 700 lines of Python for the check, against about 11,600 in `skills/` tod
 
 ## Not in scope
 
-- Unattended runs, the worker's own identity, a cap per run and a limit per day: phase 2, in hopper.
+- Unattended runs, keeping the worker away from logins, a cap per run and a limit per day: hopper.
 - Merging by risk, hidden scenarios: phase 4.
 - Moving a servo 0.x or 1 beta project to this: phase 3.
 - Changing how the judge judges. Slice 06 only lets it run without the machinery around it.
@@ -81,14 +85,14 @@ needs its idea in phase 2.
 
 - **The workflow file comes from the pull request**, so a change to it can switch the check off or fake it. Slice 01 refuses such a change
   when the check still runs; the rest needs branch rules. Today only jig has rules on `main`.
-- **You can't approve your own pull request on GitHub**, and agents still work under your account. Until the worker has its own (phase 2),
-  "the owner's review" is a habit and not a lock.
+- **You can't approve your own pull request on GitHub**, and agents work under your account, so a rule that asks for your approval would lock
+  you out. What counts as your approval is your merge. A worker can't merge, as it has no login.
+- **A program that uses your login can do what you can.** That holds for the session that builds this, too.
 - **A change can hide what it is.** A bug fix titled `chore: …` gets no proof and no review; the job says "nothing claimed", and the
-  owner sees that before merging. Once workers have their own account (phase 2), theirs have to claim something.
-- **The reviewer in CI only reads.** The one in the comparison could also run the code. Slice 04 measures what that costs.
+  owner sees that before merging. On a branch in `workers`, a change has to claim something.
+- **The reviewer only reads.** The one in the comparison could also run the code. Slice 04 measures what that costs.
 
-## For the owner
+## What the owner decided
 
-1. **Accept ADR-0055?** Slices 01 to 05 add the new check beside the old servo. Slice 06 needs the decision accepted first.
-2. **What pays for the review in CI?** Proposed: an API key made only for this, with a monthly limit set at the provider. A Claude
-   subscription token also works technically, but uses the same allowance as your own sessions. Needed at slice 04.
+2026-12-25: ADR-0055 and slices 01 to 05 are approved. The review runs on the owner's computer first. Slice 06 waits until the owner has tried
+the demo.

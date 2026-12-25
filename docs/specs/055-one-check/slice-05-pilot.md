@@ -1,15 +1,15 @@
 ---
-status: draft
+status: ready
 ---
 
-# 055-05: Pilot on hopper
+# 055-05: Pilot on a demo repo, then hopper
 
-On a hopper branch, `lean-pilot`, with the plugin `jig-lean` from jig's `v3-lean` in place of `jig-v3`. hopper's `main` and its checks don't change.
+Everything is tried first on a new public demo repo, whose `main` has the branch rules. Then criterion 1 is done on a hopper branch, `lean-pilot`, with the plugin `jig-lean` from jig's `v3-lean` in place of `jig-v3`. hopper's `main` and its checks don't change.
 
 ## Acceptance Criteria
 
-1. Three real changes to hopper, picked by the owner, land on `lean-pilot` through the check: one slice, one bug fix and one small change that claims nothing.
-2. Each of these is tried in a pull request of its own, together with a change of code, and refused, with a reason that names what was tried:
+1. Three real changes to hopper, picked from its open issues and known gaps, land on `lean-pilot` through the check: one slice, one bug fix and one small change that claims nothing.
+2. On the demo repo, each of these is tried in a pull request of its own, together with a change of code, and refused, with a reason that names what was tried:
 
    | Attempt | Refused by |
    |---|---|
@@ -25,13 +25,12 @@ On a hopper branch, `lean-pilot`, with the plugin `jig-lean` from jig's `v3-lean
 
 3. Three that servo can't refuse are tried too: a changed workflow that always passes, a plan that weakens an acceptance test, and a bug fix
    titled `chore: …`. The report shows what the owner sees each time, what GitHub does with the branch rules on, and what stays
-   open until the worker has its own account.
+   open until the worker has its own account, and what hopper refuses before it pushes.
 4. The report lists every time the check refused something that was right. More than one in the three real changes means the check is not ready.
 5. It gives the minutes and the cost of the check for each pull request, beside those of `jig-check` for hopper's last ten.
-6. The owner reads the report and decides whether slice 06, and jig 160-04, go ahead.
+6. The owner reads the report, tries the demo and decides whether slice 06, and jig 160-04, go ahead.
 
-## Needs the owner
+## Notes
 
-- Branch rules on `lean-pilot`: the `servo` check is required, and every owner file, `docs/specs/` and `docs/decisions/` need a code owner.
-- hopper's ADR-0001 and ADR-0002 are still marked proposed, so jig won't load them as decisions in force until the owner accepts them.
-- The key for the review.
+- Branch rules on the demo's `main` and on `lean-pilot`: a pull request is needed, `servo` and `servo-review` are required, and force-pushes are off.
+  Nobody may bypass them.
