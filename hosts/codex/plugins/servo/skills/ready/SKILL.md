@@ -210,7 +210,8 @@ more; a judged component makes its model calls again), `--bg`, Codex (unless
 `--allow-codex`), `spend_ceiling_exhausted`, `spend_ceiling_changed`, `bad_spend_ceiling`
 and `repeat_failure`. For Claude also `no_launch_policy`, `project_allows_edits`,
 `no_timeout_command` and `jig_changed`; for Copilot `copilot_version`, `copilot_path_rule`,
-`copilot_command`, `copilot_home`, `copilot_hooks`, `oracle_changes_files` and `no_file_list`; `bad_launch_policy` for Claude and Copilot; `launch_policy_changed` for
+`copilot_command`, `copilot_home`, `copilot_hooks`, `oracle_changes_files`, `no_file_list` and
+`no_usage_folder` (the folder of its usage file, which `launch` makes, cannot be made); `bad_launch_policy` for Claude and Copilot; `launch_policy_changed` for
 every host (see "What a worker may run").
 
 Claude: `env PEGBOARD_UNATTENDED=1 PEGBOARD_RUN_ID=<id> SERVO_APPROVED_PINS=<hashes> timeout …

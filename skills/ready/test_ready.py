@@ -473,10 +473,40 @@ def test_copilot_launch_reports_usage_to_a_file_the_ledger_settles_from(target, 
     usage = argv[argv.index("--usage-output-file") + 1]
     (entry,) = ledger_of(target)
     assert entry["usage_file"] == usage and entry["reserved"] == pytest.approx(41.005)
-    Path(usage).parent.mkdir(parents=True, exist_ok=True)
+    assert Path(usage).parent.is_dir()  # bug 026: nothing else makes it
     Path(usage).write_text(json.dumps({"totalNanoAiu": 9e9}))
     status = json.loads(run("spend", "status", "--target", str(target)).stdout)
     assert status["runs"][0]["settled"] == 9.0 and status["spent"]["credits"] == 9.0
+
+
+def test_a_launch_that_cannot_make_the_usage_folder_holds_no_budget(target, tmp_path):
+    """Bug 026."""
+    approved(target, tmp_path)
+    (target / ".git/servo/usage").write_text("in the way")
+    proc = launch(target, "copilot", "--credits", "40")
+    assert proc.returncode == 2 and "refused (no_usage_folder)" in proc.stderr, proc.stderr
+    assert proc.stdout == "" and ledger_of(target) == []
+    assert launch(target, "claude", "--budget-usd", "1").returncode == 0  # it needs none
+
+
+def test_a_claude_launch_makes_no_usage_folder(target, tmp_path):
+    approved(target, tmp_path)
+    assert launch(target, "claude", "--budget-usd", "1").returncode == 0
+    assert [p.name for p in (target / ".git/servo").iterdir()] == ["ledger.jsonl"]
+
+
+def test_the_usage_folder_stays_out_of_git(target, tmp_path, monkeypatch):
+    """Bug 026: the ledger may be in the repository. An untracked usage file would count as
+    uncommitted work (bug 010), and as a file that a later run must leave as it is (bug 024)."""
+    monkeypatch.setenv("SERVO_LEDGER", str(target / "led/ledger.jsonl"))
+    approved(target, tmp_path)
+    argv = launch(target, "copilot", "--credits", "40").stdout.split()
+    usage = Path(argv[argv.index("--usage-output-file") + 1])
+    assert usage.parent == target / "led/usage" and usage.parent.is_dir()
+    usage.write_text("{}")
+    seen = subprocess.run(["git", "-C", str(target), "status", "--porcelain", "-uall"],
+                          capture_output=True, text=True, check=True).stdout
+    assert "led/ledger.jsonl" in seen and "usage" not in seen
 
 
 def test_copilot_launch_trusts_the_folder_for_that_run(target, tmp_path):

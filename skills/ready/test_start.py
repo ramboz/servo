@@ -297,6 +297,27 @@ def test_the_owners_ledger_is_used_from_the_worktree(ready, host, tmp_path, monk
     assert json.loads(record.read_text())["root"] == str(other.resolve())
 
 
+@pytest.mark.parametrize("own_ledger", [False, True])
+def test_copilot_can_write_its_usage_from_another_worktree(ready, host, tmp_path, monkeypatch,
+                                                           own_ledger):
+    """Bug 026: a Copilot that makes no folder still leaves a usage file to settle from."""
+    if own_ledger:
+        monkeypatch.setenv("SERVO_LEDGER", str(tmp_path / "all/ledger.jsonl"))
+    command = printed(ready)
+    stub = host / "copilot"
+    stub.write_text(stub.read_text().replace("    sys.exit(7)", """\
+    try:
+        with open(sys.argv[sys.argv.index("--usage-output-file") + 1], "w") as out:
+            json.dump({"totalNanoAiu": 9e9}, out)
+    except FileNotFoundError:
+        sys.exit(8)"""))
+    proc = start(command, worktree(ready), host)
+    assert proc.returncode == 0, proc.stderr
+    book = ledger.ledger_path(ready)
+    (run,) = (r for r in ledger.runs(ledger.reconcile(book)).values() if r["kind"] == "launch")
+    assert run["settled"] == 9.0
+
+
 def test_a_target_in_a_folder_of_the_repository(ready, host, tmp_path):
     """The command starts in the same folder of the worktree, and compares the whole of it."""
     repo = tmp_path / "repo"

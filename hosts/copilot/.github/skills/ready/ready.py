@@ -1719,6 +1719,14 @@ def cmd_launch(args) -> int:
                    "--target", str(target), "--goal", args.goal, "--", *command]
     else:
         command = ["codex", "exec", objective]
+    if usage_file:  # before the budget is reserved (bug 026)
+        folder = Path(usage_file).parent
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            ignore_dir(folder)  # the ledger may be in the repository
+        except OSError as exc:
+            raise Refusal("no_usage_folder", "cannot make the folder for Copilot's usage file "
+                          f"({exc})") from exc
     ledger.append(book, {"kind": "launch", "run_id": run_id, "goal": args.goal,
                          "host": args.host, "unit": unit, "reserved": reserved,
                          "fingerprint": fingerprint(objective, data.get("pins") or {}),
