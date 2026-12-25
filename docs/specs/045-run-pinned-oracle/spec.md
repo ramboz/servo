@@ -6,7 +6,7 @@ status: draft
 
 ## Why
 
-[ADR-0054](../../decisions/adr-0054-run-pinned-oracle.md) (Proposed) keeps the worker out of its oracle and scores
+[ADR-0054](../../decisions/adr-0054-run-pinned-oracle.md) (Accepted) keeps the worker out of its oracle and scores
 it against what was approved at run start. v1 already does most of that:
 
 - `ready launch` grants a Claude worker an allowlist under `dontAsk` and a Copilot worker allow and deny rules with a

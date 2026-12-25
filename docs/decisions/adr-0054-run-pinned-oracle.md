@@ -1,18 +1,17 @@
 ---
-status: Proposed
+status: Accepted
 ---
 
 # ADR-0054: Keep the worker out of its oracle, and score against what was approved at run start
 
 ## Status
 
-Proposed (2026-12-25). Re-anchored on v1 from main's ADR-0054 (Accepted 2026-12-24,
-[`71e2da9`](https://github.com/ramboz/servo/blob/71e2da9/docs/decisions/adr-0054-run-pinned-oracle.md)), for the
-owner to re-accept after a fresh frame critique of this text. The aim is unchanged: the worker cannot change the
+Accepted (2026-12-25), re-accepted by the owner on v1. Re-anchored on v1 from main's ADR-0054 (Accepted 2026-12-24,
+[`71e2da9`](https://github.com/ramboz/servo/blob/71e2da9/docs/decisions/adr-0054-run-pinned-oracle.md)). The aim is unchanged: the worker cannot change the
 check that judges it, and every score uses what was approved when the run started. Most of that already exists on
 v1, built another way; this record says where, and decides the three things v1 still lacks. Main's critique record
-reviewed the 0.x design and is not carried; it stays at `71e2da9`. On v1, five frame critiques found needs-changes,
-each fixed in its own commit on the port branch, and the sixth passed.
+reviewed the 0.x design and is not carried; it stays at `71e2da9`. Frame critique on v1 by fresh reviewers: five
+rounds found needs-changes, each fixed in its own commit on the port branch, and the sixth passed.
 
 History: on main the owner chose (2026-12-24) to "rewrite around three layers (runner write policy at launch, pin to
 the run's start commit, judge weakening check) plus CI's configured base" (main's ADR-0054, Open questions).

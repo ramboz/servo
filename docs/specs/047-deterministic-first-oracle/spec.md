@@ -6,7 +6,7 @@ status: draft
 
 ## Why
 
-[ADR-0052](../../decisions/adr-0052-deterministic-components-gate-judges.md) (Proposed) decides that test results
+[ADR-0052](../../decisions/adr-0052-deterministic-components-gate-judges.md) (Accepted) decides that test results
 come before any judge. Today the oracle scores every component and averages (`templates/oracle.sh.template:57-93`),
 and `judge.py install` puts the judge first (`skills/_common/fidelity_eval.py:397-409`). At the shipped defaults a
 judge score can turn red tests into a pass: tests plus the judge pass on a judge score of 1.0, and tests plus lint

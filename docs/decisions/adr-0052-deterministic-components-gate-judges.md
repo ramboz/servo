@@ -1,19 +1,19 @@
 ---
-status: Proposed
+status: Accepted
 ---
 
 # ADR-0052: Deterministic components gate judged components
 
 ## Status
 
-Proposed (2026-12-25). Re-anchored on v1 from main's ADR-0052 (Accepted 2026-12-21,
+Accepted (2026-12-25), re-accepted by the owner on v1. Re-anchored on v1 from main's ADR-0052 (Accepted 2026-12-21,
 [`71e2da9`](https://github.com/ramboz/servo/blob/71e2da9/docs/decisions/adr-0052-deterministic-components-gate-judges.md)).
 The decision is main's Option G, a green-tests floor plus a skip of the judges once the deterministic results decide
 a fail, with one rule added on v1: a turn that skipped the judges does not count toward the Stop hook's plateau
 (clause 8, owner 2026-12-25). Otherwise only the anchors moved, to v1's `init.py`, `judge.py` and `gate.py`, and the
-loop, heartbeat and variant-race consumers went with the code v1 deleted. The owner re-accepts it after a fresh frame
-critique of this text. On v1, two frame critiques found needs-changes: the first's three findings changed the text
-(clause 8, Options H and I), the second's two were accuracy fixes that leave the decision as it is. Main's critique
+loop, heartbeat and variant-race consumers went with the code v1 deleted. Frame critique on v1 by fresh reviewers:
+two rounds found needs-changes; the first's three findings changed the text (clause 8, Options H and I), and the
+second's two were accuracy fixes that leave the decision as it is. Main's critique
 record reviewed the 0.x text and is not carried; it stays at `71e2da9`.
 
 Built by [spec 047](../specs/047-deterministic-first-oracle/spec.md). Investigation record: jig
