@@ -11,7 +11,8 @@ Proposed (2026-12-25). Re-anchored on v1 from main's ADR-0054 (Accepted 2026-12-
 owner to re-accept after a fresh frame critique of this text. The aim is unchanged: the worker cannot change the
 check that judges it, and every score uses what was approved when the run started. Most of that already exists on
 v1, built another way; this record says where, and decides the three things v1 still lacks. Main's critique record
-reviewed the 0.x design and is not carried; it stays at `71e2da9`.
+reviewed the 0.x design and is not carried; it stays at `71e2da9`. On v1, five frame critiques found needs-changes,
+each fixed in its own commit on the port branch, and the sixth passed.
 
 History: on main the owner chose (2026-12-24) to "rewrite around three layers (runner write policy at launch, pin to
 the run's start commit, judge weakening check) plus CI's configured base" (main's ADR-0054, Open questions).
