@@ -13,19 +13,22 @@ ledger and `override` stay as they are, and no human act is added.
 
 "Approved files" are what `check` pins and records today: its `pins` and its `scoring_code` (`:213-243`). They are
 compared with the goal's last approved artifact, whose pins and scoring code `launch` verifies before a run
-(`verify_pins`, `:1339-1362`). The artifact holds hashes only (`sha256_file`, `:76-77`;
+(`verify_pins`, `:1339-1362`). A goal with no approval of its own is compared, for the target-wide files (`oracle.sh`,
+the components, the judged configs and the scoring code, `:151-152`, `:213-227`), with the newest approved artifact of
+any goal in `.servo/ready/`: those files are shared by every goal, and `--goal` defaults to the slice id
+(`skills/ready/SKILL.md:37`), so a run's change usually reaches another goal's `check` first. The artifact holds hashes only (`sha256_file`, `:76-77`;
 `skills/ready/ledger.py:101-117`), so a summary also needs the approved content.
 
 ## Acceptance Criteria
 
 1. Before it writes the new artifact, `check` compares the pins and scoring code it computed with those of the goal's
-   last approved artifact. It prints one line on stderr for each approved file that was added, changed or removed,
+   last approved artifact or, for a goal with none, the target-wide ones with the newest approved artifact of any goal. It prints one line on stderr for each approved file that was added, changed or removed,
    with a diff summary, and records the same lines in the artifact as `changed_since_approval`. With nothing changed,
-   the list is empty and stderr is as today. With no earlier approval, the list is empty too, unless the run ledger
-   already holds a `launch` entry for the goal (`skills/ready/ledger.py:533`): then `check` and `approve` print
-   `ready: no approval to compare with: <goal> was launched before` and record it in the artifact, since the approved
-   artifact was deleted. This only reads the ledger. A goal never launched, and one launched with its artifact in
-   place, print nothing new.
+   the list is empty and stderr is as today. With no approval of any goal, the list is empty too, unless the run ledger
+   already holds a `launch` entry for any goal of the target (`skills/ready/ledger.py:533`): then `check` and
+   `approve` print `ready: no approval to compare with: this target was launched before` and record it in the
+   artifact, since the approved artifacts were deleted. This only reads the ledger. A target never launched, and one
+   launched with its artifacts in place, print nothing new.
 2. A summary says `added`, `removed`, or `changed` with the lines added and removed. For `oracle.sh` it also names
    each part that changed: `THRESHOLD` with its old and new value, `COMPONENTS` with the names added or removed, a
    named `# SEED:` block, or the rest. `THRESHOLD` lowered from 0.9 to 0.7 prints
@@ -49,5 +52,9 @@ compared with the goal's last approved artifact, whose pins and scoring code `la
      `oracle.sh changed (+0 -1): COMPONENTS removed b`.
    - A run that changes no approved file: `check` lists nothing, and its stderr and `approve`'s output are as today.
    - After the 0.7 run, a second `check` with no `approve` between prints the same line.
+   - Goal A's run lowers `THRESHOLD` to 0.7 and commits; then goal B, another slice never approved, is checked:
+     `check --goal B` lists `oracle.sh changed (+1 -1): THRESHOLD 0.9 -> 0.7`, compared with A's approval, beside
+     what B's own slice adds.
+   - Every artifact in `.servo/ready/` deleted after a launch: `check` prints the no-approval line.
 7. `skills/ready/SKILL.md` says what `check` and `approve` list, and that a listed change still releases the
    repeat-failure stop, so the list is what the owner reads before `approve`.

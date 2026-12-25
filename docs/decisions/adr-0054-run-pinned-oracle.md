@@ -68,7 +68,9 @@ outside the perimeter that changed since launch, in the folder, the index or a c
   `:1182`). An oracle that now passes gets `oracle_already_passes` (`:190-194`), so the verdict is not `ready`
   (`compose`, `:1036-1046`) and `approve` refuses it (`:1211-1212`). A weakening that still fails there but makes the
   next run easier is not caught: a `THRESHOLD` lowered but not yet reached, a dropped component, a loosened judged
-  config. `check` computes fresh pins and overwrites the goal's artifact (`:1149`, `:1192-1201`), ADR-0051 releases
+  config. `oracle.sh`, the components, the judged configs and the scoring code belong to the whole target, not to one
+  goal (`ready.py:151-152`, `:213-227`), and `--goal` defaults to the slice id (`skills/ready/SKILL.md:37`), so the
+  next `check` is often another goal's. `check` computes fresh pins and overwrites the goal's artifact (`:1149`, `:1192-1201`), ADR-0051 releases
   the repeat-failure stop on the pin change (`adr-0051-v1-repeat-failure-stop.md:47-50`), and `approve` only flips
   `approval_status` (`:1213`), showing nothing.
 - **(b) The oracle's own judges load the target's host config.** The readiness judge runs with `JUDGE_ISOLATION`
@@ -140,7 +142,8 @@ scored against what was approved at run start, and add three things, one slice e
 
 1. **`check` and `approve` list the approved files changed since the last approval (045-01).** Before it writes the
    new artifact, `check` compares what it would pin with the goal's last approved artifact, whose pins `launch`
-   verifies, and lists each approved file that was added, changed or removed, with a diff summary. `approve` prints
+   verifies; for a goal with no approval of its own, the target-wide files are compared with the newest approved
+   artifact of any goal in `.servo/ready/`. It lists each approved file that was added, changed or removed, with a diff summary. `approve` prints
    the same list before it approves. `check` never re-pins silently. ADR-0051, the run ledger and `override` stay as
    they are: a listed change still releases the repeat-failure stop, and the owner who approves it has seen it.
 2. **The oracle's own `claude -p` judges load nothing from the target (045-02),** modelled on `JUDGE_ISOLATION`,
@@ -186,7 +189,7 @@ in a launched run as in a person's shell. A reviewer sees on the pull request wh
 
 ## Kill criteria
 
-1. **A silent re-pin.** A run launches with pins that hold a file as an earlier run of the goal left it, and no
+1. **A silent re-pin.** A run launches with pins that hold a file as an earlier run in the target left it, and no
    `check` or `approve` showed that change. Expected: zero. Above zero, 045-01 has a hole; fix it first.
 2. **Approving the list is a reflex.** A launched run passes on a weakening that `check` and `approve` listed
    before it, and the owner, shown that list again, would not have approved it. Expected: zero. Above zero, revisit
