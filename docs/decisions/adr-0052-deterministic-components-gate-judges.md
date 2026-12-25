@@ -12,7 +12,9 @@ The decision is main's Option G, a green-tests floor plus a skip of the judges o
 a fail, with one rule added on v1: a turn that skipped the judges does not count toward the Stop hook's plateau
 (clause 8, owner 2026-12-25). Otherwise only the anchors moved, to v1's `init.py`, `judge.py` and `gate.py`, and the
 loop, heartbeat and variant-race consumers went with the code v1 deleted. The owner re-accepts it after a fresh frame
-critique of this text. Main's critique record reviewed the 0.x text and is not carried; it stays at `71e2da9`.
+critique of this text. On v1, two frame critiques found needs-changes: the first's three findings changed the text
+(clause 8, Options H and I), the second's two were accuracy fixes that leave the decision as it is. Main's critique
+record reviewed the 0.x text and is not carried; it stays at `71e2da9`.
 
 Built by [spec 047](../specs/047-deterministic-first-oracle/spec.md). Investigation record: jig
 [R-002](https://github.com/ramboz/jig/blob/v3-poc/docs/research/R-002-claude-code-verification-assessment.md),
