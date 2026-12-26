@@ -26,3 +26,22 @@ status: ready
 11. A pull request that changes only docs and claims nothing (055-02) passes without running the checks, and the job says so.
 12. `servo check --base origin/main` in a checkout gives the same result for the same code, so an agent can look before it pushes. What it
     can't know there, such as the review, it lists as "not checked here".
+
+## Notes
+
+- `check/servo_check/__init__.py` says who is trusted. servo compares main with the *merge* of the pull request into it, made in memory with
+  `git merge-tree`, so a checkout behind main gets the same answer as GitHub's merge. Needs git 2.41. A conflict is not known.
+- A test that a slice on main names in `tests:` is an owner file, wherever it is. `servo.json` and `.github/workflows/**` always are.
+- Each test file is run on its own, so every test in the report belongs to it. Runners name files too differently to tell them apart.
+- A plan that would leave main with a `servo.json` that isn't valid is refused: after it, every pull request would fail, the repair too.
+- A key in `servo.json` that servo doesn't know is refused, as a mistyped `workers` would switch a rule off in silence.
+- Tests that pass although the command ends with another exit code than 0 are not known.
+- On a worker's branch the rules for owner files, decisions and slices hold without code changes too. Otherwise "stopped" (055-02, 9)
+  would be a way to change a plan.
+- A process that leaves its process group outlives a time-out. Criterion 7 holds for the group.
+- Added for hopper spec 004, at the coordinator's request, not in the criteria:
+  - `--static` settles all that needs no code to run, and runs nothing. It says that the tests were not run, and exits with 3, never 0,
+    when it refused nothing. In `--json` the verdict is then `pass` with `"static": true`.
+  - `--json` prints one object on stdout: `verdict` (`pass`, `fail`, `unknown`), `static`, `claims` (`slices`, and `fix`, which is `null`
+    without a title), `stopped` (the id of the proposed decision, or `null`), `reasons` and `not_checked`. The lines go to stderr.
+  - `--head` takes a commit or a branch that need not be checked out. The branch's name comes from it, or from `--branch` for a commit.

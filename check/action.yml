@@ -1,0 +1,16 @@
+name: servo
+description: Judges a pull request by the rules on the branch it goes to.
+runs:
+  using: composite
+  steps:
+    # GitHub's merge of the pull request, with all of main's history, and no login left behind for the project's commands.
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - shell: bash
+      env:  # never in the command itself: a title or a branch name can hold shell code
+        BASE: ${{ github.base_ref }}
+        BRANCH: ${{ github.head_ref }}
+        TITLE: ${{ github.event.pull_request.title }}
+      run: exec python3 -I "$GITHUB_ACTION_PATH/servo" check --base="refs/remotes/origin/$BASE" --branch="$BRANCH" --title="$TITLE"

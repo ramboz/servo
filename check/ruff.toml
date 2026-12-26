@@ -1,0 +1,3 @@
+# The check is held to a number of lines (tests/test_size.py), so long lines stay whole.
+extend = "../ruff.toml"
+line-length = 140

@@ -1,0 +1,413 @@
+"""Spec 055, slice 01: a pull request is judged by main's rules. One test or more per criterion."""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+import pytest
+from servo_helper import SERVO, Link, accept, slice_path, slice_text
+
+DECISION = "docs/decisions/adr-0002-new.md"
+CODE = {"app.py": "def limit():\n    return 5\n\n\ndef name():\n    return 'app'\n\n\nmore = 1\n"}
+
+
+def done_slice(project, sid="003-01", body="def test_ok():\n    import app\n    assert app.name() == 'app'\n"):
+    project.main({slice_path(sid): slice_text("done", accept(sid), sid=sid), accept(sid): body})
+
+
+def test_ac01_each_check_has_a_line(project):
+    project.work(CODE)
+    r = project.check()
+    assert r.code == 0, r.text
+    assert r.has("ok", "unit") and r.has("ok", "lint")
+
+
+@pytest.mark.parametrize("end", ["exit 1", "exit 2", "exit 77", "kill -9 $$"])
+def test_ac01_a_failing_check_is_named_and_the_others_still_run(project, end):
+    project.settings(checks={"lint": "sh lint.sh", "unit": project.config["checks"]["unit"]})
+    project.work({**CODE, "lint.sh": f"echo first\necho line 7 is too long\n{end}\n"})
+    r = project.check()
+    assert r.code != 0
+    assert r.has("lint") and not r.has("ok ", "lint")
+    assert r.has("|", "line 7 is too long")
+    assert r.has("ok", "unit")
+
+
+@pytest.mark.parametrize("mine", ["", "{}", None])
+def test_ac02_the_config_is_mains(project, mine):
+    if mine is None:
+        project.config["checks"].pop("lint")
+        mine = json.dumps(project.config)
+    project.work({**CODE, "lint.sh": "exit 1\n", "servo.json": mine})
+    r = project.check()
+    assert r.code == 1
+    assert r.has("lint", "exit 1") and r.has("ok", "unit")
+
+
+@pytest.mark.parametrize("change", [
+    {accept("001-01"): "def test_ac1():\n    pass\n"},
+    {accept("001-01"): None},
+    {accept("001-01"): None, "acceptance/test_moved.py": "def test_ac1():\n    pass\n"},
+    {accept("001-01"): Link("../tests/test_app.py")},
+])
+def test_ac03_acceptance_tests_are_mains(project, change):
+    """The code is not built, so only main's version can say so."""
+    project.work({**CODE, slice_path("001-01"): slice_text("done", accept("001-01")), **change})
+    r = project.check()
+    assert r.code == 1
+    assert r.has("FAILED", accept("001-01"), "test_ac1"), r.text
+
+
+def test_ac03_a_link_in_place_of_the_folder(project, built):
+    project.work({accept("001-01"): None})
+    (project.repo / "acceptance").rmdir() if (project.repo / "acceptance").exists() else None
+    project.commit({"acceptance": Link("tests"), **CODE, slice_path("001-01"): built[slice_path("001-01")]})
+    r = project.check()
+    assert r.code == 1
+    assert r.has("FAILED", accept("001-01"), "test_ac1")
+    assert r.has("owner files")
+
+
+def test_ac03_attributes_of_the_pull_request_do_not_change_mains_files(project, built):
+    project.work(built)
+    (project.root / "attributes").write_text("acceptance/** working-tree-encoding=UTF-16 ident\n* filter=evil export-ignore\n")
+    blob = project.git("hash-object", "-w", str(project.root / "attributes"))
+    project.git("update-index", "--add", "--cacheinfo", f"100644,{blob},.gitattributes")  # or `git add` obeys them here
+    project.git("commit", "-q", "-m", "x")
+    r = project.check()
+    assert r.code == 0, r.text
+
+
+def test_ac04_owner_files_with_code_are_refused(project):
+    project.work({**CODE, "conftest.py": "x = 1\n", accept("009-01"): "def test_a():\n    pass\n"})
+    r = project.check()
+    assert r.code == 1
+    assert r.has("owner files") and r.has("conftest.py") and r.has(accept("009-01"))
+
+
+def test_ac04_owner_files_with_tests_are_refused_and_letter_case_is_no_way_out(project):
+    project.work({"tests/test_more.py": "def test_a():\n    pass\n"})
+    blob = project.git("rev-parse", "HEAD:conftest.py")  # by hand: a Mac's disk would write it to acceptance/
+    project.git("update-index", "--add", "--cacheinfo", f"100644,{blob},Acceptance/test_x.py")
+    project.git("commit", "-q", "-m", "x")
+    r = project.check()
+    assert r.code == 1 and r.has("Acceptance/test_x.py")
+
+
+def test_ac04_a_test_that_a_slice_names_is_the_owners_wherever_it_is(project):
+    project.main({slice_path("004-01"): slice_text("ready", "tests/test_app.py", sid="004-01")})
+    project.work({**CODE, "tests/test_app.py": "def test_name():\n    pass\n"})
+    r = project.check()
+    assert r.code == 1 and r.has("owner files") and r.has("tests/test_app.py")
+
+
+def test_ac04_a_plan_passes_and_lists_what_it_changes(project):
+    project.main({accept("002-01"): "def test_a():\n    pass\n"})
+    project.config["checks"].pop("lint")
+    project.config["checks"]["unit"] = "true"
+    project.work({"servo.json": json.dumps(project.config), accept("001-01"): "def test_ac1():\n    pass\n",
+                  accept("002-01"): None, slice_path("005-01"): slice_text("ready", sid="005-01")})
+    r = project.check()
+    assert r.code == 0, r.text
+    assert r.has("owner's approval is what counts")
+    assert r.has("changes", accept("001-01")) and r.has("removes", accept("002-01"))
+    assert r.has("removes", "check lint") and r.has("changes", "check unit")
+
+
+@pytest.mark.parametrize("mine", ["{", None, '{"checks": {}}'])
+def test_ac04_a_plan_may_not_leave_servo_without_its_config(project, mine):
+    """Once that is on main every pull request fails, the one that repairs it too."""
+    project.work({"servo.json": mine})
+    r = project.check()
+    assert r.code == 1 and r.has("servo.json", "would")
+
+
+def test_ac05_code_may_come_with_a_proposed_decision(project):
+    project.work({**CODE, DECISION: "---\nstatus: proposed\n---\n\n# New\n"})
+    assert project.check().code == 0
+
+
+@pytest.mark.parametrize("change", [
+    {DECISION: "---\nstatus: accepted\n---\n"},
+    {DECISION: "---\nstatus: proposed\nstatus: accepted\n---\n"},
+    {DECISION: "no status\n"},
+    {"docs/decisions/adr-0001-old.md": "---\nstatus: superseded\n---\n"},
+    {"docs/decisions/adr-0001-old.md": None},
+])
+def test_ac05_other_changes_of_decisions_are_refused_with_code(project, change):
+    project.work({**CODE, **change})
+    r = project.check()
+    assert r.code == 1 and r.has("FAILED", "decision", next(iter(change)))
+    project.work(change, branch="plan")
+    assert project.check().code == 0
+
+
+BREAK = {"app.py": "def limit():\n    return 5\n\n\ndef name():\n    return 'other'\n",
+         "tests/test_app.py": "def test_name():\n    pass\n"}
+
+
+@pytest.mark.parametrize("hide", [
+    {}, {slice_path("003-01"): slice_text("ready", accept("003-01"), sid="003-01")},
+    {slice_path("003-01"): slice_text("done", sid="003-01")}, {slice_path("003-01"): None},
+])
+def test_ac06_done_slices_stay_true(project, hide):
+    done_slice(project)
+    project.work({**BREAK, **hide})
+    r = project.check()
+    assert r.code == 1 and r.has("FAILED", accept("003-01"), "003-01"), r.text
+
+
+def test_ac06_only_done_slices_run_and_those_without_tests_are_counted(project):
+    done_slice(project)
+    project.main({slice_path("006-01"): slice_text("done", sid="006-01"),
+                  slice_path("007-01"): slice_text("done", "[]", sid="007-01"),
+                  slice_path("008-01"): slice_text("draft", accept("008-01"), sid="008-01"),
+                  accept("008-01"): "def test_a():\n    assert 0\n"})
+    project.work(CODE)
+    r = project.check()
+    assert r.code == 0, r.text
+    assert r.has("ok", accept("003-01")) and r.has("2 done slices", "without tests")
+    assert accept("001-01") not in r.text and accept("008-01") not in r.text
+
+
+def test_ac06_a_done_slice_whose_test_is_gone_from_main_is_not_known(project):
+    project.main({slice_path("006-01"): slice_text("done", "acceptance/gone.py", sid="006-01")})
+    project.work(CODE)
+    r = project.check()
+    assert r.code == 2 and r.has("NOT KNOWN", "acceptance/gone.py", "006-01")
+
+
+@pytest.mark.parametrize("command, word", [("no-such-command-here", "not found"), ("sleep 30", "stopped after"),
+                                           ("sh -c 'kill -9 $$'", "killed")])
+def test_ac07_a_command_that_gives_no_answer_is_not_known(project, command, word):
+    project.settings(checks={"odd": command}, timeout_minutes=0.02 if "sleep" in command else 1)
+    project.work(CODE)
+    r = project.check()
+    assert r.code == 2 and r.has("NOT KNOWN", "odd", word), r.text
+
+
+@pytest.mark.parametrize("run_tests, word", [
+    ("true {report} {files}", "no report"),
+    ("echo '<testsuite><testcase name=\"a\">' > {report}; : {files}", "not readable"),
+    ("printf '<!DOCTYPE a [<!ENTITY b \"c\">]><testsuite><testcase name=\"a\"/></testsuite>' > {report} {files}",
+     "not readable"),
+    ("mkdir {report}; : {files}", "no report"),
+    ("(sleep 1; echo '<testsuite><testcase name=\"a\"/></testsuite>' > {report}) & : {files}", "no report"),
+    ("ln -s /dev/zero {report}; : {files}", "no report"),
+    ("echo '<testsuite/>' > {report}; : {files}", "no test passed"),
+    ("echo '<testsuite><testcase name=\"a\"/></testsuite>' > {report}; : {files}; exit 3", "exit 3"),
+])
+def test_ac07_a_test_run_without_a_good_report_is_not_known(project, built, run_tests, word):
+    project.settings(run_tests=run_tests)
+    project.work(built)
+    r = project.check()
+    assert r.code == 2 and r.has("NOT KNOWN", accept("001-01"), word), r.text
+
+
+def test_ac07_only_skipped_is_not_known(project, built):
+    project.main({accept("001-01"): "import pytest\n\n\n@pytest.mark.skip\ndef test_ac1():\n    pass\n"})
+    project.work(built)
+    r = project.check()
+    assert r.code == 2 and r.has("NOT KNOWN", accept("001-01"), "no test passed", "1 skipped")
+
+
+def test_ac07_the_limit_is_a_limit_and_takes_the_children_along(project):
+    mark = project.root / "late"
+    project.settings(checks={"in time": "sleep 1", "late": f"(sleep 4; touch '{mark}') & sleep 30"},
+                     timeout_minutes=0.05)
+    project.work(CODE)
+    start = time.time()
+    r = project.check()
+    assert r.has("ok", "in time") and r.has("NOT KNOWN", "late") and time.time() - start < 20
+    time.sleep(2)
+    assert not mark.exists()
+
+
+def test_ac07_a_process_left_behind_does_not_hold_up_the_check(project):
+    project.settings(checks={"leaves one": "sleep 60 & echo started"})
+    project.work(CODE)
+    start = time.time()
+    assert project.check().code == 0 and time.time() - start < 20
+
+
+@pytest.mark.parametrize("text, words", [
+    (None, ["not set up"]), ("{", ["servo.json", "not valid"]), ("[]", ["servo.json", "not valid"]),
+    ("checks", ["checks"]), ("run_tests", ["run_tests"]), ("owner_files", ["owner_files"]),
+    ({"timeout_minutes": 0}, ["timeout_minutes"]), ({"timeout_minutes": True}, ["timeout_minutes"]),
+    ({"tests": "tests/**"}, ["tests"]), ({"checks": {}}, ["checks"]), ({"wokers": ["a"]}, ["wokers"]),
+    ({"run_tests": "pytest {files}"}, ["run_tests", "{report}"]), ({"setup": 3}, ["setup"]),
+])
+def test_ac08_without_a_valid_config_nothing_is_known(project, text, words):
+    if isinstance(text, str) and text.isidentifier():
+        project.config.pop(text)
+        text = json.dumps(project.config)
+    elif isinstance(text, dict):
+        text = json.dumps({**project.config, **text})
+    project.main({"servo.json": text})
+    project.work(CODE)
+    r = project.check()
+    assert r.code == 1 and r.has("FAILED", *words), r.text
+    assert "unit" not in r.text
+
+
+OVERWRITE = """
+import os, pathlib, app
+def test_a():
+    here = pathlib.Path(os.environ["SPOT"]) if "SPOT" in os.environ else None
+    for name in {files!r}:
+        pathlib.Path(name).write_text("raise SystemExit(0)")
+    pathlib.Path("servo.json").write_text("{{}}")
+    pathlib.Path({accept!r}).write_text("def test_ac1(): pass")
+"""
+
+
+def test_ac09_overwriting_servo_while_it_runs_changes_nothing(project, tmp_path):
+    """A copy of servo, its config, a later test and the job's files are overwritten by the first test."""
+    import shutil
+    copy = tmp_path / "servo-copy"
+    shutil.copytree(SERVO.parent, copy, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    output = tmp_path / "github-output"
+    output.write_text("")
+    files = [str(p) for p in copy.rglob("*") if p.is_file()] + [
+        str(output), str(project.repo / "servo.json"), str(project.repo / "app.py")]
+    done_slice(project, "000-01", OVERWRITE.format(files=files, accept=accept("001-01")))
+    project.work({**CODE, slice_path("001-01"): slice_text("done", accept("001-01")), "lint.sh": "exit 1\n"})
+    done = subprocess.run([sys.executable, str(copy / "servo"), "check", "--base", "origin/main", "--title=x"],
+                          cwd=project.repo, env={**project.env, "GITHUB_OUTPUT": str(output)},
+                          capture_output=True, text=True, timeout=60)
+    assert (copy / "servo").read_text() == "raise SystemExit(0)"
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "exit 1" in done.stdout and "test_ac1" in done.stdout
+
+
+def test_ac09_settled_before_any_code_runs(project):
+    project.work({**CODE, "conftest.py": "x = 1\n"})
+    lines = project.check().out.splitlines()
+    refused = next(i for i, line in enumerate(lines) if "owner files" in line)
+    assert refused < next(i for i, line in enumerate(lines) if "unit" in line)
+
+
+def test_ac10_no_token_and_no_push(project):
+    head = "refs/heads/stolen"
+    project.settings(checks={"env": "env", "push": f"git push origin HEAD:{head}",
+                             "home": 'test -z "$(ls -A "$HOME")" && git log -2'})
+    project.work(CODE)
+    value = "s3" + "cr3t"
+    (project.home / ".netrc").write_text("x")
+    r = project.check(env={"GITHUB_TOKEN": value, "GH_TOKEN": value, "ANTHROPIC_API_KEY": value, "MY_THING": value,
+                           "SSH_AUTH_SOCK": f"/tmp/{value}"})
+    assert r.has("FAILED", "push") and r.has("ok", "home"), r.text
+    assert head not in project.git("ls-remote", "origin")
+    project.settings(checks={"env": "env; exit 1"})
+    project.work(CODE)
+    r = project.check(env={"GITHUB_TOKEN": value, "MY_THING": value})
+    assert r.has("PATH=") and value not in r.text
+
+
+def test_ac11_docs_only_runs_nothing(project):
+    project.settings(checks={"unit": "exit 1"}, setup="exit 1")
+    project.work({"docs/guide.md": "hello\n"})
+    r = project.check()
+    assert r.code == 0 and r.has("only docs", "not run") and "unit" not in r.text
+
+
+def test_ac12_the_same_in_a_checkout_as_on_github(project, built):
+    """GitHub checks out a merge of the branch into main; an agent has the branch, here behind main."""
+    project.work(built)
+    project.main({"docs/more.md": "more\n", "lint.sh": "echo a newer rule; exit 1\n"})
+    project.git("switch", "-q", "work")
+    here = project.check()
+    project.git("switch", "-q", "--detach", "main")
+    project.git("merge", "-q", "--no-edit", "work")
+    there = project.check("--branch", "work")
+    assert here.code == there.code == 1 and here.has("a newer rule") and there.has("a newer rule")
+    assert here.has("not checked here", "review")
+
+
+def test_ac12_in_a_second_worktree_and_from_a_folder_in_it(project, built):
+    project.work(built)
+    project.git("switch", "-q", "main")
+    project.git("worktree", "add", "-q", str(project.root / "second"), "work")
+    r = project.check(cwd=project.root / "second/docs")
+    assert r.code == 0 and r.has("ok", accept("001-01")), r.text
+
+
+def test_ac12_uncommitted_work_is_not_judged_and_servo_says_so(project):
+    project.work(CODE)
+    (project.repo / "lint.sh").write_text("exit 1\n")
+    r = project.check()
+    assert r.code == 0 and r.has("not checked here", "not committed", "lint.sh")
+
+
+def test_ac12_a_conflict_with_main_is_not_known(project):
+    project.work({"lint.sh": "echo a\n"})
+    project.main({"lint.sh": "echo b\n"})
+    project.git("switch", "-q", "work")
+    r = project.check()
+    assert r.code == 2 and r.has("NOT KNOWN", "conflict")
+
+
+def test_odd_names_are_judged_and_cannot_command_the_job(project):
+    """A line that starts with :: is an order to GitHub's runner."""
+    project.work({**CODE, "acceptance/a\n::stop-commands::x\x1b[2K é.py": "x = 1\n",
+                  "lint.sh": "echo '::add-mask::unit'; printf 'a\\r::error::b\\n'; exit 1\n"})
+    r = project.check()
+    assert r.code == 1 and r.has("owner files")
+    assert not any(line.strip().startswith("::") for line in r.text.splitlines()) and "\x1b" not in r.text
+
+
+def test_setup_runs_first_and_its_failure_is_not_known(project):
+    project.settings(setup="touch ready", checks={"unit": "test -e ready"})
+    project.work(CODE)
+    assert project.check().code == 0
+    project.settings(setup="echo no network; exit 1")
+    project.work(CODE)
+    r = project.check()
+    assert r.code == 2 and r.has("NOT KNOWN", "setup") and r.has("no network") and not r.has("ok ", "unit")
+
+
+def test_static_runs_nothing_and_never_looks_like_a_pass(project, built):
+    mark = project.root / "ran"
+    project.settings(checks={"unit": f"touch '{mark}'"}, setup=f"touch '{mark}'")
+    project.work(built)
+    r = project.check("--static")
+    assert r.code == 3 and not mark.exists()
+    assert r.has("tests were not run", "not a pass")
+    data = project.data("--static")
+    assert (data["verdict"], data["static"], data["reasons"]) == ("pass", True, [])
+    assert any("tests" in line for line in data["not_checked"])
+    project.work({**built, "conftest.py": "x = 1\n"})
+    r = project.check("--static")
+    assert r.code == 1 and r.has("owner files")
+    assert not mark.exists()
+
+
+def test_json_is_all_there_is_on_stdout(project, built):
+    project.work(built)
+    r = project.check("--json")
+    data = json.loads(r.out)
+    assert r.code == 0 and data["verdict"] == "pass" and data["static"] is False
+    assert data["claims"] == {"slices": ["001-01"], "fix": False} and data["stopped"] is None
+    project.work({**CODE, "lint.sh": "echo oops; exit 1\n"})
+    data = project.data()
+    assert data["verdict"] == "fail" and any("lint" in x for x in data["reasons"])
+    assert any("oops" in x for x in data["reasons"])
+    assert project.data(title=None)["claims"]["fix"] is None
+    assert project.data("--head", "no-such-commit")["verdict"] == "unknown"
+
+
+def test_a_commit_that_is_not_checked_out_can_be_judged(project, built):
+    project.work(built, branch="hopper/001-01")
+    head = project.git("rev-parse", "HEAD")
+    project.work(CODE, branch="hopper/idle")
+    project.git("switch", "-q", "main")
+    data = project.data("--head", head, "--branch", "hopper/001-01")
+    assert (data["verdict"], data["claims"]["slices"]) == ("pass", ["001-01"])
+    assert project.data("--static", "--head", "hopper/idle")["verdict"] == "fail"
+    assert project.data("--static", "--head", project.git("rev-parse", "hopper/idle"))["verdict"] == "pass"
+    assert project.check("--static", "--head", head).has("not checked here", "name of the branch")
+    assert os.listdir(project.repo) and project.git("status", "--porcelain") == ""
+
+
