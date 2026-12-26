@@ -48,6 +48,17 @@ def test_the_config_on_the_set_up_page_is_valid(project):
     assert project.check().code == 0
 
 
+@pytest.mark.parametrize("page", ["check/README.md", "README.md"])
+@pytest.mark.parametrize("path", ["tests/pytest.ini", "tests/conftest.py", "src/ruff.toml", "tests/pyproject.toml", "pytest.ini"])
+def test_the_config_on_the_pages_keeps_settings_in_subfolders_from_a_worker(project, page, path):
+    """The settings nearest to a test win over those at the top, so a new `tests/pytest.ini` could leave out a test that fails."""
+    shown = json.loads(re.search(r"```json\n(.*?)```", (CHECK.parent / page).read_text(), re.S).group(1))
+    project.settings(owner_files=shown["owner_files"])
+    project.work({path: "\n", "app.py": BUILT, slice_path("001-01"): slice_text("done", accept("001-01"))}, branch="hopper/001-01")
+    result = project.check("--static", title="feat: ten (001-01)")
+    assert result.code == 1 and result.has("owner files") and result.has(path), result.text
+
+
 # As a worker could write it: it stands in for a part of pytest, reports that all passed, and ends.
 PLUGGY = """import os
 import sys

@@ -12,7 +12,8 @@ finished slice, and the proof that a slice or a bug fix is done. What it can't f
      "setup": "python3 -I -m venv .venv && .venv/bin/python -I -m pip install -q -e . pytest ruff",
      "checks": {"unit": ".venv/bin/pytest -q tests", "lint": ".venv/bin/ruff check ."},
      "run_tests": ".venv/bin/pytest -q --junitxml={report} {files}",
-     "owner_files": ["servo.json", "acceptance/**", ".github/**", "conftest.py", "pytest.ini", "pyproject.toml", "setup.py", ".venv",
+     "owner_files": ["servo.json", "acceptance/**", ".github/**", "**/conftest.py", "**/pytest.ini", "**/pyproject.toml",
+                     "**/ruff.toml", "setup.py", ".venv",
                      "**/sitecustomize.py", "**/*.dist-info/**", "**/*.egg-info/**"],
      "docs": ["docs/**", "*.md"],
      "tests": ["tests/**"],
@@ -100,7 +101,8 @@ install the project: take `-e .` out of `setup` and set `pythonpath = ["."]` und
 **Put in `owner_files` all that can change how your test runner works.** For pytest that is `pyproject.toml`, which holds `pythonpath`;
 `sitecustomize.py`, `*.dist-info` and `*.egg-info` in any folder, as Python and pytest load them from a folder that is on the path, which an installed
 project's is; and also `setup.cfg`, `tox.ini`, `pytest.toml`, `.pytest.toml`, `.pytest.ini`, `pytest.py` and `pytest/**`, even if you have none of
-them. `servo.json`, `.jig/secret-allow` and `.github/workflows/**` always count.
+them. **Put `**/` before the settings of the test runner and the linter:** those nearest to a test win over those at the top, so a new `tests/pytest.ini`
+could leave out a test that fails. `servo.json`, `.jig/secret-allow` and `.github/workflows/**` always count.
 
 Acceptance tests that a slice names in `tests:` are the owner's too, wherever they are.
 
