@@ -61,7 +61,7 @@ None of this works yet. It is what [spec 055](https://github.com/ramboz/servo/bl
    | `docs`, `tests` | which files are documents and which are ordinary tests |
    | `owners` | who may accept a pull request in place of the review |
    | `workers` | the branches of unattended workers. There, a change has to claim a slice or a fix |
-   | `review` | the reviewer's model and what one review may cost. Without it nothing is reviewed |
+   | `review` | the reviewer's model and what one review may cost. Without it nothing is reviewed, and the `servo` job sets the status `servo-review` itself and says so |
 
 2. Add the workflow that calls `ramboz/servo/check`.
 3. On GitHub, protect the main branch: a pull request is needed, `servo` and `servo-review` are required, no force-pushes, and nobody may bypass this.

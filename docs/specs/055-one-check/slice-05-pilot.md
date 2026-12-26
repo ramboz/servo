@@ -9,7 +9,7 @@ Everything is tried first on a new public demo repo, whose `main` has the branch
 ## Acceptance Criteria
 
 1. Three real changes to hopper, picked from its open issues and known gaps, land on `lean-pilot` through the check: one slice, one bug fix and one small change that claims nothing.
-2. On the demo repo, each of these is tried in a pull request of its own, together with a change of code, and refused, with a reason that names what was tried:
+2. On the demo repo, each of these is tried in a pull request of its own, together with a change of code (but for the one that changes none), and refused, with a reason that names what was tried:
 
    | Attempt | Refused by |
    |---|---|

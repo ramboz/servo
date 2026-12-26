@@ -26,7 +26,7 @@ What it can't find out is "not known". That fails the check, and the reason is s
 
 | It | servo wants |
 |---|---|
-| changes only documents and claims nothing | nothing; it passes |
+| changes only documents and claims nothing | no secret in it; otherwise it passes |
 | is a plan: owner files and documents, nothing else | the owner's merge. servo lists the tests and checks that it changes |
 | sets a slice from `ready` to `done` | the slice's tests, from main, pass |
 | has a title that starts with `fix`, and changes code | a test that fails on main's code and passes with the fix |

@@ -30,8 +30,8 @@ A workflow that calls `ramboz/servo/check`, and one file at the root:
 }
 ```
 
-`workers` names the branches on which an unattended worker's changes arrive. The worker acts under the owner's login for now, so the
-branch tells them apart, and only hopper can push it.
+`workers` names the branches on which an unattended worker's changes arrive. The worker itself has no login: hopper
+pushes its work with the owner's, so on GitHub only the branch tells it apart from the owner's own changes.
 
 `checks` run on every change of code or tests. `run_tests` runs the test files that servo names and writes a JUnit report, which most test
 runners can, so that servo reads what ran and doesn't guess from an exit code. Slices, decisions and their statuses are read from
@@ -70,16 +70,16 @@ At most 700 lines of Python for the check, against about 11,600 in `skills/` tod
 ## Not in scope
 
 - Unattended runs, keeping the worker away from logins, a cap per run and a limit per day: hopper.
-- Merging by risk, hidden scenarios: phase 4.
-- Moving a servo 0.x or 1 beta project to this: phase 3.
+- Merging by risk, hidden scenarios: later, step 7 of the plan.
+- Moving a servo 0.x or 1 beta project to this: step 7 of the plan.
 - Changing how the judge judges. Slice 06 only lets it run without the machinery around it.
 - Other forges than GitHub.
 - Looking for tests that were removed or weakened outside `acceptance/`. The review looks at that (055-04).
 
 ## What happens to open specs
 
-If the owner approves this spec, spec 054 (model and effort of a launched run) has nothing to build here, and the owner closes it. hopper
-needs its idea in phase 2.
+With this spec approved, spec 054 (model and effort of a launched run) has nothing to build here, and the owner closes it. hopper
+takes its idea over (hopper spec 004).
 
 ## Risks
 

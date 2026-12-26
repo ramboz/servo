@@ -41,7 +41,7 @@ It is not for finding out what to build, and it doesn't replace good tests.
 
 ## What servo will not become
 
-- Something that starts, steers or pays for agents. That is hopper.
+- Something that starts, steers or pays for the agents that build. That is hopper. servo starts only its reviewer, with a cap of its own.
 - A guide for how to write a plan. That is jig.
 - Something that merges.
 - A replacement for your test runner, your linter or GitHub's branch rules. It uses them.

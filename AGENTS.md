@@ -27,7 +27,7 @@ servo judges pull requests, hopper runs workers, gauge reports.
 | [Spec 055](docs/specs/055-one-check/spec.md) | The exact rules, slice by slice |
 
 These, the [README](README.md) and the [vision](docs/product-vision.md) are current. **All other pages in `docs/`, `CONTRIBUTING.md` and `CHANGELOG.md` describe
-servo 0.x or the v1 beta.** Don't follow them, and don't correct them.
+servo 0.x or the v1 beta.** Don't follow them, and don't correct them. The decisions that decisions.md calls kept are the exception.
 
 ## Where you may work
 
@@ -50,7 +50,7 @@ The plan replaces the old jig workflow on this branch.
 5. Set the slice to `done`. If the slice was wrong or silent somewhere, say what you chose under `## Notes`. Never weaken a criterion quietly.
 6. Commit in small steps, in conventional form with a scope, such as `feat(check): …`, and push to `v1-lean`.
 
-If the work goes against a decision that is kept, stop, and write the replacement you propose with `status: proposed`. Only the owner accepts it.
+If the work goes against a decision that is kept, stop, and write the replacement you propose with `status: proposed`. Only the owner accepts it, or the coordinator within the plan.
 
 **No old workflow here:** no `Jig-*` trailers, no `jig check`, no `jig teeth`, and no `oracle.sh` or `ready` for work on servo itself. `.claude/settings.json` still turns on the
 `jig-v3` plugin. Where its messages ask for trailers or a check, this file counts. If a hook refuses something, don't work around it: tell the owner.

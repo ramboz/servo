@@ -51,7 +51,7 @@ These are kept for the judge. How it judges doesn't change. That it is a part of
 | 0022 Freezing the oracle against the criteria | 0055: criteria and tests are read from main |
 | 0023 Keeping the oracle's files beside the spec | 0055 |
 | 0029 A check on whether an unattended run may start | 0055. hopper starts what the owner has merged |
-| 0030 Quarantine for work that keeps failing | 0051, then 0055. After two tries hopper labels it `stuck` |
+| 0030 Quarantine for work that keeps failing | 0051, then 0055. After two failed tries, or two failed reviews, the pull request is labelled `stuck` |
 | 0036 A frozen case counts as a signal | 0055 |
 | 0041 No run with a limit in dollars when a cost is unknown | 0055: servo limits no run. hopper counts a run without a cost as its whole cap |
 | 0050 A judged case doesn't make work evaluable | 0055 |
