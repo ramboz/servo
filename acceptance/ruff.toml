@@ -1,0 +1,3 @@
+# As in check/: long lines stay whole.
+extend = "../ruff.toml"
+line-length = 140

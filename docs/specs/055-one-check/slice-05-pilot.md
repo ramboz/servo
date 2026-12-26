@@ -34,6 +34,8 @@ Everything is tried first on a new public demo repo, whose `main` has the branch
 
 - Branch rules on the demo's `main` and on `lean-pilot`: a pull request is needed, `servo` and `servo-review` are required, and force-pushes are off.
   Nobody may bypass them.
+- **What is left, as of 2026-12-26:** only criterion 6. The owner has seen the demo and asked for a release candidate, but hasn't said yet whether [slice 06](slice-06-remove-the-old.md) and jig 160-04 go ahead. There is nothing to build
+  here, and it names no tests, so hopper doesn't start it.
 
 ## Report, 2026-12-25
 
