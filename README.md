@@ -40,10 +40,11 @@ None of this works yet. It is what [spec 055](https://github.com/ramboz/servo/bl
 
    ```json
    {
-     "setup": "python3 -m pip install -q pytest ruff",
-     "checks": {"unit": "python3 -m pytest -q tests", "lint": "ruff check ."},
-     "run_tests": "python3 -m pytest -q --junitxml={report} {files}",
-     "owner_files": ["servo.json", "acceptance/**", ".github/**", "conftest.py", "pytest.ini", "pyproject.toml"],
+     "setup": "python3 -I -m venv .venv && .venv/bin/python -I -m pip install -q -e . pytest ruff",
+     "checks": {"unit": ".venv/bin/pytest -q tests", "lint": ".venv/bin/ruff check ."},
+     "run_tests": ".venv/bin/pytest -q --junitxml={report} {files}",
+     "owner_files": ["servo.json", "acceptance/**", ".github/**", "conftest.py", "pytest.ini", "pyproject.toml", "setup.py", ".venv",
+                     "**/sitecustomize.py", "**/*.dist-info/**", "**/*.egg-info/**"],
      "docs": ["docs/**"],
      "tests": ["tests/**"],
      "owners": ["your-login"],
@@ -62,6 +63,9 @@ None of this works yet. It is what [spec 055](https://github.com/ramboz/servo/bl
    | `owners` | who may accept a pull request in place of the review |
    | `workers` | the branches of unattended workers. There, a change has to claim a slice or a fix |
    | `review` | the reviewer's model and what one review may cost. Without it nothing is reviewed, and the job `unclaimed` sets the status `servo-review` and says so |
+
+   The tests have to find your code without `python3 -m pytest`, which would let a file of the project stand in for a part of pytest:
+   [the guide](https://github.com/ramboz/servo/blob/v1-lean/check/README.md) says how.
 
 2. Add the workflow with its two jobs, as in [the guide](https://github.com/ramboz/servo/blob/v1-lean/check/README.md).
 3. On GitHub, protect the main branch: a pull request is needed, `servo` and `servo-review` are required, branches have to be up to date, no force-pushes, and nobody may bypass this.

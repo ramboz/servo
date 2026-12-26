@@ -295,3 +295,19 @@ def test_long_lines_made_to_be_slow_are_not(project):
     start = time.time()
     assert project.check("--static").code == 3
     assert time.time() - start < 20
+
+
+def test_ac02_neither_do_the_annotations_and_the_summary_on_github(project):
+    value = "gh" + "p_" + "a1B2" * 9
+    project.work({"app.py": f"KEY = '{value}'\n"})
+    summary = project.root / "summary.md"
+    r = project.check(env={"GITHUB_ACTIONS": "true", "GITHUB_STEP_SUMMARY": str(summary)})
+    assert r.code == 1 and r.has("::error", "secret") and value not in r.text + summary.read_text()
+
+
+def test_ac02_hiding_a_value_makes_no_command_for_the_runner(project):
+    """`##` before a hidden value would read `##[hidden]`, which the runner takes for a command."""
+    value = "gh" + "p_" + "a1B2" * 9
+    project.work({"app.py": f"KEY = '{value}'\n", f"##{value}": "x\n"})
+    r = project.check(env={"GITHUB_ACTIONS": "true"})
+    assert r.code == 1 and r.has("## [hidden]") and "##[" not in r.text, r.text

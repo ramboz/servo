@@ -106,7 +106,7 @@ def _owner_files(change: Change, worker: bool, report: Report) -> None:
         report.fail("changes owner files, which only a plan may: a pull request with nothing but those and docs, and not by "
                     "a worker", "\n".join(listed))
     elif owned:
-        report.say("a plan: the owner's approval is what counts. It", detail="\n".join(listed))
+        report.say("a plan: the owner's approval is what counts for the changes listed here", detail="\n".join(listed))
 
 
 def _decisions(change: Change, strict: bool, report: Report) -> list[str]:
@@ -136,7 +136,7 @@ def _slices(change: Change, strict: bool, report: Report) -> None:
         why = ("it is missing on main" if not old else f"on main it is {old.status or 'without a status'}, not ready"
                if old.status != "ready" else "it has no `tests:` on main" if not old.tests else
                f"main has no file {', '.join(gone)}" if gone else "")
-        report.say(f"claims slice {new.id}")
+        report.say(f"claims slice {new.id}" + ("" if change.kinds["code"] else ": no code was changed"))
         change.claimed.append((new.id, [] if why else old.tests))
         if why:
             report.fail(f"slice {new.id} can't be claimed: {why}. To build it, merge the plan first")

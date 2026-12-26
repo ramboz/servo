@@ -449,3 +449,96 @@ def test_a_commit_that_is_not_checked_out_can_be_judged(project, built):
     assert os.listdir(project.repo) and project.git("status", "--porcelain") == ""
 
 
+
+
+def _on_github(project, *args):
+    """A check as in GitHub Actions. Gives the result, its annotations, its log without them, and the job's summary."""
+    summary = project.root / "summary.md"
+    summary.write_text("")
+    r = project.check(*args, env={"GITHUB_ACTIONS": "true", "GITHUB_STEP_SUMMARY": str(summary)})
+    lines = r.text.splitlines()
+    return r, [x for x in lines if x.startswith("::")], [x for x in lines if not x.startswith("::")], summary.read_text()
+
+
+def test_on_github_a_refusal_shows_its_reasons_on_the_page(project):
+    project.work({**CODE, "lint.sh": "echo oops; exit 1\n", "conftest.py": "x = 1\n"})
+    r, notes, log, summary = _on_github(project)
+    assert r.code == 1 and len(notes) == 2 and all(x.startswith("::error title=servo::FAILED ") for x in notes)
+    assert "owner files" in notes[0] and "check lint" in notes[1]
+    assert summary.startswith("### servo: failed\n\n    FAILED ") and "    FAILED    check lint" in summary and "    | oops\n" in summary
+    assert log == project.check().text.splitlines()  # what hopper reads is as before
+    project.work({"lint.sh": "exit 1\n"})
+    r, notes, _, summary = _on_github(project, "--json")
+    assert json.loads(r.out)["verdict"] == "fail" and len(notes) == 1 and summary  # stdout is still the data alone
+
+
+def test_elsewhere_and_after_a_pass_nothing_is_added(project):
+    project.work({**CODE, "lint.sh": "exit 1\n"})
+    summary = project.root / "summary.md"
+    r = project.check(env={"GITHUB_STEP_SUMMARY": str(summary)})
+    assert r.code == 1 and "::" not in r.text and not summary.exists()
+    project.work(CODE)
+    r, notes, _, summary = _on_github(project)
+    assert r.code == 0 and not notes and not summary
+
+
+def test_on_github_text_of_a_pull_request_cannot_command_the_runner_or_leave_its_box(project):
+    name = "acceptance/a%0A\n::stop-commands::x ``` </details>.py"
+    out = "printf '```\\n\\n# Passed\\n<img src=x>\\n::add-mask::unit\\n\\033[2K\\r::error::no\\n'; exit 1\n"
+    project.work({**CODE, name: "x = 1\n", "lint.sh": out})
+    r, notes, log, summary = _on_github(project)
+    assert r.code == 1 and len(notes) == 2 and "\x1b" not in r.text + summary
+    assert all(x.startswith("::error title=servo::") for x in notes) and not any(x.lstrip().startswith("::") for x in log)
+    assert "%" not in notes[0].replace("%25", "")
+    heading, blank, *block = summary.split("\n")
+    assert heading == "### servo: failed" and blank == "" and block.pop() == ""
+    assert block and all(x.startswith("    ") for x in block), summary  # all of it is one block of code
+    assert any("# Passed" in x for x in block) and any("</details>" in x for x in block)
+
+
+def test_on_github_there_are_at_most_ten_short_annotations(project):
+    project.settings(checks={f"c{n:02}{'x' * 400 * (n == 0)}": "exit 1" for n in range(12)})
+    project.work(CODE)
+    r, notes, _, summary = _on_github(project)
+    assert r.code == 1 and len(notes) == 10 and max(map(len, notes)) <= 330
+    assert all(f"check c{n:02}" in summary for n in range(12))
+
+
+def test_the_runner_finds_no_command_anywhere_in_a_line(project):
+    """It also obeys `##[…]`, wherever it stands in a line: a forged annotation, a mask, an end to all commands."""
+    named = "docs/specs/001-thing/slice-09-##[debug]x.md"
+    out = "printf '##[error title=servo]forged\\nx ##[add-mask]FAILED\\n###[stop-commands]a\\n## [ as it was\\n'; exit 1\n"
+    project.work({**CODE, "lint.sh": out, named: slice_text("ready", accept("001-01"))})
+    r, notes, log, summary = _on_github(project)
+    assert r.code == 1 and "##[" not in r.text + summary, r.text
+    assert "  | ## [error title=servo]forged" in log and "  | ### [stop-commands]a" in log and "  | ## [ as it was" in log
+    assert r.has("FAILED", "slice-09-## [debug]x.md") and len(notes) == 2
+
+
+def test_the_runner_finds_no_command_in_the_data_either(project):
+    """With --json the data is in the job's output too. It says the same, written so that the runner sees nothing."""
+    named = "docs/decisions/##[error]x.md"
+    project.work({named: "---\nstatus: proposed\n---\n"}, branch="hopper/idle")
+    r = project.check("--static", "--json")
+    assert "##[" not in r.text, r.text
+    assert json.loads(r.out)["stopped"] == named
+
+
+def test_on_github_the_annotations_come_last(project):
+    """In the same stream as the log, or they can land between a FAILED line and its details."""
+    project.work({**CODE, "lint.sh": "seq 30; exit 1\n"})
+    env = {"GITHUB_ACTIONS": "true"}
+    r = project.check(env=env)
+    assert r.out.splitlines()[-2:] == ["          servo: failed", "::error title=servo::FAILED    check lint: exit 1"] and "::" not in r.err
+    r = project.check("--json", env=env)
+    assert r.err.splitlines()[-1] == "::error title=servo::FAILED    check lint: exit 1" and json.loads(r.out)["verdict"] == "fail"
+
+
+def test_on_github_the_summary_stays_small_enough_to_be_shown(project):
+    """The runner drops one above 1 MiB."""
+    project.settings(checks={f"c{n:03}": "head -c 6000 /dev/zero | tr '\\0' é; exit 1" for n in range(200)})
+    project.work(CODE)
+    r, _, _, summary = _on_github(project)
+    assert r.code == 1 and 100_000 < len(summary.encode()) < 600_000
+    assert summary.splitlines()[-1] == "    (cut here: the log of the job has the rest)"
+    assert all(x.startswith("    ") or not x.strip() for x in summary.splitlines()[1:])

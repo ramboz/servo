@@ -447,3 +447,17 @@ def test_a_name_with_spaces_and_quotes_is_one_file(project, built):
     project.work({**FIXED, ONE: slice_text("done", odd)})
     r = project.check()
     assert r.code == 0, r.text
+
+
+def test_ac01_a_claim_with_no_code_changed_is_said_to_be_one(project, built):
+    project.work(done())
+    r = project.check("--static")
+    assert r.has("claims", "001-01", "no code was changed"), r.text
+    project.work(built)
+    assert "no code was changed" not in project.check("--static").text
+
+
+def test_ac04_the_line_about_a_plan_reads_by_itself(project):
+    project.work({"conftest.py": "x = 1\n"})
+    r = project.check("--static")
+    assert "          a plan: the owner's approval is what counts for the changes listed here\n  | changes conftest.py\n" in r.text, r.text

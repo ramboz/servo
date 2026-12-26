@@ -16,3 +16,7 @@ Starts when ADR-0055 is accepted and the owner has read the pilot's report.
 5. servo's own pull requests to `v1-lean` are checked by its check at the branch's tip, not by the pull request's version of it.
 6. `README.md`, `AGENTS.md` and `docs/architecture.md` describe what is left, and what v1 no longer does.
 7. `v1-poc` and `main` are unchanged, and there is no new tag.
+
+## Notes
+
+- The limit of criterion 3 is 750 now, as the spec's Size section says.

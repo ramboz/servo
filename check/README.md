@@ -9,10 +9,11 @@ finished slice, and the proof that a slice or a bug fix is done. What it can't f
 
    ```json
    {
-     "setup": "python3 -m pip install -q pytest ruff",
-     "checks": {"unit": "python3 -m pytest -q tests", "lint": "ruff check ."},
-     "run_tests": "python3 -m pytest -q --junitxml={report} {files}",
-     "owner_files": ["servo.json", "acceptance/**", ".github/**", "conftest.py", "pytest.ini", "pyproject.toml"],
+     "setup": "python3 -I -m venv .venv && .venv/bin/python -I -m pip install -q -e . pytest ruff",
+     "checks": {"unit": ".venv/bin/pytest -q tests", "lint": ".venv/bin/ruff check ."},
+     "run_tests": ".venv/bin/pytest -q --junitxml={report} {files}",
+     "owner_files": ["servo.json", "acceptance/**", ".github/**", "conftest.py", "pytest.ini", "pyproject.toml", "setup.py", ".venv",
+                     "**/sitecustomize.py", "**/*.dist-info/**", "**/*.egg-info/**"],
      "docs": ["docs/**", "*.md"],
      "tests": ["tests/**"],
      "owners": ["your-login"],
@@ -76,11 +77,34 @@ finished slice, and the proof that a slice or a bug fix is done. What it can't f
 `owners` and `review` are for [the review](#the-review). In paths, `*` stays in one folder and `**` doesn't. The name of
 a folder means all in it.
 
-**Put in `owner_files` all that can change how your test runner works.** For pytest that is also `setup.cfg`, `tox.ini`, `pytest.toml`, `.pytest.toml`, `.pytest.ini`,
-`sitecustomize.py`, `pytest.py` and `pytest/**`, even if you have none of them. `servo.json`,
-`.jig/secret-allow` and `.github/workflows/**` always count.
+**Run pytest as the program `pytest`, not as `python3 -m pytest`.** The module form looks in the project's folder first, so a new file `pluggy.py` there
+is loaded instead of a part of pytest and can report every test as passed. Keep the `-I` in `setup` too, or a `pip.py` of the project is taken for pip.
+
+The program doesn't look in the project's folder, so say how the tests find your code. Install it, as `setup` does above with `-e .`, with this in
+`pyproject.toml` beside `[project]` with its `name` and `version`:
+
+```toml
+[build-system]  # without it, pip's older way puts the project's folder on the path during `setup`
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]  # leave this out if your code is under src/
+include = ["app*"]  # the package app and all below it
+```
+
+For a single file `app.py`, write `[tool.setuptools]` and `py-modules = ["app"]` there instead. Without either, setuptools stops at a project with
+`app/` beside `acceptance/`, and doesn't install a lone `app.py`. If you ship the project, the built package must keep the same files. Or don't
+install the project: take `-e .` out of `setup` and set `pythonpath = ["."]` under `[tool.pytest.ini_options]`. That is weaker: a new file such as
+`readline.py` in the folder is then loaded instead of Python's own, and can do the same as `pluggy.py` above.
+
+**Put in `owner_files` all that can change how your test runner works.** For pytest that is `pyproject.toml`, which holds `pythonpath`;
+`sitecustomize.py`, `*.dist-info` and `*.egg-info` in any folder, as Python and pytest load them from a folder that is on the path, which an installed
+project's is; and also `setup.cfg`, `tox.ini`, `pytest.toml`, `.pytest.toml`, `.pytest.ini`, `pytest.py` and `pytest/**`, even if you have none of
+them. `servo.json`, `.jig/secret-allow` and `.github/workflows/**` always count.
 
 Acceptance tests that a slice names in `tests:` are the owner's too, wherever they are.
+
+None of this stops code that is written to deceive, such as in the module that a test imports: the review and you are there for that.
 
 ## The review
 

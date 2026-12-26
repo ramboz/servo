@@ -17,10 +17,11 @@ A workflow that calls `ramboz/servo/check`, and one file at the root:
 
 ```json
 {
-  "setup": "python3 -m pip install -q pytest ruff",
-  "checks": {"unit": "python3 -m pytest -q tests", "lint": "ruff check ."},
-  "run_tests": "python3 -m pytest -q --junitxml={report} {files}",
-  "owner_files": ["servo.json", "acceptance/**", ".github/**", "conftest.py", "pytest.ini", "pyproject.toml"],
+  "setup": "python3 -I -m venv .venv && .venv/bin/python -I -m pip install -q -e . pytest ruff",
+  "checks": {"unit": ".venv/bin/pytest -q tests", "lint": ".venv/bin/ruff check ."},
+  "run_tests": ".venv/bin/pytest -q --junitxml={report} {files}",
+  "owner_files": ["servo.json", "acceptance/**", ".github/**", "conftest.py", "pytest.ini", "pyproject.toml", "setup.py", ".venv",
+                  "**/sitecustomize.py", "**/*.dist-info/**", "**/*.egg-info/**"],
   "docs": ["docs/**"],
   "tests": ["tests/**"],
   "owners": ["ramboz"],
@@ -36,7 +37,8 @@ pushes its work with the owner's, so on GitHub only the branch tells it apart fr
 `checks` run on every change of code or tests. `run_tests` runs the test files that servo names and writes a JUnit report, which most test
 runners can, so that servo reads what ran and doesn't guess from an exit code. Slices, decisions and their statuses are read from
 the project's files as jig writes them: a slice names its acceptance tests in `tests:`. `owner_files` also has to hold whatever can
-change how the test runner works, as the last three do here for pytest.
+change how the test runner works, as all after `.github/**` do here for pytest. pytest runs as a program, as `python -m pytest` would load a file of
+the project in place of a part of it. [The set-up page](../../../check/README.md) says what that takes in `pyproject.toml`.
 
 ## Words used here
 
@@ -65,9 +67,10 @@ Until slice 06 the old servo stays in the tree. The order of work across the fou
 
 ## Size
 
-At most 700 lines of Python for the check, without empty lines, against about 11,600 in `skills/` today, the judge included. The optional judge isn't
-counted in the 700. Nor is `servo review` (slice 04), which has 220 of its own: it is a command for the owner's computer and doesn't run in the check. The
-coordinator chose this on 2026-12-25, as slices 01 to 03 need 619. The review had 200 until its own review found more to take care of.
+At most 750 lines of Python for the check, without empty lines, against about 11,600 in `skills/` today, the judge included. The optional judge isn't
+counted in the 750. Nor is `servo review` (slice 04), which has 220 of its own: it is a command for the owner's computer and doesn't run in the check.
+The coordinator chose this on 2026-12-25, as slices 01 to 03 need 619. The review had 200 until its own review found more to take care of. It was 700
+until the reasons went onto the pull request's page: no room was left, and code was being squeezed to fit.
 
 ## Not in scope
 

@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+from contextlib import suppress
+
+SUMMARY = 500_000  # bytes. The runner drops a job's summary above 1 MiB
 
 
 def plain(text: str) -> str:
-    """One line with nothing in it that a terminal or GitHub's runner would obey."""
-    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+    """One line with nothing in it that a terminal or GitHub's runner would obey. The runner takes `##[…]` wherever it stands."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text).replace("##[", "## [")
 
 
 class Report:
@@ -48,6 +52,20 @@ class Report:
             (3, "nothing refused, but the tests were not run: this is not a pass") if self.static else (0, "passed"))
         self.say(f"servo: {last}")
         if self.as_json:
-            print(self.hide(json.dumps({"verdict": verdict, "static": self.static, "claims": self.claims, "stopped": self.stopped,
-                              "reasons": sum(self.found.values(), []), "not_checked": self.unseen})))
+            data = {"verdict": verdict, "static": self.static, "claims": self.claims, "stopped": self.stopped,
+                    "reasons": sum(self.found.values(), []), "not_checked": self.unseen}
+            print(self.hide(json.dumps(data)).replace("##[", "##\\u005b"), flush=True)  # the same data, with nothing for the runner
+        if os.environ.get("GITHUB_ACTIONS") == "true" and (reasons := sum(self.found.values(), [])):
+            self._on_the_page(reasons, last)
         return code
+
+    def _on_the_page(self, reasons: list[str], last: str) -> None:
+        """For the pull request's page, on GitHub. The text can be the pull request's: `%` would start an escape, and an indented
+        block stays text. The annotations come last and in the log's stream, or they can land between a line and its details."""
+        for line in [x for x in reasons if not x.startswith("  | ")][:10]:
+            print("::error title=servo::" + line[:300].replace("%", "%25"), file=sys.stderr if self.as_json else sys.stdout, flush=True)
+        block = "".join(f"    {x}\n" for x in reasons).encode()
+        if len(block) > SUMMARY:
+            block = block[:SUMMARY] + b"\n    (cut here: the log of the job has the rest)\n"
+        with suppress(KeyError, OSError), open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            summary.write(f"### servo: {last}\n\n" + block.decode(errors="ignore"))

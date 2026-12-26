@@ -39,3 +39,14 @@ jig's scan moves here with its rules (`v3/plugin/jig/scan.py` in jig).
 - History that was cut off by a shallow fetch is not known, if a commit of the pull request is where it was cut.
 - The scan runs before the config is read for anything, so also without a valid `servo.json`.
 - A value behind a name, without a known format, is not looked for in lines of 2,000 characters or more. Tokens are.
+- In GitHub Actions the reasons also show on the pull request's page: at most 10 error annotations and the job's summary (cut at 500 kB, as the
+  runner drops one above 1 MiB), both with the found values hidden like the log. Their text can be the pull request's, so `%` is escaped, and
+  the summary is one indented block of code. The annotations come last, in the log's stream, so that none lands between a line and its details.
+  (Not about secrets only: it holds for every reason.)
+- The runner also obeys `##[…]` wherever it stands in a line. Whatever servo prints has `## [` in its place, also in `--json`, where it is written
+  as `##\u005b` and means the same. The log changes only in lines that had it.
+- The set-up page recommends the program `pytest`, not `python -m pytest`: the module form loads a file of the project folder, such as
+  `pluggy.py`, in place of a part of pytest, which can report every test as passed. servo adds no guard. With `pythonpath = ["."]` a file
+  such as `readline.py` or `pdb.py` there still gets through. An installed project closes that for Python's modules, but its folder is on the
+  path then, and `sitecustomize.py`, or a `*.dist-info` with a pytest plugin, in it replaced the runner too. The page now lists those as owner
+  files. Code written to deceive, such as in the module that a test imports, isn't stopped by the check: the review and the owner are there for that.
