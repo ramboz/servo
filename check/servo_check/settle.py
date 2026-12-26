@@ -90,6 +90,21 @@ def settle(change: Change, title: str | None, branch: str | None, report: Report
             report.fail(f"{who} and has to claim a slice or a bug fix, or to stop with a proposed decision and no change of code or tests")
     if change.claimed or fix:
         report.later("the review (servo-review)")
+    _unchecked(change, fix, report)
+
+
+def _unchecked(change: Change, fix: bool | None, report: Report) -> None:
+    """Say what passes without anybody having looked at it (055-08)."""
+    code = change.kinds["code"]
+    if code and fix is False and not change.claimed:
+        report.notice = f"{len(code)} code file{'s' * (len(code) > 1)} changed without proof or review"
+        report.warn(report.notice, code)
+    elif not code and not change.kinds["test"]:  # a plan
+        named = {t for s in change.slices.values() for t in s.tests}
+        if gone := [p for p in change.kinds["owner"] if p in named and p in change.main]:
+            what = f"{len(gone)} acceptance test{'s' * (len(gone) > 1)} changed or removed"
+            report.notice = f"{what}, the first is {gone[0]}"
+            report.warn(what, gone)
 
 
 def _owner_files(change: Change, worker: bool, report: Report) -> None:

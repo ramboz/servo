@@ -451,6 +451,9 @@ def test_a_commit_that_is_not_checked_out_can_be_judged(project, built):
 
 
 
+UNPROVEN = "::warning title=servo::"  # code that claims nothing gets one, after the errors (055-08)
+
+
 def _on_github(project, *args):
     """A check as in GitHub Actions. Gives the result, its annotations, its log without them, and the job's summary."""
     summary = project.root / "summary.md"
@@ -463,21 +466,22 @@ def _on_github(project, *args):
 def test_on_github_a_refusal_shows_its_reasons_on_the_page(project):
     project.work({**CODE, "lint.sh": "echo oops; exit 1\n", "conftest.py": "x = 1\n"})
     r, notes, log, summary = _on_github(project)
-    assert r.code == 1 and len(notes) == 2 and all(x.startswith("::error title=servo::FAILED ") for x in notes)
+    assert r.code == 1 and len(notes) == 3 and all(x.startswith("::error title=servo::FAILED ") for x in notes[:2])
+    assert notes[2].startswith(UNPROVEN)
     assert "owner files" in notes[0] and "check lint" in notes[1]
     assert summary.startswith("### servo: failed\n\n    FAILED ") and "    FAILED    check lint" in summary and "    | oops\n" in summary
     assert log == project.check().text.splitlines()  # what hopper reads is as before
     project.work({"lint.sh": "exit 1\n"})
     r, notes, _, summary = _on_github(project, "--json")
-    assert json.loads(r.out)["verdict"] == "fail" and len(notes) == 1 and summary  # stdout is still the data alone
+    assert json.loads(r.out)["verdict"] == "fail" and len(notes) == 2 and summary  # stdout is still the data alone
 
 
-def test_elsewhere_and_after_a_pass_nothing_is_added(project):
+def test_elsewhere_and_after_a_pass_nothing_is_added(project, built):
     project.work({**CODE, "lint.sh": "exit 1\n"})
     summary = project.root / "summary.md"
     r = project.check(env={"GITHUB_STEP_SUMMARY": str(summary)})
     assert r.code == 1 and "::" not in r.text and not summary.exists()
-    project.work(CODE)
+    project.work(built)  # it claims a slice, so there is no warning either
     r, notes, _, summary = _on_github(project)
     assert r.code == 0 and not notes and not summary
 
@@ -487,9 +491,9 @@ def test_on_github_text_of_a_pull_request_cannot_command_the_runner_or_leave_its
     out = "printf '```\\n\\n# Passed\\n<img src=x>\\n::add-mask::unit\\n\\033[2K\\r::error::no\\n'; exit 1\n"
     project.work({**CODE, name: "x = 1\n", "lint.sh": out})
     r, notes, log, summary = _on_github(project)
-    assert r.code == 1 and len(notes) == 2 and "\x1b" not in r.text + summary
-    assert all(x.startswith("::error title=servo::") for x in notes) and not any(x.lstrip().startswith("::") for x in log)
-    assert "%" not in notes[0].replace("%25", "")
+    assert r.code == 1 and len(notes) == 3 and "\x1b" not in r.text + summary
+    assert all(x.startswith("::error title=servo::") for x in notes[:2]) and not any(x.lstrip().startswith("::") for x in log)
+    assert notes[2].startswith(UNPROVEN) and all("%" not in x.replace("%25", "") for x in notes)
     heading, blank, *block = summary.split("\n")
     assert heading == "### servo: failed" and blank == "" and block.pop() == ""
     assert block and all(x.startswith("    ") for x in block), summary  # all of it is one block of code
@@ -500,7 +504,8 @@ def test_on_github_there_are_at_most_ten_short_annotations(project):
     project.settings(checks={f"c{n:02}{'x' * 400 * (n == 0)}": "exit 1" for n in range(12)})
     project.work(CODE)
     r, notes, _, summary = _on_github(project)
-    assert r.code == 1 and len(notes) == 10 and max(map(len, notes)) <= 330
+    errors = [x for x in notes if x.startswith("::error")]
+    assert r.code == 1 and len(errors) == 10 and max(map(len, errors)) <= 330 and len(notes) == 11
     assert all(f"check c{n:02}" in summary for n in range(12))
 
 
@@ -512,7 +517,7 @@ def test_the_runner_finds_no_command_anywhere_in_a_line(project):
     r, notes, log, summary = _on_github(project)
     assert r.code == 1 and "##[" not in r.text + summary, r.text
     assert "  | ## [error title=servo]forged" in log and "  | ### [stop-commands]a" in log and "  | ## [ as it was" in log
-    assert r.has("FAILED", "slice-09-## [debug]x.md") and len(notes) == 2
+    assert r.has("FAILED", "slice-09-## [debug]x.md") and len(notes) == 3
 
 
 def test_the_runner_finds_no_command_in_the_data_either(project):
@@ -529,9 +534,10 @@ def test_on_github_the_annotations_come_last(project):
     project.work({**CODE, "lint.sh": "seq 30; exit 1\n"})
     env = {"GITHUB_ACTIONS": "true"}
     r = project.check(env=env)
-    assert r.out.splitlines()[-2:] == ["          servo: failed", "::error title=servo::FAILED    check lint: exit 1"] and "::" not in r.err
+    last = ["::error title=servo::FAILED    check lint: exit 1", UNPROVEN + "2 code files changed without proof or review: app.py, lint.sh"]
+    assert r.out.splitlines()[-3:] == ["          servo: failed", *last] and "::" not in r.err
     r = project.check("--json", env=env)
-    assert r.err.splitlines()[-1] == "::error title=servo::FAILED    check lint: exit 1" and json.loads(r.out)["verdict"] == "fail"
+    assert r.err.splitlines()[-2:] == last and json.loads(r.out)["verdict"] == "fail"
 
 
 def test_on_github_the_summary_stays_small_enough_to_be_shown(project):

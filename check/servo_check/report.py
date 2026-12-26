@@ -19,6 +19,8 @@ class Report:
         self.as_json, self.static = as_json, static
         self.found: dict[str, list[str]] = {"FAILED": [], "NOT KNOWN": []}
         self.unseen: list[str] = []
+        self.warnings: list[str] = []  # what passes by design, and only the owner can judge
+        self.notice = ""  # the same, for the text of the status, without names of the pull request's choosing
         self.hidden: list[str] = []  # the secrets that were found, longest first
         self.claims: dict = {"slices": [], "fix": None}
         self.stopped = None
@@ -40,6 +42,12 @@ class Report:
     def dunno(self, text: str, detail: str = "") -> None:
         self.say(text, "NOT KNOWN", detail)
 
+    def warn(self, what: str, files: list[str]) -> None:
+        """Not a failure. It names up to 10 files."""
+        names = ", ".join(p[:200] for p in files[:10]) + " …" * bool(files[10:])
+        self.warnings.append(plain(self.hide(f"{what}: {names}")))
+        self.say(f"{what}: {names}", "WARNING")
+
     def later(self, text: str) -> None:
         self.unseen.append(plain(text))
 
@@ -55,15 +63,18 @@ class Report:
             data = {"verdict": verdict, "static": self.static, "claims": self.claims, "stopped": self.stopped,
                     "reasons": sum(self.found.values(), []), "not_checked": self.unseen}
             print(self.hide(json.dumps(data)).replace("##[", "##\\u005b"), flush=True)  # the same data, with nothing for the runner
-        if os.environ.get("GITHUB_ACTIONS") == "true" and (reasons := sum(self.found.values(), [])):
-            self._on_the_page(reasons, last)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            self._on_the_page(sum(self.found.values(), []), last)
         return code
 
     def _on_the_page(self, reasons: list[str], last: str) -> None:
         """For the pull request's page, on GitHub. The text can be the pull request's: `%` would start an escape, and an indented
         block stays text. The annotations come last and in the log's stream, or they can land between a line and its details."""
-        for line in [x for x in reasons if not x.startswith("  | ")][:10]:
-            print("::error title=servo::" + line[:300].replace("%", "%25"), file=sys.stderr if self.as_json else sys.stdout, flush=True)
+        errors = [("error", x[:300]) for x in reasons if not x.startswith("  | ")][:10]
+        for kind, line in [*errors, *(("warning", x) for x in self.warnings)]:
+            print(f"::{kind} title=servo::" + line.replace("%", "%25"), file=sys.stderr if self.as_json else sys.stdout, flush=True)
+        if not reasons:
+            return
         block = "".join(f"    {x}\n" for x in reasons).encode()
         if len(block) > SUMMARY:
             block = block[:SUMMARY] + b"\n    (cut here: the log of the job has the rest)\n"

@@ -79,7 +79,8 @@ Your approval of a plan, a test or a rule is your merge.
 - **It stops shortcuts and mistakes, not an attacker.** Your tests run in the same job as the code they test, so code that is written to deceive can fake a result.
 - **The workflow file comes from the pull request.** servo refuses a change to it when it still runs. The branch rules and your own look at `.github/` have to do the rest.
 - **Whoever can write to the repo can set `servo-review`.** It means something only while the agent has no GitHub login. hopper sees to that.
-- **A change can hide what it is.** A bug fix titled `chore: …` gets no proof and no review. The check then says "nothing claimed", and you see that before you merge.
+- **A change can hide what it is.** A bug fix titled `chore: …` gets no proof and no review. Right above the merge button, `servo-review` then says
+  "nothing claimed" and that code changed without proof or review. It says so too when a plan changes an acceptance test of a slice. Read it before you merge.
 - **Good tests are up to you.** What neither your tests nor the review notices gets through.
 - **Only GitHub.**
 

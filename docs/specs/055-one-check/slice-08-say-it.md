@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # 055-08: What nobody has checked is said where you merge
@@ -19,3 +19,15 @@ says there could be relied on.
 5. What passed before still passes, and what failed still fails. `servo review` on such a pull request says the same as the job `unclaimed`.
 6. The names come from the pull request, so they can't forge a message, a status or a line of the log. Texts are cut to what GitHub takes, and the number is never cut off.
 7. The job that sets a status still runs nothing of the project, and a verdict of the review is still never replaced.
+
+## Notes
+
+- An "acceptance test that main has and that a slice on main names" counts whatever the slice's status is, `draft` too.
+- A plan that also sets a slice to `done` claims something, so it is reviewed. The text then stands behind "waits for `servo review`", behind the
+  verdict, and in "accepted by …", cut with the rest at 140 characters. The job sets no status for a claim unless one is there to take back, so
+  until the review only the warning shows it.
+- `test` files of the project aren't looked at here, so weakening one without a claim says only what the code files say.
+- Without `--title`, `servo check` can't tell whether code is a bug fix, and gives no warning about code.
+- The names in the status come from main. Names in the warning can be the pull request's: they are escaped as error messages are, `%` too, each cut
+  at 200 characters.
+- Four tests of 055-04 had the bare "nothing claimed" for a change of code. They now have the new text.

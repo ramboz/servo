@@ -41,6 +41,10 @@ accept it with a comment, `servo: accept <reason>`. That stands in for the revie
 
 For pull requests that claim nothing, a second job sets `servo-review`, so that the rule on GitHub is met. That job may write statuses, so it runs no code of the project.
 
+Two things pass by design, and only the owner can judge them: code that claims nothing, and a plan that changes or removes an acceptance test that a slice on main
+names. The status `servo-review` says so, and the `servo` job puts a warning with up to 10 file names on the pull request's page. A changed workflow isn't
+among them: the workflow that would say it comes from the pull request.
+
 ## Who is trusted
 
 | | |

@@ -54,8 +54,14 @@ def claims(change: Change, title: str, branch: str) -> tuple[str, Report]:
     with contextlib.redirect_stdout(io.StringIO()):
         settle(change, title, branch, report)
     if not report.claims["slices"] and not report.claims["fix"]:
-        return IDLE[0] + (f": the worker stopped, {report.stopped} is proposed" if report.stopped else ""), report
-    return "" if "review" in change.settings else f"{IDLE[1]}: {CONFIG} on main has no `review`", report
+        why = f"the worker stopped, {report.stopped} is proposed" if report.stopped else report.notice
+        return IDLE[0] + f": {why}" * bool(why), report
+    return "" if "review" in change.settings else _also(f"{IDLE[1]}: {CONFIG} on main has no `review`", report), report
+
+
+def _also(text: str, report: Report) -> str:
+    """A plan can claim a slice and change a test: that is said behind the status of the review too."""
+    return text + f"; {report.notice}" * bool(report.notice)
 
 
 def unclaimed(args) -> int:
@@ -65,8 +71,8 @@ def unclaimed(args) -> int:
         change = Change(Git(os.getcwd()), args.base, "HEAD")
         if change.wrong:  # the check says so
             return 0
-        idle, _ = claims(change, args.title, args.branch)
-        mine = ["success" if idle else "pending", plain(idle or WAITS)[:140], ""]
+        idle, report = claims(change, args.title, args.branch)
+        mine = ["success" if idle else "pending", plain(idle or _also(WAITS, report))[:140], ""]
         for _ in range(2):  # the second time for a verdict that came just before what this wrote: it is put back
             found = [[s["state"], s["description"] or "", s["target_url"] or ""] for s in gh(path) if s["context"] == "servo-review"]
             verdicts = [s for s in found if not s[1].startswith((*IDLE, WAITS))]  # the newest is first
@@ -123,7 +129,8 @@ def _review(number: int, folder: Path, out: dict) -> None:
     if accepts := [c for c in comments if ACCEPT.match(c["body"])]:
         pushed = gh(f"repos/{source}/activity?ref={quote('refs/heads/' + head['ref'], safe='')}&per_page=1")
         if pushed and pushed[0]["after"] == sha and accepts[-1]["created_at"] > pushed[0]["timestamp"]:
-            why = f"accepted by {accepts[-1]['user']['login']}: {ACCEPT.match(accepts[-1]['body'])[1].strip()}"
+            by = _also(f"accepted by {accepts[-1]['user']['login']}", report)
+            why = f"{by}: {ACCEPT.match(accepts[-1]['body'])[1].strip()}"
             set_status(repo, sha, "success", why, accepts[-1]["html_url"])
             return out.update(verdict="pass", why=why)
 
@@ -152,7 +159,8 @@ def _review(number: int, folder: Path, out: dict) -> None:
 
     out.update(record, commit=sha, stuck=record["verdict"] == "fail" and len(fails) >= rounds)
     times = {1: "once", 2: "twice"}.get(len(fails), f"{len(fails)} times")
-    out["why"] = f"failed {times}, the owner decides" if out["stuck"] else f"{record['verdict']} in round {record['round']} of {rounds}"
+    why = f"failed {times}, the owner decides" if out["stuck"] else f"{record['verdict']} in round {record['round']} of {rounds}"
+    out["why"] = _also(why, report)
     set_status(repo, sha, {"pass": "success", "fail": "failure"}[record["verdict"]], out["why"], comment["html_url"])
     if out["stuck"]:
         gh(f"repos/{repo}/issues/{number}/labels", {"labels": ["stuck"]})

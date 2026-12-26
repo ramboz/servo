@@ -135,7 +135,7 @@ To turn it on, add this to `servo.json`, with your GitHub login in `owners`. The
 - **To accept it anyway**, comment `servo: accept` and your reason, after the last push, and run the review again. It has to be someone in
   `owners`. The job `servo` still has to pass.
 - **What claims nothing** isn't reviewed. The job `unclaimed` sets `servo-review` then, and says "nothing claimed". Without `review` in
-  `servo.json` it says "not reviewed". It never replaces a verdict of the review: if the title changes after one, run the review again.
+  `servo.json` a slice or a fix gets "not reviewed". It never replaces a verdict of the review: if the title changes after one, run the review again.
 - **A pass with "nothing claimed" says nothing about the job `servo`.** It only says that there is nothing to review. Look at both.
 
 servo counts the reviews from its comments on the pull request, so don't delete them. It needs macOS, Claude Code and the `gh` command. It exits with
@@ -151,6 +151,19 @@ your project's code, doesn't have it, and the job `unclaimed`, which has it, run
 a job `servo-review`: GitHub would take that job's green check for the status. On a pull request from a fork GitHub doesn't give the right.
 Run `servo review` yourself there: it sets the status if nothing is claimed. A slice or a fix from a fork is not reviewed, but you can accept
 it. Leave the job `unclaimed` out if you don't use the review.
+
+## What to read before you merge
+
+Two things pass, as only you can judge them. GitHub shows the text of `servo-review` right above the merge button:
+
+| The status says | It means |
+|---|---|
+| `nothing claimed: 3 code files changed without proof or review` | Nobody proved or read this change, such as a bug fix titled `chore: …` |
+| `nothing claimed: 1 acceptance test changed or removed, the first is …` | A plan changes what finished or ready slices are measured by |
+
+The job `servo` also puts each as a warning on the pull request's page, with up to 10 file names. Neither fails anything. A new acceptance test
+alone says nothing. A plan that also claims a slice is reviewed, and the text stands behind the verdict. A changed workflow is not said here, as
+the pull request's own workflow would have to say it.
 
 ## Before you push
 
