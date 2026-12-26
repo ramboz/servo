@@ -30,7 +30,7 @@ finished slice, and the proof that a slice or a bug fix is done. What it can't f
        types: [opened, synchronize, reopened, edited]
    permissions: {}
    concurrency:
-     group: servo-${{ github.event.pull_request.number }}
+     group: servo-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
      cancel-in-progress: true
    jobs:
      servo:
