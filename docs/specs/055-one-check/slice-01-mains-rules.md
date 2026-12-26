@@ -31,7 +31,8 @@ status: ready
 
 - `check/servo_check/__init__.py` says who is trusted. servo compares main with the *merge* of the pull request into it, made in memory with
   `git merge-tree`, so a checkout behind main gets the same answer as GitHub's merge. Needs git 2.41. A conflict is not known.
-- A test that a slice on main names in `tests:` is an owner file, wherever it is. `servo.json` and `.github/workflows/**` always are.
+- A test that a slice on main names in `tests:` is an owner file, wherever it is. `servo.json`, `.jig/secret-allow` and
+  `.github/workflows/**` always are.
 - Each test file is run on its own, so every test in the report belongs to it. Runners name files too differently to tell them apart.
 - A plan that would leave main with a `servo.json` that isn't valid is refused: after it, every pull request would fail, the repair too.
 - A key in `servo.json` that servo doesn't know is refused, as a mistyped `workers` would switch a rule off in silence.

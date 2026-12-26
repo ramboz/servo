@@ -5,9 +5,10 @@ import json
 import re
 
 CONFIG = "servo.json"
+ALLOWED = ".jig/secret-allow"  # what looks like a secret and is none
 SLICE = re.compile(r"((?:.*/)?)(\d+)-[^/]+/slice-(\d+[a-z]?)-[^/]*\.md", re.S)
 DECISION = re.compile(r"(?:.*/)?decisions/(?!(?:README|index)\.md$).*\.md", re.S | re.I)
-ALWAYS_OWNED = [CONFIG, ".github/workflows/**"]
+ALWAYS_OWNED = [CONFIG, ALLOWED, ".github/workflows/**"]
 
 
 def _texts(value) -> bool:

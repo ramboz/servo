@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 from .git import Git, Unknown
+from .leaks import scan
 from .report import Report
 from .run import Proof
 from .settle import Change, settle
@@ -47,6 +48,7 @@ def _check(args, folder: str, report: Report) -> None:
     git.objects = os.path.abspath(here.line("rev-parse", "--git-path", "objects"))
     change = Change(git, args.base, args.head)
     report.say(f"judged by the rules of {args.base}, {change.base[:12]}")
+    scan(git, change.base, change.head, change.main, report)
     for line in change.wrong:
         report.fail(line)
     if change.wrong:

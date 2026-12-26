@@ -47,6 +47,9 @@ finished slice, and the proof that a slice or a bug fix is done. What it can't f
    project itself. Never use `pull_request_target`, and give this job no secret.
 3. Make the job `servo` a required check on main, let nobody bypass it, and require a pull request. Without that rule it is only advice.
 
+4. In the repository's settings, under Advanced Security, turn on secret scanning and its **push protection**. GitHub then refuses a push
+   with a token it knows, before anybody can see it. servo can't: when it finds a secret, it is already on GitHub and has to be revoked.
+
 ## What the settings mean
 
 | Key | Meaning |
@@ -63,7 +66,8 @@ finished slice, and the proof that a slice or a bug fix is done. What it can't f
 `owners` and `review` are for the review. In paths, `*` stays in one folder and `**` doesn't.
 
 **Put in `owner_files` all that can change how your test runner works.** For pytest that is also `setup.cfg`, `tox.ini`, `pytest.toml`,
-`sitecustomize.py`, `pytest.py` and `pytest/**`, even if you have none of them. `servo.json` and `.github/workflows/**` always count.
+`sitecustomize.py`, `pytest.py` and `pytest/**`, even if you have none of them. `servo.json`,
+`.jig/secret-allow` and `.github/workflows/**` always count.
 
 Acceptance tests that a slice names in `tests:` are the owner's too, wherever they are.
 
@@ -85,6 +89,12 @@ tokens from the environment, but nothing walls them in.
 | `--json` | The result as data on stdout: `verdict` (`pass`, `fail`, `unknown`), `static`, `claims`, `stopped`, `reasons`, `not_checked` |
 
 It exits with 0 for a pass, 1 for a failure, 2 when something is not known, and 3 when `--static` found nothing to refuse.
+
+## Secrets
+
+servo looks at every line that a commit of the pull request adds, and at the commit messages, also when a later commit takes the line out.
+When it stops at something that is no secret, it prints a line for `.jig/secret-allow`. Add your reason to it and merge it to main in a
+pull request of its own. An entry holds for that file and that text only.
 
 ## What it can't do
 
