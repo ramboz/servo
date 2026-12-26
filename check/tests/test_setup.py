@@ -33,9 +33,9 @@ def test_the_workflow_on_the_set_up_page():
     assert "types: [opened, synchronize, reopened, edited]" in flow and "pull_request_target" not in flow
     assert re.search(r"^   permissions: \{\}", flow, re.M)
     servo, status = re.search(r"\n     servo:\n(.*?)\n     unclaimed:[^\n]*\n(.*)", flow, re.S).groups()
-    assert re.search(r"permissions:\n\s+contents: read\n\s+steps:", servo) and "ramboz/servo/check@v1-lean" in servo
+    assert re.search(r"permissions:\n\s+contents: read\n\s+steps:", servo) and re.search(r"ramboz/servo/check@[0-9a-f]{40}\n", servo)
     assert re.search(r"permissions:\n\s+contents: read\n\s+statuses: write\n\s+steps:", status)
-    assert re.findall(r"- (?:uses|run): (.*)", status) == ["ramboz/servo/check/unclaimed@v1-lean"]
+    assert re.findall(r"- (?:uses|run): (.*)", status) == [re.search(r"ramboz/servo/check@(\w+)", servo).expand(r"ramboz/servo/check/unclaimed@\1")]
 
 
 def test_the_config_on_the_set_up_page_is_valid(project):
