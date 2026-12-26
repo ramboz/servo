@@ -1,4 +1,5 @@
-"""No secret goes in: every line that a commit of the pull request adds is looked at. The rules are jig's, and tokens count anywhere."""
+"""No secret goes in: every line that a commit of the pull request adds is looked at. The rules began as jig's. Tokens, and passwords in
+addresses, count anywhere."""
 from __future__ import annotations
 
 import hashlib
@@ -22,8 +23,17 @@ FORMATS = re.compile(  # lengths have an upper end, so that no line can make thi
     r"|(?<![A-Za-z])(?:hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36}|[rs]k_(?:live|test)_[A-Za-z0-9]{20,}|sk-(?:or-v1-)?[0-9a-f]{32,}"
     r"|sk-(?=[\w-]{0,99}[0-9])(?=[\w-]{0,99}[a-z])(?=[\w-]{0,99}[A-Z])[\w-]{20,}|whsec_(?=[\w+/]{0,99}[0-9])[\w+/=]{24,}"
     r"|SG\.[\w-]{22}\.[\w-]{43}|dckr_pat_[\w-]{27}|hvs\.(?=[\w-]{0,99}[0-9])[\w-]{24,}|lin_api_[A-Za-z0-9]{40}|sbp_[0-9a-f]{40}"
-    r"|AGE-SECRET-KEY-1[0-9A-Z]{58})|eyJ[\w-]{10,2000}\.eyJ[\w-]{10,2000}\.[\w-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}")
+    r"|AGE-SECRET-KEY-1[0-9A-Z]{58})|(?<!\w)SK[0-9a-fA-F]{32}(?!\w)|(?:AKIA|ASIA)[0-9A-Z]{16}")
+# A JSON Web Token is found by its second part, and then back to its start: a regex from the start takes too long on some lines.
+JWT_REST = re.compile(r"\.(?=(eyJ[\w-]{10,2000}\.[\w-]{10,}))")
+# scheme://user:password@host, from the "://" on
+ADDRESS = re.compile(r"""://([^\s/?#"'`:]{0,100}):([^\s/?#"'`]{1,200})@(\[[0-9a-fA-F:.]{1,45}\]|[\w.$%{}<>-]{1,253})""")
+NOWHERE = re.compile(r"localhost|127\.0\.0\.1|\[::1\]|(?:.*\.)?example\.com|.*\.(?:test|invalid|local)")  # this computer, or an example
+FILLED_IN = re.compile(r"%(?:\([\w.]*\))?[sdvr]|\{.*\}|\.{3}|[\[(].*")  # a format, or a pattern. PLACEHOLDER has the other forms
 ASSIGNED = re.compile(r"(?:export\s+)?([\w.-]+)\s*(?:=|:\s)\s*(\S.*)")
+# As in JSON, YAML or a dict, or declared, where the name can have a type before or after it
+DECLARED = r"(?:(?:export|public|private|protected|readonly|pub|const|let|var|final|static)\s+){1,4}([\w.<>\[\]|&'?:, *-]{1,120}?)\s*="
+OTHERWISE = re.compile(r"[{\s-]*(?:" + DECLARED + r"""|(["'])([\w.-]+)\2\s*[:=]|([\w.-]+)\s*(?:=|:\s))\s*(\S.*)""")
 SECRET = re.compile(r"secret|token|password|passwd|(?:api|access|private)[_-]?key", re.I)
 PREFIXED = re.compile(r"(?:sk[-_]|pk_|rk_|gh[opusr]_|github_pat_|xox[a-z]-|xapp-|glpat-|AIza|ya29\.|eyJ|hf_|shpat_|npm_|dop_v1_)"
                       r"(?=\S*[0-9])[\w-]{16,}(?:\.[\w-]+)*")
@@ -35,12 +45,48 @@ PLACEHOLDER = re.compile(r"[<$]|.*>$|[x*]{3,}$|.*(?:example|placeholder|change-?
                          r"|test-|fake)", re.I | re.S)
 
 
+def _secret(name: str, value: str) -> bool:
+    value = re.sub(r"""^(['"])(.*)\1$""", r"\2", value.strip()).strip()
+    return bool(SECRET.search(name)) and not PLACEHOLDER.match(value) and bool(
+        PREFIXED.fullmatch(value) or MIXED.fullmatch(value) and not NAMES.fullmatch(value))
+
+
 def _assigned(line: str) -> bool:
     found = ASSIGNED.fullmatch(line) if len(line) < 2000 else None
-    if not found or not SECRET.search(found[1]):
-        return False
-    value = re.sub(r"""^(['"])(.*)\1$""", r"\2", re.split(r"\s#", found[2], maxsplit=1)[0].strip()).strip()
-    return not PLACEHOLDER.match(value) and bool(PREFIXED.fullmatch(value) or MIXED.fullmatch(value) and not NAMES.fullmatch(value))
+    return bool(found) and _secret(found[1], re.split(r"\s#", found[2], maxsplit=1)[0])
+
+
+def _assigned_otherwise(line: str) -> bool:
+    """In the forms that jig doesn't know, and with a comma or a semicolon behind. Only for a line with no other hit, so that an
+    exception for a token in such a line goes on counting."""
+    found = OTHERWISE.fullmatch(line) if len(line) < 2000 else None
+    return bool(found) and _secret(found[1] or found[3] or found[4], re.split(r"\s(?:#|//)", found[5], maxsplit=1)[0].rstrip(",;}] "))
+
+
+def _tokens(text: str):
+    """The tokens in a line, from left to right, none inside another."""
+    found = [x.span() for x in FORMATS.finditer(text)]
+    for x in JWT_REST.finditer(text):
+        before = re.match(r"[\w-]*", text[max(0, x.start() - 2003):x.start()][::-1])[0][::-1]
+        first = before.find("eyJ")
+        if 0 <= first <= len(before) - 13:
+            found.append((x.start() - len(before) + first, x.end(1)))
+    end = 0
+    for start, stop in sorted(found):
+        if start >= end:
+            end = stop
+            if not PLACEHOLDER.match(text[start:stop]):
+                yield text[start:stop]
+
+
+def _addresses(text: str):
+    """The addresses with a password in them. One whose password is a token is found as that."""
+    for x in ADDRESS.finditer(text):
+        user, password, host = x.groups()
+        scheme = re.search(r"[A-Za-z][\w+.-]*\Z", text[max(0, x.start() - 30):x.start()])
+        if scheme and not (NOWHERE.fullmatch(host.lower().rstrip(".")) or PLACEHOLDER.match(password) or FILLED_IN.fullmatch(password)
+                           or password.lower() in (user.lower(), "password") or next(_tokens(password), None)):
+            yield scheme[0] + x[0]
 
 
 def _is_key(texts: list[str], i: int) -> bool:
@@ -50,7 +96,7 @@ def _is_key(texts: list[str], i: int) -> bool:
 
 
 def _hits(path: str, lines: dict[int, str]):
-    """(line number, rule, what an exception has the digest of): a key with all its lines, an assignment, or a token."""
+    """(line number, rule, what an exception has the digest of): a key with all its lines, an assignment, a token or an address."""
     end, texts = -1, [text.strip() for text in lines.values()]
     for i, (number, text) in enumerate(zip(lines, texts)):
         if i <= end:
@@ -60,11 +106,15 @@ def _hits(path: str, lines: dict[int, str]):
             while "-----END " not in texts[end] and end + 1 < len(texts) and KEY_LINE.fullmatch(texts[end + 1]):
                 end += 1
             yield number, "PEM private key block", "\n".join(texts[i:end + 1])
-        elif _assigned(text) and not path.lower().endswith((".example", ".sample", ".template", ".dist")):
-            yield number, "secret-named assignment", text
         else:
-            yield from ((number, "AWS access key id" if x[0][:4] in ("AKIA", "ASIA") else "token in a known format", x[0])
-                        for x in FORMATS.finditer(text) if not PLACEHOLDER.match(x[0]))
+            example = path.lower().endswith((".example", ".sample", ".template", ".dist"))  # its made-up values may stand there
+            named = not example and _assigned(text)
+            found = [] if named else [
+                *(("AWS access key id" if x[:4] in ("AKIA", "ASIA") else "token in a known format", x) for x in _tokens(text)),
+                *(("password in an address", x) for x in _addresses(text))]
+            if named or not (found or example) and _assigned_otherwise(text):
+                found = [("secret-named assignment", text)]
+            yield from ((number, rule, hit) for rule, hit in found)
 
 
 def _added(git: Git, base: str, head: str):

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import subprocess
+import sys
 import time
 
 import pytest
@@ -311,3 +312,151 @@ def test_ac02_hiding_a_value_makes_no_command_for_the_runner(project):
     project.work({"app.py": f"KEY = '{value}'\n", f"##{value}": "x\n"})
     r = project.check(env={"GITHUB_ACTIONS": "true"})
     assert r.code == 1 and r.has("## [hidden]") and "##[" not in r.text, r.text
+
+
+# Spec 055, slice 09. Addresses and keys are put together here too.
+
+PASS_WORD = "s3cr3t" + "Value9"
+TWILIO = "S" + "K" + HEX[:32]
+ADDRESS = "password in an address"
+
+
+def address(password=PASS_WORD, host="db.internal", user="app", scheme="postgres"):
+    return f"{scheme}://{user}:{password}@{host}/x"
+
+
+@pytest.mark.parametrize("line", [
+    f'"api_key": "{RANDOM}",', f'"api_key":"{RANDOM}"', f"'password': '{RANDOM}',", f'{{"client_secret": "{RANDOM}"}}',
+    f'- "token": {RANDOM}', f'api_key: "{RANDOM}",', f'password = "{RANDOM}";', f'const apiKey = "{RANDOM}";',
+    f'const apiKey: string = "{RANDOM}";', f"let token = '{RANDOM}'", f'var password = "{RANDOM}";',
+    f'final String API_KEY = "{RANDOM}";', f'private static final String API_KEY = "{RANDOM}";', f'static API_KEY: &str = "{RANDOM}";',
+    f'const apiKey string = "{RANDOM}"', f'export const API_KEY: string | undefined = "{RANDOM}"; // prod',
+    f'"secret": "{AWS_KEY}",  # prod', f'    "db.password": "{RANDOM}"}},',
+])
+def test_055_09_ac1_quoted_names_and_declarations(project, line):
+    project.work({"docs/a.md": f"one\n{line}\n"})
+    assert leaks(project, line).has("FAILED", "docs/a.md:2", NAMED)
+
+
+@pytest.mark.parametrize("line", [
+    address(), address(scheme="redis", user=""), address(scheme="git+ssh", host="git.acme.io:22"), f'url = "{address()}",',
+    f"see ({address()}) here", "x" * 3000 + " " + address(), address(host="[2001:db8::1]"), address(host="10.0.0.7:5432"),
+    address(password="p%40" + "ssw0rd"), address(password="pa@" + "ssw0rd"), address(host="localhost.acme.io"),
+    address(host="example.community"), address(user="app@tenant"), address(password="pa$" + "word1"),
+])
+def test_055_09_ac2_a_password_in_an_address(project, line):
+    project.work({"docs/a.md": f"one\n{line}\n"})
+    assert leaks(project, PASS_WORD, line).has("FAILED", "docs/a.md:2", ADDRESS)
+
+
+@pytest.mark.parametrize("line", [
+    *(address(password=p) for p in ("$PASS", "${PASS}", "{password}", "<password>", "%s", "%(password)s", "{0}", "xxxx", "****", "...")),
+    *(address(host=h) for h in ("localhost", "localhost:5432", "127.0.0.1:80", "[::1]:6379", "example.com", "db.example.com:5432",
+                                "api.test", "a.b.invalid", "printer.local", "LocalHost.")),
+    address(password="app"), address(password="password"), address(password="PASSWORD"), address(user="%s", password="%s"),
+    "https://github.com:443/a@b", "ssh://git@github.com:22/x", "see https://acme.io/a:b@c", "mailto:someone@acme.io",
+])
+def test_055_09_ac2_what_is_no_password(project, line):
+    project.work({"docs/a.md": f"{line}\n"})
+    r = project.check("--static")
+    assert r.code == 3, r.text
+
+
+def test_055_09_ac2_an_example_file_may_not_hold_one_either(project):
+    project.work({".env.example": f"DATABASE_URL={address()}\n"})
+    assert leaks(project, PASS_WORD).has("FAILED", ADDRESS)
+
+
+@pytest.mark.parametrize("line", [TWILIO, f"sid = '{TWILIO}'", f'{{"sid":"{TWILIO}"}}', "key=" + TWILIO[:2] + TWILIO[2:].upper() + "."])
+def test_055_09_ac3_a_twilio_key(project, line):
+    project.work({"docs/a.md": f"one\n{line}\n"})
+    assert leaks(project, TWILIO, line).has("FAILED", "docs/a.md:2", TOKEN)
+
+
+@pytest.mark.parametrize("line", ["TA" + TWILIO, "9" + TWILIO, TWILIO + "a", TWILIO + "7", TWILIO + "z", TWILIO[:-1], "id_" + TWILIO])
+def test_055_09_ac3_not_inside_a_longer_word_or_number(project, line):
+    project.work({"docs/a.md": f"{line}\n"})
+    r = project.check("--static")
+    assert r.code == 3, r.text
+
+
+@pytest.mark.parametrize("line, rule, snippet", [
+    (f'"api_key": "{RANDOM}",', NAMED, f'"api_key": "{RANDOM}",'),
+    (f"see {address()} here", ADDRESS, address().removesuffix("/x")),
+    (TWILIO, TOKEN, TWILIO),
+])
+def test_055_09_ac4_an_exception_lets_it_pass(project, line, rule, snippet):
+    project.main({".jig/secret-allow": f"docs/k.txt | {rule} | {digest(snippet)} | made up for a test\n"})
+    project.work({"docs/k.txt": f"{line}\n"})
+    r = project.check("--static")
+    assert r.code == 3, r.text
+
+
+@pytest.mark.parametrize("line, snippet", [  # each was one hit before this slice, with this digest
+    (f'"token": "{GITHUB}",', GITHUB), (f'const apiKey = "{GITHUB}";', GITHUB), (f"API_KEY={GITHUB};", GITHUB),
+    (f"git clone https://x-access-token:{GITHUB}@github.com/a/b", GITHUB),
+])
+def test_055_09_ac4_entries_made_before_go_on_counting(project, line, snippet):
+    project.main({".jig/secret-allow": f"docs/k.txt | {TOKEN} | {digest(snippet)} | made up for a test\n"})
+    project.work({"docs/k.txt": f"{line}\n"})
+    r = project.check("--static")
+    assert r.code == 3, r.text
+
+
+def test_055_09_ac4_after_a_hit_nothing_of_the_project_runs(project):
+    project.settings(checks={"lint": "cat src.txt; false"})
+    project.work({"src.txt": f"{address()}\n"})
+    r = leaks(project, PASS_WORD, args=())
+    assert r.has("not checked here", "secret")
+
+
+@pytest.mark.parametrize("line", [
+    '"token": self.read_token()', '"token": self.read_token(),', "const password = getPassword();", "let token = await readToken();",
+    '"secretName": "database-credentials"', '"secretName": "database-credentials",', 'const tokenizer: PreTrainedTokenizerBase = load();',
+    'final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();', '"tokenType": "OAuth2AccessTokenSerializer",',
+    r'ADDRESS = r"[a-z]+://[^:/]+:[^@/]+@[\w.-]+"', r'const url = /postgres:\/\/(\w+):(\w+)@(\w+)/;',
+    r'DSN = re.compile(r"mysql://[\w.]+:[\w.!]+@db\.internal")', r'PATTERN = "redis://(.*):(.+)@(.*)"',
+    "const TWILIO_TOKEN = /SK[0-9a-f]{32}/;", '"password": "[A-Za-z0-9]{20,}",', 'url = f"postgres://{user}:{quote(password)}@{host}"',
+    'url = `https://${user}:${encodeURIComponent(token)}@${host}`', '"postgres://%s:%s@%s/%s"',
+])
+def test_055_09_ac5_code_that_talks_about_secrets_passes(project, line):
+    project.work({"docs/a.md": f"{line}\n"})
+    r = project.check("--static")
+    assert r.code == 3, r.text
+
+
+@pytest.mark.parametrize("piece", [
+    "a", "sk-", "eyJ", "eyJa.", "-----BEGIN ", "-----BEGIN A ", "a://", "a://a:", "a://a:a@", "a:", "@", "a://a:[", "SK", "whsec_", "x ",
+    "const ", '"a": ', "{", "\\",
+])
+def test_055_09_ac7_a_long_line_does_not_make_the_scan_slow(piece):
+    sys.path.insert(0, str(SERVO.parent))
+    from servo_check.leaks import _hits
+
+    for line in (piece * (1_000_000 // len(piece)), "password = " + piece * (1_000_000 // len(piece)) + ".eyJ"):
+        start = time.time()
+        list(_hits("a.txt", {1: line}))
+        assert time.time() - start < 2
+
+
+def test_055_09_ac7_many_lines_made_to_be_slow_are_not():
+    sys.path.insert(0, str(SERVO.parent))
+    from servo_check.leaks import _hits
+
+    lines = ["const " * 300, "const a" + " " * 1900 + "b", "final " + "A " * 900, "let token: " + "a " * 900, '"token' * 300,
+             "const token = a" + " //" * 600, "{ " * 900, "static " * 3 + "x" * 1900 + " y"]
+    start = time.time()
+    list(_hits("a.txt", dict(enumerate(lines * 250, 1))))
+    assert time.time() - start < 2
+
+
+def test_055_09_a_json_web_token_is_still_found_whole():
+    """It is looked for another way now, so that no line makes that slow. The digest of an exception has to stay."""
+    sys.path.insert(0, str(SERVO.parent))
+    from servo_check.leaks import _hits
+
+    part = "ey" + "J" + RANDOM
+    jwt = f"{part}.{part}.{RANDOM}-_x"
+    for line in (jwt, f"a={jwt};", f"xx_{jwt} {jwt}", "ey" + "J" * 3000 + " " + jwt, f"%22{jwt}%22"):
+        found = [(rule, text) for _, rule, text in _hits("a.txt", {1: line})]
+        assert found == [(TOKEN, jwt)] * line.count(jwt), line[:80]

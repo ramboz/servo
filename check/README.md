@@ -175,6 +175,11 @@ It exits with 0 for a pass, 1 for a failure, 2 when something is not known, and 
 
 servo looks at every line that a commit of the pull request adds, at the names of new files and at the commit messages, also when a later
 commit takes the line out. After a hit it doesn't run your checks and tests, as they could print the secret.
+
+It finds private keys, tokens in the known formats of the large services, and a password in an address such as `scheme://user:password@host`,
+wherever they stand in a line. A value without such a format is found when its line starts with a secret name such as `password` or `api_key`:
+also in quotes, as in JSON or YAML, and after `const`, `let`, `var`, `final` or `static`. It has to look random: 20 or more letters and digits,
+for one. So a short password behind a name gets through, and so does a second name on the same line.
 When it stops at something that is no secret, it prints a line for `.jig/secret-allow`. Add your reason to it and merge it to main in a
 pull request of its own. An entry holds for that file and that text only.
 
