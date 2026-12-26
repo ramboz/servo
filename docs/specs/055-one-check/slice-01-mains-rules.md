@@ -39,6 +39,8 @@ status: ready
 - Tests that pass although the command ends with another exit code than 0 are not known.
 - On a worker's branch the rules for owner files, decisions and slices hold without code changes too. Otherwise "stopped" (055-02, 9)
   would be a way to change a plan.
+- A pull request that takes the tests of a done slice out of the check, by its status, its `tests:` or its file, gets a line that says so. With
+  code it is refused anyway.
 - A process that leaves its process group outlives a time-out. Criterion 7 holds for the group.
 - Added for hopper spec 004, at the coordinator's request, not in the criteria:
   - `--static` settles all that needs no code to run, and runs nothing. It says that the tests were not run, and exits with 3, never 0,

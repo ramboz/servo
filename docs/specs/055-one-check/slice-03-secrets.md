@@ -29,6 +29,8 @@ jig's scan moves here with its rules (`v3/plugin/jig/scan.py` in jig).
   `[hidden]`. The name of a new file is looked at too, under the file name `file name`.
 - A token in a known format or a private key also counts in a file such as `.env.example`, which jig skips whole. There, only values that
   merely stand behind a name like `password` pass.
+- The first line of a key counts when nothing else follows on its line, or when content of a key follows there or in the next five lines. So
+  code that looks for `-----BEGIN PRIVATE KEY-----` passes, which jig refuses.
 - jig looked for the changed lines inside a key only beside its first line. Here the usual first line of a key's content counts by itself.
 - An entry's digest is of the token, of the assignment's whole line, or of the key with all its lines. jig's digest of all lines added to a file
   isn't taken over. The failure prints the entry that the owner can add.

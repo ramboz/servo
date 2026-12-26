@@ -32,7 +32,7 @@ def main() -> int:
         "review", help="let a fresh agent review a pull request, with your logins", description="Exit 0: passed. 1: failed. 2: not known.")
     ask.add_argument("number", type=int, help="the number of the pull request")
     ask.add_argument("--json", action="store_true", help="the result as data")
-    job = commands.add_parser("unclaimed", help="for the servo job: set the status servo-review if there is nothing to review")
+    job = commands.add_parser("unclaimed", help="for a job of its own: set the status servo-review if there is nothing to review")
     for name in ("--base", "--branch", "--title", "--commit"):
         job.add_argument(name, required=True)
     args = parser.parse_args()

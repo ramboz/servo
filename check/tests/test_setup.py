@@ -8,25 +8,31 @@ from servo_helper import SERVO
 CHECK = SERVO.parent
 
 
-def test_the_action_has_no_login_and_puts_no_text_of_others_in_a_command():
-    text = (CHECK / "action.yml").read_text()
-    assert "persist-credentials: false" in text and "fetch-depth: 0" in text
-    commands = [line for line in text.splitlines() if line.startswith("      run:")]
-    assert len(commands) == 2 and all("${{" not in c and "--title=\"$TITLE\"" in c for c in commands)
+def test_the_actions_have_no_login_and_put_no_text_of_others_in_a_command():
+    for name in ("action.yml", "unclaimed/action.yml"):
+        text = (CHECK / name).read_text()
+        assert "persist-credentials: false" in text and "fetch-depth: 0" in text
+        commands = [line for line in text.splitlines() if re.match(r"\s+(- )?run:", line)]
+        assert len(commands) == 1 and "${{" not in commands[0] and "--title=\"$TITLE\"" in commands[0]
 
 
-def test_the_token_is_only_in_the_step_before_the_check():
-    """What the project's commands leave running could read it from a later one."""
-    _, status, check = (CHECK / "action.yml").read_text().split("\n    - shell: bash\n")
-    assert "github.token" in status and " unclaimed " in status and " check " in check and "token" not in check.lower()
+def test_the_action_that_runs_code_has_no_token_and_the_one_with_a_token_runs_no_code():
+    check, status = (CHECK / "action.yml").read_text(), (CHECK / "unclaimed/action.yml").read_text()
+    assert " check --base" in check and "token" not in check.lower()
+    assert " unclaimed --base" in status and "github.token" in status and " check --base" not in status
 
 
 def test_the_workflow_on_the_set_up_page():
+    """The right to write statuses goes with a job of its own: GitHub gives a right to a whole job, where any code can take it.
+    That job may not be named like the status, or its green check would count as the required one."""
     guide = (CHECK / "README.md").read_text()
     flow = re.search(r"```yaml\n(.*?)```", guide, re.S).group(1)
-    assert "types: [opened, synchronize, reopened, edited]" in flow
-    assert re.search(r"permissions:\n\s+contents: read\n\s+statuses: write.*\n\s+concurrency", flow) and flow.count("write") == 1
-    assert re.search(r"jobs:\n\s+servo:\n", flow) and "pull_request_target" not in flow
+    assert "types: [opened, synchronize, reopened, edited]" in flow and "pull_request_target" not in flow
+    assert re.search(r"^   permissions: \{\}", flow, re.M)
+    servo, status = re.search(r"\n     servo:\n(.*?)\n     unclaimed:[^\n]*\n(.*)", flow, re.S).groups()
+    assert re.search(r"permissions:\n\s+contents: read\n\s+steps:", servo) and "ramboz/servo/check@v1-lean" in servo
+    assert re.search(r"permissions:\n\s+contents: read\n\s+statuses: write\n\s+steps:", status)
+    assert re.findall(r"- (?:uses|run): (.*)", status) == ["ramboz/servo/check/unclaimed@v1-lean"]
 
 
 def test_the_config_on_the_set_up_page_is_valid(project):
@@ -38,7 +44,7 @@ def test_the_config_on_the_set_up_page_is_valid(project):
 
 
 def test_size():
-    """Spec 055: at most 700 lines, without the empty ones. The review has 200 of its own."""
+    """Spec 055: at most 700 lines, without the empty ones. The review has 220 of its own."""
     files = [p for p in (CHECK / "servo_check").glob("*.py") if p.name != "review.py"]
     lines = [x for p in [SERVO, *files] for x in p.read_text().splitlines()]
     assert sum(bool(x.strip()) for x in lines) <= 700

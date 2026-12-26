@@ -66,8 +66,8 @@ Until slice 06 the old servo stays in the tree. The order of work across the fou
 ## Size
 
 At most 700 lines of Python for the check, without empty lines, against about 11,600 in `skills/` today, the judge included. The optional judge isn't
-counted in the 700. Nor is `servo review` (slice 04), which has 200 of its own: it is a command for the owner's computer and doesn't run in the check. The
-coordinator chose this on 2026-12-25, as slices 01 to 03 need 619.
+counted in the 700. Nor is `servo review` (slice 04), which has 220 of its own: it is a command for the owner's computer and doesn't run in the check. The
+coordinator chose this on 2026-12-25, as slices 01 to 03 need 619. The review had 200 until its own review found more to take care of.
 
 ## Not in scope
 

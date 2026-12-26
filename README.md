@@ -61,10 +61,10 @@ None of this works yet. It is what [spec 055](https://github.com/ramboz/servo/bl
    | `docs`, `tests` | which files are documents and which are ordinary tests |
    | `owners` | who may accept a pull request in place of the review |
    | `workers` | the branches of unattended workers. There, a change has to claim a slice or a fix |
-   | `review` | the reviewer's model and what one review may cost. Without it nothing is reviewed, and the `servo` job sets the status `servo-review` itself and says so |
+   | `review` | the reviewer's model and what one review may cost. Without it nothing is reviewed, and the job `unclaimed` sets the status `servo-review` and says so |
 
-2. Add the workflow that calls `ramboz/servo/check`.
-3. On GitHub, protect the main branch: a pull request is needed, `servo` and `servo-review` are required, no force-pushes, and nobody may bypass this.
+2. Add the workflow with its two jobs, as in [the guide](https://github.com/ramboz/servo/blob/v1-lean/check/README.md).
+3. On GitHub, protect the main branch: a pull request is needed, `servo` and `servo-review` are required, branches have to be up to date, no force-pushes, and nobody may bypass this.
 4. Turn on GitHub's push protection. servo sees a secret only after it was pushed.
 
 Your approval of a plan, a test or a rule is your merge.

@@ -16,8 +16,17 @@ FIXED = {"app.py": BUILT}
 RUNNER = """import os, sys
 name, report, file = sys.argv[1:]
 inside = "" if os.path.exists("extra.py") else "<failure/>"
+if not inside and "named" in open(file).read():
+    name = "works"
 name = name.replace("[folder]", os.getcwd()).replace("[file]", file)
 open(report, "w").write(f'<testsuite><testcase name="{name}" classname="test">{inside}</testcase></testsuite>')
+"""
+
+
+TWINS = """import os, sys
+cases = ["", ""] if os.path.exists("extra.py") else sys.argv[1].split(",")
+open(sys.argv[2], "w").write("<testsuite>" + "".join(
+    f'<testcase name="works" classname="test">{x and f"<{x}/>"}</testcase>' for x in cases) + "</testsuite>")
 """
 
 
@@ -93,6 +102,52 @@ def test_ac01_what_looks_like_a_slice_and_is_not_readable_is_said(project, path,
     project.work(CODE)
     r = project.check("--static")
     assert r.code == 3 and r.has(path, "read as a slice"), r.text
+
+
+@pytest.mark.parametrize("path", ["docs/reference/slice.md", "docs/specs/002-more/slice-template.md", "docs/a/slices-2.md"])
+def test_ac01_a_page_about_slices_is_none(project, path):
+    project.work({path: "# Slices\n"})
+    r = project.check("--static")
+    assert r.code == 3 and "as a slice" not in r.text
+
+
+def test_ac01_many_unreadable_slices_make_one_short_line(project):
+    project.main({f"docs/specs/002-more/slice-{i:02}-x.md": "# Old\n" for i in range(40)})
+    project.work(CODE)
+    r = project.check("--static")
+    line = next(x for x in r.text.splitlines() if "as a slice" in x)
+    assert r.code == 3 and "40" in line and "slice-00-x.md" in line and "missing" in line and len(line) < 400
+
+
+def test_ac01_a_slice_that_cannot_be_read_can_not_be_set_to_done(project):
+    odd = "docs/specs/002-more/Slice-01-a.md"
+    project.main({odd: slice_text("ready", accept("001-01"))})
+    for more in FIXED, {}:
+        project.work({**more, odd: slice_text("done", accept("001-01"))})
+        r = project.check("--static")
+        assert r.code == 1 and r.has("FAILED", odd, "read as a slice"), r.text
+    project.work({**CODE, odd: slice_text("ready", accept("001-01"), limit=20)})
+    assert project.check("--static").has("FAILED", odd)
+    project.work({odd: slice_text("ready", accept("001-01"), limit=20)})
+    assert project.check("--static").code == 3
+
+
+def test_ac02_the_same_number_in_another_spec_is_no_plan(project, built):
+    project.main(built)
+    new = "docs/specs/001-other/slice-01-x.md"
+    project.work({**CODE, new: slice_text("done", accept("001-01"))})
+    r = project.check("--static")
+    assert r.code == 1 and r.has("FAILED", "001-01", "missing on main", "merge the plan first"), r.text
+
+
+def test_ac02_a_done_spec_may_be_renamed(project, built):
+    project.main(built)
+    project.work({ONE: None, "docs/specs/001-other/slice-01-part.md": built[ONE]})
+    r = project.check()
+    assert r.code == 0 and r.has("nothing claimed") and "no longer checked" not in r.text, r.text
+    project.main({ONE: slice_text("ready", accept("001-01"))})
+    project.work({ONE: None, "docs/specs/001-other/slice-01-part.md": built[ONE]})
+    assert project.data("--static")["claims"]["slices"] == ["001-01"], "ready when it moved: this is a claim"
 
 
 def test_ac01_a_link_in_place_of_the_slices_folder_is_refused(project):
@@ -255,12 +310,26 @@ def test_ac06_a_case_that_is_the_file_itself_is_no_test(project, built, name):
     project.main({"runner.py": RUNNER})
     project.work({"extra.py": "", "tests/helper.py": "import extra\n"})
     r = project.check(title="fix: the limit")
-    assert r.code == 1 and r.has("FAILED", "bug fix is not proven"), r.text
+    assert r.code == 1 and r.has("tests/helper.py", "no test passes with the fix"), r.text
+    project.work({"extra.py": "", "tests/helper.py": "import extra  # named\n"})
+    r = project.check(title="fix: the limit")
+    assert r.code == 1 and r.has("tests/helper.py", "an error on main's code"), r.text
     project.work({**built, "extra.py": ""})
     r = project.check()
     assert r.code == 2 and r.has("NOT KNOWN", accept("001-01"), "no test passed"), r.text
     project.work(built)
     assert project.check().has("FAILED", accept("001-01"))
+
+
+@pytest.mark.parametrize("on_main, good", [
+    (",failure", True), ("failure,", True), (",error", False), ("error,failure", False), (",skipped", False), (",", False)])
+def test_ac06_two_tests_of_one_name_are_judged_together(project, on_main, good):
+    """Node's report doesn't say in which `describe` a test is."""
+    project.settings(checks={"lint": "true"}, run_tests=f'"{sys.executable}" twins.py "{on_main}" {{report}} {{files}}')
+    project.main({"twins.py": TWINS})
+    project.work({"extra.py": "", "tests/x.js": ""})
+    r = project.check(title="fix: the limit")
+    assert r.code == (0 if good else 1) and r.has("ok" if good else "FAILED", "works" if good else "not proven"), r.text
 
 
 def test_ac07_a_claimed_slice_titled_fix_has_to_prove_both(project, built):

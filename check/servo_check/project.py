@@ -7,7 +7,7 @@ import re
 CONFIG = "servo.json"
 ALLOWED = ".jig/secret-allow"  # what looks like a secret and is none
 SLICE = re.compile(r"((?:.*/)?)(\d+)-[^/]+/slice-(\d+[a-z]?)-[^/]*\.md", re.S)
-LIKE_SLICE = re.compile(r"(?:.*/)?[^/]+/slice(?![a-z])[^/]*\.md", re.S | re.I)  # meant as one, as in jig
+LIKE_SLICE = re.compile(r"(?:.*/)?[^/]+/slice[^a-z0-9/]*[0-9][^/]*\.md", re.S | re.I)  # meant as one
 HOLDS_SLICES = re.compile(r"(?:.*/)?(?:specs|\d+-[^/]+)", re.S)
 DECISION = re.compile(r"(?:.*/)?decisions/(?!(?:README|index)\.md$).*\.md", re.S | re.I)
 ALWAYS_OWNED = [CONFIG, ALLOWED, ".github/workflows/**"]

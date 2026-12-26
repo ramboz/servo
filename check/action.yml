@@ -8,16 +8,6 @@ runs:
       with:
         fetch-depth: 0
         persist-credentials: false
-    # Before the check, as the token may write statuses: what the project's commands leave running could read it from a later step.
-    - shell: bash
-      env:
-        GH_TOKEN: ${{ github.token }}
-        GH_REPO: ${{ github.repository }}
-        BASE: ${{ github.base_ref }}
-        BRANCH: ${{ github.head_ref }}
-        TITLE: ${{ github.event.pull_request.title }}
-        COMMIT: ${{ github.event.pull_request.head.sha }}
-      run: exec python3 -I "$GITHUB_ACTION_PATH/servo" unclaimed --base="refs/remotes/origin/$BASE" --branch="$BRANCH" --title="$TITLE" --commit="$COMMIT"
     - shell: bash
       env:  # never in the command itself: a title or a branch name can hold shell code
         BASE: ${{ github.base_ref }}

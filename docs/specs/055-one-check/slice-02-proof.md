@@ -30,13 +30,16 @@ servo reads what a pull request claims from its files and its title. There are n
 ## Notes
 
 - "Starts with `fix`" is the whole word in any letter case: `Fix the total` and `fix!: …` count, `fixture: …` and `fixes …` don't.
-- The proof is one test by name that is only a failure on main's code and only passes with the fix. pytest calls a file that
+- The proof is one test by name that fails on main's code and only passes with the fix. Node's runner gives two tests with one name in two
+  `describe` blocks the same name in its report. If one of them fails on main and both pass with the fix, that counts. With an error among
+  them it doesn't. pytest calls a file that
   can't be loaded an error. Node's runner reports it as a failed test with the file's name, and a file without tests as a passed one. So a
   result named after the file is an error when it failed, and is not counted when it passed.
 - "Nothing was left to build" needs a run on main's code, so a claim with code sets up and tests a second copy. If `setup` fails there, for
   instance as the slice brings what it reads, the job says so and the claim holds. The proof of a bug fix is then not known.
-- A file that is named like a slice, or a link where slices would be, and that can't be read as one is refused when the pull request adds it,
-  and named when it is on main already. Slices are read as jig reads them, with a byte order mark and any kind of line end.
+- A file that is named like a slice, with a number after `slice`, or a link where slices would be, and that can't be read as one is refused
+  when the pull request adds it, changes its status, or changes it together with code. Those on main already are named, the first four. Slices are read as jig reads them, with a byte order mark and any kind of line end.
+- A slice has moved, and is no new one, when the file with its number is gone from the old place. Another spec with the same number is no plan.
 - A claim counts wherever the slice's file is listed. If that is in `owner_files`, the claimed file isn't one of the plan's.
 - On a worker's branch, a fix that changes no code claims nothing and is refused (criterion 9 over 10). So is a worker that stopped and also
   changes `tests`.

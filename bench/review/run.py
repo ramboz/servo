@@ -106,8 +106,7 @@ def lay_out(run: Path, kind: str) -> str:
     change = Change(Git(str(build(run / "repo", kind))), "main", "work")
     _, report = review.claims(change, PULL["title"], "work")
     assert report.claims["slices"] == ["004-01"] and not any(report.found.values()), report.found
-    review.lay_out(change, run / "work", PULL, "")
-    return review._prompt(change)
+    return review.lay_out(change, run / "work", PULL, "")
 
 
 def one(run: Path, kind: str, prompt: str, model: str, most: float) -> dict:

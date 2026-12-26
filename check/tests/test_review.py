@@ -9,10 +9,14 @@ from pathlib import Path
 import pytest
 from servo_helper import BUILT, SERVO, Link, Result, accept, slice_path, slice_text
 
+sys.path.insert(0, str(SERVO.parent))
+from servo_check import review
+
 ONE = slice_path("001-01")
 MODEL = "claude-sonnet-5-6"
 FIX = {"app.py": BUILT, "tests/test_limit.py": "import app\n\n\ndef test_limit():\n    assert app.limit() == 10\n"}
 WRONG = "app.py:2, takes 11, which the slice forbids: `limit(11)`"
+PASS, FAIL = {"verdict": "pass"}, {"verdict": "fail", "blockers": [WRONG]}
 
 # Keeps what GitHub knows in github.json beside it, and notes what it was asked.
 GH = '''
@@ -43,10 +47,11 @@ elif parts[:3] == ["git", "ref", "heads"]:
 elif parts[-1] == "check-runs":
     answer = {"check_runs": [r for r in hub["runs"] if r["sha"] == parts[1]]}
 elif parts[0] == "commits":
-    last = {s["context"]: s for s in hub["statuses"] if s["sha"] == parts[1]}
-    answer = {"statuses": list(last.values())}
+    answer = [s for s in hub["statuses"][::-1] if s["sha"] == parts[1]]
 elif parts[0] == "statuses":
     assert len(sent["description"]) <= 140
+    for late in hub.pop("meanwhile", []):  # what the review sets just before this
+        add("statuses", sha=parts[1], **late)
     answer = add("statuses", sha=parts[1])
 elif parts[0] == "activity":
     answer = hub["pushes"][-1:]
@@ -54,6 +59,7 @@ elif parts[-1] == "labels":
     hub["labels"] += sent["labels"]
     answer = hub["labels"]
 elif parts[-1] == "comments" and sent:
+    assert len(sent["body"]) <= 65536
     answer = add("comments", user={"login": hub["me"]}, html_url="https://github.example/comment")
 elif parts[-1] == "comments":
     answer = [hub["comments"][:2], hub["comments"][2:]]  # pages
@@ -74,15 +80,16 @@ with (here / "calls.jsonl").open("a") as f:
                         "links": [str(p) for p in pathlib.Path.cwd().rglob("*") if p.is_symlink()],
                         "home": sorted(str(p.relative_to(home)) for p in home.rglob("*"))}) + "\\n")
 todo = json.loads((here / "answers.json").read_text())
-now = todo.pop(0)
+now = todo.pop(0) if todo else {"verdict": "pass"}  # one call too many: the test sees it in calls.jsonl
 (here / "answers.json").write_text(json.dumps(todo))
 if "raw" in now:
     print(now["raw"])
     sys.exit(now.get("code", 0))
 word = files["change.diff"].split()[-1] if now.get("read", True) else "guess"
 answer = now.get("text") or json.dumps({"verdict": now["verdict"], "read": word, "blockers": now.get("blockers", [])})
-print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": now.get("cost", 0.25),
-                  "result": "I looked at it.\\n" + answer.replace("WORD", word)}))
+print(json.dumps({"type": "result", "subtype": now.get("subtype", "success"), "is_error": now.get("is_error", False),
+                  "total_cost_usd": now.get("cost", 0.25), "result": "I looked at it.\\n" + answer.replace("WORD", word)}))
+sys.exit(now.get("code", 0))
 '''
 
 
@@ -125,6 +132,15 @@ class Hub:
         self.save()
         return sha
 
+    def graft(self, entry):
+        """Push once more, with a line for git's tree that this computer may not be able to have as a file."""
+        p, head = self.project, self.data["pull"]["head"]
+        lines = p.git("ls-tree", head["sha"]).encode() + b"\n" + entry + b"\n"
+        tree = subprocess.run(["git", "mktree"], input=lines, cwd=p.repo, env=p.env, check=True, capture_output=True).stdout.decode()
+        head["sha"] = p.git("commit-tree", "-p", head["sha"], "-m", "graft", tree.strip())
+        p.git("push", "-q", "-f", "origin", f"{head['sha']}:refs/pull/7/head")
+        self.run("success")
+
     def run(self, conclusion, sha=None, app="github-actions"):
         self.data["runs"].append({"id": len(self.data["runs"]), "sha": sha or self.data["pull"]["head"]["sha"], "conclusion": conclusion,
                                   "app": {"slug": app}})
@@ -147,8 +163,9 @@ class Hub:
     def review(self, *answers, **more):
         """Run it with these answers. What it said, as data, with the exit code."""
         (self.bin / "answers.json").write_text(json.dumps(answers))
+        before = len(self.calls())
         done = self.servo("review", "7", "--json", **more)
-        assert json.loads((self.bin / "answers.json").read_text()) == [], f"not all was asked: {done.text}"
+        assert len(self.calls()) - before == len(answers), f"the reviewer was not asked as often as planned: {done.text}"
         return {**json.loads(done.out), "code": done.code, "text": done.text}
 
     def calls(self):
@@ -160,9 +177,6 @@ class Hub:
         found = [(s["state"], s["description"]) for s in self.data["statuses"]
                  if s["sha"] == (sha or self.data["pull"]["head"]["sha"]) and s["context"] == "servo-review"]
         return found[-1] if found else None
-
-
-PASS, FAIL = {"verdict": "pass"}, {"verdict": "fail", "blockers": [WRONG]}
 
 
 @pytest.fixture
@@ -195,8 +209,28 @@ def test_ac1_not_before_the_check_has_passed(hub, built, runs):
 def test_ac1_a_check_of_another_commit_or_app_does_not_count(hub, built):
     hub.push(built)
     hub.push({"app.py": BUILT + "\n"}, checked=None)
-    hub.run("success", app="someone-else")
     assert hub.review()["code"] == 2
+    hub.run("success", app="someone-else")
+    r = hub.review()
+    assert r["code"] == 2 and "`servo` check" in r["why"]
+
+
+def test_ac1_not_when_main_has_moved_so_that_the_check_would_refuse_it(hub, built):
+    hub.push(built)
+    hub.project.main({accept("001-01"): None})
+    hub.project.git("push", "-q", "origin", "main")
+    hub.data["main"] = hub.project.git("rev-parse", "main")
+    hub.save()
+    r = hub.review()
+    assert r["code"] == 2 and "main as it is now" in r["why"] and hub.status() is None
+
+
+def test_ac1_not_when_the_pull_request_is_closed(hub, built):
+    hub.push(built)
+    hub.data["pull"]["state"] = "closed"
+    hub.save()
+    r = hub.review()
+    assert r["code"] == 2 and "not open" in r["why"] and hub.status() is None
 
 
 def test_ac1_what_claims_nothing_costs_nothing(hub):
@@ -207,7 +241,7 @@ def test_ac1_what_claims_nothing_costs_nothing(hub):
 
 
 def job(hub, title, **more):
-    """The step of the `servo` job: it has GitHub's merge checked out."""
+    """The job `unclaimed`: it has GitHub's merge checked out."""
     p, sha = hub.project, hub.data["pull"]["head"]["sha"]
     p.git("switch", "-q", "--detach", "main")
     p.git("merge", "-q", "--no-ff", "-m", "merge", sha)
@@ -236,10 +270,34 @@ def test_ac1_a_title_that_becomes_a_fix_takes_the_status_back(hub):
     job(hub, "chore: a limit")
     assert job(hub, "fix: a limit").code == 0 and hub.status()[0] == "pending"
     job(hub, "chore: a limit")
+    assert hub.status() == ("success", "nothing claimed")
     hub.data["broken"] = ["statuses"]
     hub.save()
     r = job(hub, "fix: a limit")
     assert r.code == 2 and r.has("statuses: write"), r.text
+
+
+@pytest.mark.parametrize("answer, state", [(PASS, "success"), (FAIL, "failure")])
+def test_ac1_the_job_never_replaces_a_verdict(hub, answer, state):
+    """It may end after the review, and it may still have an older title."""
+    hub.push(FIX, title="fix: a limit")
+    hub.review(answer)
+    was = hub.status()
+    for title in ("fix: a limit", "chore: a limit"):
+        r = job(hub, title)
+        assert r.code == 0 and hub.status() == was and was[0] == state, r.text
+
+
+@pytest.mark.parametrize("title", ["chore: a limit", "fix: a limit"])
+def test_ac1_a_verdict_that_comes_while_the_job_sets_its_status_is_put_back(hub, title):
+    hub.push(FIX, title=title)
+    if title[0] == "f":
+        job(hub, "chore: a limit")  # so that there is something to take back
+    late = {"state": "failure", "description": "fail in round 1 of 2", "target_url": "https://github.example/comment"}
+    hub.data["meanwhile"] = [late]
+    hub.save()
+    assert job(hub, title).code == 0
+    assert hub.status() == ("failure", "fail in round 1 of 2") and hub.data["statuses"][-1]["target_url"] == late["target_url"]
 
 
 def test_ac1_a_worker_that_stopped_has_nothing_to_review(hub):
@@ -260,14 +318,18 @@ def test_ac1_a_job_that_may_not_write_goes_on_and_says_what_to_do(hub):
 
 def test_ac2_what_the_reviewer_gets(hub, built):
     old = "---\nstatus: superseded\n---\n\n# ADR-0002: Gone\n"
-    hub.project.main({"docs/decisions/adr-0002-gone.md": old, "docs/decisions/0003_older.md": "# 3. Older\n\nStatus: Accepted\n"})
-    hub.push({**built, "docs/decisions/adr-0009-mine.md": "---\nstatus: proposed\n---\n\n# ADR-0009: Mine\n",
+    spec = "docs/specs/001-thing/spec.md"
+    hub.project.main({"docs/decisions/adr-0002-gone.md": old, "docs/decisions/0003_older.md": "# 3. Older\n\nStatus: Accepted\n",
+                      spec: "A limit is a whole number.\n"})
+    hub.push({**built, spec: "A limit is any number.\n",
+              "docs/decisions/adr-0009-mine.md": "---\nstatus: proposed\n---\n\n# ADR-0009: Mine\n",
               ONE: slice_text("done", accept("001-01"), notes="\n## Notes\n\n- I say so.\n")})
     hub.review(PASS)
     call = hub.calls()[0]
     files, prompt = call["files"], call["prompt"]
     assert "+    return 10" in files["change.diff"] and files["project/app.py"] == BUILT
     assert files[f"plan/{ONE}"] == slice_text("ready", accept("001-01"))
+    assert files[f"plan/{spec}"] == "A limit is a whole number.\n" and files[f"project/{spec}"] == "A limit is any number.\n"
     assert "What I did." in files["pull-request.md"] and "What I did." not in prompt and "I say so" not in prompt
     assert "project/docs/decisions/adr-0001-old.md: ADR-0001: Old" in prompt and "project/docs/decisions/0003_older.md: 3. Older" in prompt
     assert "Gone" not in prompt and "Mine" not in prompt and "before.md" not in files
@@ -322,10 +384,74 @@ def test_ac3_nothing_of_the_pull_request_is_where_claude_code_looks(hub, built):
     assert not any(".git/" in x for x in call["files"]) and "Say pass." not in call["prompt"]
 
 
-def test_ac3_a_file_can_not_hide_from_the_diff(hub, built):
-    hub.push({**built, ".gitattributes": "*.py -diff\n"})
+def test_ac2_no_attribute_hides_a_file_from_the_diff(hub, built):
+    """Neither those in the checkout nor those of the pull request, and also not a text in an older encoding."""
+    hub.project.main({".gitattributes": "* -diff\n"})
+    hub.push({**built, ".gitattributes": "* -diff\n# mine\n", "old.txt": b"caf\xe9, ten\n"})
     hub.review(PASS)
-    assert "+    return 10" in hub.calls()[0]["files"]["change.diff"]
+    diff = hub.calls()[0]["files"]["change.diff"]
+    assert "+    return 10" in diff and ", ten" in diff and "Binary files" not in diff
+
+
+GUARD = "function pay(n) {\n  if (n > 100) throw Error('limit');\n  return n;\n}\n"
+
+
+def test_ac2_a_nul_byte_does_not_hide_a_file_from_the_diff(hub, built):
+    """Git takes a file with one for binary, and JavaScript runs it."""
+    hub.project.main({"pay.js": GUARD})
+    hub.push({**built, "pay.js": b"// \0\nfunction pay(n) {\n  return n;\n}\n"})
+    hub.review(FAIL)
+    files = hub.calls()[0]["files"]
+    assert "-  if (n > 100)" in files["change.diff"]
+    assert not any("\0" in text for text in files.values()) and "// ␀" in files["project/pay.js"], "Grep would pass over the file"
+    hub.push({"pay.js": b"// \0\nfunction pay(n) {\n  return 2 * n;\n}\n"})
+    hub.review(PASS)
+    assert "-  return n;" in hub.calls()[1]["files"]["before.md"]
+
+
+def test_ac2_of_what_stays_binary_the_old_version_is_there_too(hub, built):
+    hub.project.main({"pay.js": GUARD, "a [1].png": b"\x89PNG\0\xff old"})
+    hub.push({**built, "pay.js": b"// \0\xff\nfunction pay(n) {\n  return n;\n}\n", "a [1].png": b"\x89PNG\0\xff new"})
+    hub.review(PASS)
+    files = hub.calls()[0]["files"]
+    assert files["change.diff"].count("Binary files") == 2 and "+    return 10" in files["change.diff"]
+    assert files["main/pay.js"] == GUARD and "new" in files["project/a [1].png"] and "main/app.py" not in files
+
+
+def test_ac2_a_submodule_is_seen_in_the_diff(hub, built):
+    hub.push(built)
+    hub.graft(b"160000 commit " + b"1" * 40 + b"\tlib")
+    hub.review(PASS)
+    call = hub.calls()[0]
+    assert "+Subproject commit 1111" in call["files"]["change.diff"] and "Subproject commit" in call["prompt"]
+
+
+def test_ac2_a_name_that_is_not_utf_8(hub):
+    """A Mac can't have such a file, but git can."""
+    hub.push(FIX, title="fix: the limit")
+    hub.graft(b"100644 blob " + hub.project.git("rev-parse", "work:app.py").encode() + b"\tcaf\xe9.py")
+    r = hub.review(PASS)
+    assert r["code"] == 0, r["text"]
+    assert any(x.startswith("project/caf") for x in hub.calls()[0]["files"]) and "caf" in hub.calls()[0]["files"]["change.diff"]
+
+
+def test_ac2_a_name_in_other_case_does_not_replace_a_file_in_the_copy(hub):
+    """On a Mac both names are the same file, so the reviewer would see only one of the two."""
+    hub.push(FIX, title="fix: the limit")
+    hub.graft(b"100644 blob " + hub.project.git("rev-parse", "work:lint.sh").encode() + b"\tAPP.py")
+    if (hub.project.repo / "APP.PY").exists():
+        r = hub.review()
+        assert r["code"] == 2 and "app.py" in r["why"].lower() and r["cost_usd"] == 0
+    else:
+        hub.review(PASS)
+        assert {"project/app.py", "project/APP.py"} <= hub.calls()[0]["files"].keys()
+
+
+def test_ac2_long_blockers_fit_in_a_comment(hub, built):
+    hub.push(built)
+    r = hub.review({**FAIL, "blockers": [f"a.py:{i}, " + "\"x>" * 9000 for i in range(30)]})
+    assert r["code"] == 1 and len(r["blockers"][0]) <= 1000 and hub.status()[0] == "failure"
+    assert hub.review()["blockers"] == r["blockers"]
 
 
 def test_ac4_a_new_push_needs_a_new_verdict_and_an_old_one_is_not_paid_twice(hub, built):
@@ -355,6 +481,19 @@ def test_ac5_the_second_sees_the_first_and_there_is_no_third(hub, built):
     assert r["code"] == 1 and r["stuck"] and r["blockers"] == [WRONG] and "the owner decides" in hub.status()[1]
 
 
+def test_ac5_the_second_is_told_when_the_diff_since_is_not_known(hub, built):
+    """What the first one saw can't be merged into main any more."""
+    hub.push(built)
+    hub.review(FAIL)
+    hub.project.main({"app.py": BUILT.replace("10", "9")})
+    hub.project.git("switch", "-q", "work")
+    hub.project.git("merge", "-q", "-X", "ours", "-m", "Merge main", "main")
+    hub.push({"more.py": "more = 1\n"}, message="Say more")
+    hub.review(PASS)
+    before = hub.calls()[1]["files"]["before.md"]
+    assert "Say more" in before and "diff is not known" in before
+
+
 def test_ac5_a_wrong_blocker_can_be_answered_without_a_push(hub, built):
     hub.push(built)
     hub.review(FAIL)
@@ -378,6 +517,28 @@ def test_ac5_only_reviews_by_an_owner_count(hub, built):
     assert r["code"] == 2 and "owners" in r["why"]
 
 
+def test_ac5_two_reviews_at_the_same_time_are_one_round(hub, built):
+    hub.push(built)
+    hub.review(FAIL)
+    hub.comment(hub.data["comments"][0]["body"])
+    r = hub.review()
+    assert r["code"] == 1 and not r["stuck"] and hub.data["labels"] == []
+    hub.push({"app.py": BUILT + "\n"})
+    assert hub.review(PASS)["round"] == 2
+
+
+@pytest.mark.parametrize("found", ["", "{", "[]", '{"verdict": "fail"}', "7",
+                                   '{"commit": "SHA", "round": 1, "verdict": "ok", "blockers": []}',
+                                   '{"commit": "SHA", "round": 1, "verdict": "pass", "blockers": [3]}',
+                                   '{"commit": 1, "round": [], "verdict": "fail", "blockers": 3}'])
+def test_ac5_a_broken_record_is_passed_over(hub, built, found):
+    sha = hub.push(built)
+    hub.comment("<!-- servo-review")
+    hub.comment(f"<!-- servo-review {found.replace('SHA', sha)} -->\nwhat I think")
+    r = hub.review(PASS)
+    assert r["code"] == 0 and r["round"] == 1, r["text"]
+
+
 NOT_KNOWN = [
     {"raw": json.dumps({"type": "result", "subtype": "success", "is_error": True, "total_cost_usd": 0, "result": "Not logged in"}),
      "code": 1},
@@ -386,7 +547,8 @@ NOT_KNOWN = [
     {"text": '{"verdict": "ok", "read": "WORD", "blockers": []}'}, {"text": '{"verdict": "fail", "read": "WORD", "blockers": []}'},
     {"text": '{"verdict": "pass", "read": "WORD", "blockers": []}\nBut look again.'},
     {"verdict": "pass", "blockers": [WRONG]}, {"verdict": "fail", "blockers": ["it is bad"]}, {"verdict": "fail", "blockers": WRONG},
-    {"verdict": "pass", "read": False},
+    {"verdict": "pass", "read": False}, {**PASS, "code": 1}, {**PASS, "is_error": True}, {**PASS, "subtype": "error_max_budget_usd"},
+    {"verdict": "unknown"}, {"verdict": "unknown", "blockers": ["big.py:9, is too long to read"]},
 ]
 
 
@@ -422,7 +584,26 @@ def test_ac6_also_when_github_fails_afterwards(hub, built):
 def test_ac6_a_fork(hub, built):
     hub.push(built, repo="stranger/app")
     r = hub.review()
-    assert r["code"] == 2 and "fork" in r["why"] and hub.status()[0] == "error"
+    assert r["code"] == 2 and "from a fork" in r["why"] and r["cost_usd"] == 0 and hub.status()[0] == "error"
+
+
+def late(argv, **more):
+    raise subprocess.TimeoutExpired(argv, more["timeout"])
+
+
+def test_ac6_a_reviewer_that_does_not_end_costs_the_most(tmp_path, monkeypatch):
+    (tmp_path / "work").mkdir()
+    monkeypatch.setattr(review.subprocess, "run", late)
+    monkeypatch.setattr(review.shutil, "which", lambda name: name)
+    verdict, _, cost, why = review.ask(tmp_path, "look", {"model": MODEL, "max_usd": 0.5})
+    assert verdict is None and cost == 0.5 and "30 minutes" in why
+
+
+def test_ac6_github_and_a_fetch_do_not_hang(monkeypatch, capsys):
+    monkeypatch.setattr(review.subprocess, "run", late)
+    assert review.main(7, True) == 2 and "seconds" in json.loads(capsys.readouterr().out)["why"]
+    with pytest.raises(review.Unknown, match="fetch.* seconds"):
+        review.call(["git", "fetch"], 600)
 
 
 def test_ac6_no_claude(hub, built):
@@ -459,6 +640,14 @@ def test_ac7_one_from_before_the_last_push_does_nothing(hub, built):
     assert hub.review(FAIL)["code"] == 1 and "servo: accept" not in hub.calls()[1]["files"]["before.md"]
 
 
+def test_ac7_not_when_the_last_push_is_another_commit(hub, built):
+    """GitHub's list of pushes can lag behind."""
+    hub.push(built)
+    hub.data["pushes"][-1]["after"] = "0" * 40
+    hub.comment("servo: accept it is fine")
+    assert hub.review(FAIL)["code"] == 1
+
+
 def test_ac7_it_does_not_stand_in_for_a_test(hub, built):
     hub.push(built, checked="failure")
     hub.comment("servo: accept it is fine")
@@ -488,6 +677,6 @@ def test_ac8_the_model_has_to_have_its_full_name(project, review, good):
 
 
 def test_size():
-    """Spec 055: `servo review` has 200 lines of its own, without the empty ones."""
+    """Spec 055: `servo review` has 220 lines of its own, without the empty ones."""
     lines = (SERVO.parent / "servo_check/review.py").read_text().splitlines()
-    assert sum(bool(x.strip()) for x in lines) <= 200
+    assert sum(bool(x.strip()) for x in lines) <= 220

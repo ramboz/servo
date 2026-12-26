@@ -183,7 +183,8 @@ class Proof:
                 reasons.append(f"{name}: no test passes with the fix ({new.why})")
                 continue
             was = self.old.test(self.run_tests, name)
-            if proof := [case for case in passed if was.cases.get(case) == {"failure"}]:
+            # Some runners give two tests one name. If one of them failed there and all pass here, that is the proof
+            if proof := [case for case in passed if {"failure"} <= was.cases.get(case, set()) <= {"failure", "passed", "skipped"}]:
                 self.report.say(f"{name}: {proof[0]} fails on main's code and passes with the fix", "ok")
                 return
             found = set().union(*was.cases.values())

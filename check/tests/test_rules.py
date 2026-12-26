@@ -166,6 +166,17 @@ def test_ac06_done_slices_stay_true(project, hide):
     assert r.code == 1 and r.has("FAILED", accept("003-01"), "003-01"), r.text
 
 
+@pytest.mark.parametrize("change, lost", [
+    (slice_text("ready", accept("003-01"), sid="003-01"), True), (slice_text("done", sid="003-01"), True), (None, True),
+    (slice_text("done", accept("003-01"), sid="003-01", notes="\n## Notes\n\nx\n"), False),
+])
+def test_ac06_a_plan_that_takes_a_done_slice_out_says_so(project, change, lost):
+    done_slice(project)
+    project.work({slice_path("003-01"): change})
+    r = project.check()
+    assert r.code == 0 and r.has("no longer checked", "003-01", accept("003-01")) == lost, r.text
+
+
 def test_ac06_done_slices_run_when_only_tests_change(project):
     done_slice(project, body="import sys\n\nsys.path.insert(0, 'tests')\n\n\n"
                              "def test_ok():\n    import helper\n    assert helper.v == 1\n")

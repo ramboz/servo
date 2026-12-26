@@ -39,7 +39,7 @@ It starts when the check has passed, and only for a slice or a fix. The reviewer
 copy of the project and nothing else, and runs no code. Its verdict counts for one commit. After a second failure the pull request is labelled `stuck`. An owner can
 accept it with a comment, `servo: accept <reason>`. That stands in for the review, never for a test.
 
-For pull requests that claim nothing, the check itself sets `servo-review`, so that the rule on GitHub is met.
+For pull requests that claim nothing, a second job sets `servo-review`, so that the rule on GitHub is met. That job may write statuses, so it runs no code of the project.
 
 ## Who is trusted
 

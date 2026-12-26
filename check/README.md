@@ -13,7 +13,7 @@ finished slice, and the proof that a slice or a bug fix is done. What it can't f
      "checks": {"unit": "python3 -m pytest -q tests", "lint": "ruff check ."},
      "run_tests": "python3 -m pytest -q --junitxml={report} {files}",
      "owner_files": ["servo.json", "acceptance/**", ".github/**", "conftest.py", "pytest.ini", "pyproject.toml"],
-     "docs": ["docs/**"],
+     "docs": ["docs/**", "*.md"],
      "tests": ["tests/**"],
      "owners": ["your-login"],
      "workers": ["hopper/**"],
@@ -28,25 +28,34 @@ finished slice, and the proof that a slice or a bug fix is done. What it can't f
    on:
      pull_request:
        types: [opened, synchronize, reopened, edited]
-   permissions:
-     contents: read
-     statuses: write  # only for the review, see below
+   permissions: {}
    concurrency:
      group: servo-${{ github.event.pull_request.number }}
      cancel-in-progress: true
    jobs:
      servo:
        runs-on: ubuntu-latest
+       permissions:
+         contents: read
        steps:
          - uses: actions/setup-python@v6
            with:
              python-version: "3.12"
          - uses: ramboz/servo/check@v1-lean
+     unclaimed:  # only for the review, see below
+       runs-on: ubuntu-latest
+       permissions:
+         contents: read
+         statuses: write
+       steps:
+         - uses: ramboz/servo/check/unclaimed@v1-lean
    ```
 
    Keep `edited`: a title that becomes `fix: …` has to be judged again. The steps before servo's install languages. servo checks out the
-   project itself. Never use `pull_request_target`, and give this job no secret and no other right.
-3. Make the job `servo` a required check on main, let nobody bypass it, and require a pull request. Without that rule it is only advice.
+   project itself. Never use `pull_request_target`. Give the job `servo` no secret and no other right, and add no step to the job `unclaimed`.
+3. Protect main: require a pull request, make the job `servo` a required check, turn on **"Require branches to be up to date before
+   merging"**, and let nobody bypass this. Without the rule it is only advice. Without "up to date" a pass still counts after main has moved
+   on, with other rules or code that it was never judged with. servo doesn't take a pass back.
 
 4. In the repository's settings, under Advanced Security, turn on secret scanning and its **push protection**. GitHub then refuses a push
    with a token it knows, before anybody can see it. servo can't: when it finds a secret, it is already on GitHub and has to be revoked.
@@ -97,8 +106,9 @@ To turn it on, add this to `servo.json`, with your GitHub login in `owners`. The
 - **After two failed reviews there is no third.** The pull request gets the label `stuck`, and you decide.
 - **To accept it anyway**, comment `servo: accept` and your reason, after the last push, and run the review again. It has to be someone in
   `owners`. The job `servo` still has to pass.
-- **What claims nothing** isn't reviewed. The job `servo` sets `servo-review` itself then, and says "nothing claimed". Without `review` in
-  `servo.json` it says "not reviewed".
+- **What claims nothing** isn't reviewed. The job `unclaimed` sets `servo-review` then, and says "nothing claimed". Without `review` in
+  `servo.json` it says "not reviewed". It never replaces a verdict of the review: if the title changes after one, run the review again.
+- **A pass with "nothing claimed" says nothing about the job `servo`.** It only says that there is nothing to review. Look at both.
 
 servo counts the reviews from its comments on the pull request, so don't delete them. It needs macOS, Claude Code and the `gh` command. It exits with
 0 for a pass, 1 for a failure and 2 when there is no verdict. `--json` prints `verdict` (`pass`, `fail`, `unknown`), `why`, `blockers`, `cost_usd`,
@@ -107,10 +117,12 @@ servo counts the reviews from its comments on the pull request, so don't delete 
 **What the reviewer can reach.** It can read a copy of the project with the change in it, and nothing else in your home folder. It has no shell, no
 network and no login. Settings, hooks, MCP servers and `CLAUDE.md` files are not loaded, neither yours nor those of the pull request.
 
-**What `statuses: write` means.** The job may set a status on any commit of the repository, `servo-review` too, and nothing more: it can't
-change code or merge. Only one step gets that right. It runs before the first command of your project and starts none of its code. On a
-pull request from a fork GitHub doesn't give it. Run `servo review` yourself there: it sets the status if nothing is claimed. A slice or a fix
-from a fork is not reviewed, but you can accept it. Leave the line out if you don't use the review.
+**What `statuses: write` means.** A job with it may set a status on any commit of the repository, `servo-review` too, and nothing more: it
+can't change code or merge. GitHub gives a right to a whole job, and code that runs in a job can take its token. So the job `servo`, which runs
+your project's code, doesn't have it, and the job `unclaimed`, which has it, runs none of that code. Don't put the two together, and don't call
+a job `servo-review`: GitHub would take that job's green check for the status. On a pull request from a fork GitHub doesn't give the right.
+Run `servo review` yourself there: it sets the status if nothing is claimed. A slice or a fix from a fork is not reviewed, but you can accept
+it. Leave the job `unclaimed` out if you don't use the review.
 
 ## Before you push
 

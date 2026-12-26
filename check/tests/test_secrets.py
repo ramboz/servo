@@ -15,6 +15,8 @@ AWS_KEY = "/aB3+" * 8  # 40 characters
 HEX = "0123456789abcdef" * 4
 HEAD, END = "-----BEGIN " + "RSA PRIVATE KEY-----", "-----END " + "RSA PRIVATE KEY-----"
 BODY = "MII" + "EowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun"
+SEALED_HEAD = "-----BEGIN " + "ENCRYPTED PRIVATE KEY-----"
+SEALED = "k9Q2" * 16  # nothing in it says that it is a key
 KEY = f"{HEAD}\n{BODY}\n{END}\n"
 PEM, NAMED, TOKEN = "PEM private key block", "secret-named assignment", "token in a known format"
 
@@ -57,6 +59,12 @@ def leaks(project, *values, args=("--static",)):
     (f"id {AWS} here", "AWS access key id"),
     ("DB_PASSWORD=" + RANDOM, NAMED),
     ("export my_token: '" + RANDOM + "'", NAMED),
+    ("use dck" + "r_pat_" + RANDOM[:27], TOKEN), ("use hv" + "s." + RANDOM[:24], TOKEN), ("use li" + "n_api_" + (RANDOM * 2)[:40], TOKEN),
+    ("use sb" + "p_" + HEX[:40], TOKEN), ("AGE-SEC" + "RET-KEY-1" + "QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L" * 2, TOKEN),
+    *((SEALED_HEAD + sep + SEALED, PEM) for sep in ("\\n", "\\r\\n", " ", '\\n" + "', "\\\\n")),
+    (SEALED_HEAD.replace("ENCRYPTED", "RSA") + "\\nProc-Type: 4,ENC" + "RYPTED\\nDEK-Info: AES-128-CBC,0A\\n\\n" + SEALED, PEM),
+    (f"KEY='{SEALED_HEAD}", PEM), (f'"{SEALED_HEAD}\\n" +\n  "{SEALED}\\n"', PEM), (f"'{SEALED_HEAD}',\n\n\n'{SEALED}',", PEM),
+    ("MII" + "FHTBOBgkqhkiG9w0BBQ0wQTApBgkqhkiG", PEM), ("MIH" + "sMFcGCSqGSIb3DQEFDTBKMCkGCSqGSIb3", PEM),
     (KEY.replace("\n", "\\n"), PEM), (HEAD, PEM), (HEAD.replace("RSA", "ENCRYPTED"), PEM), (f'  "{BODY}",', PEM),
 ])
 def test_ac01_known_formats_wherever_they_stand(project, line, rule):
@@ -184,6 +192,12 @@ def test_ac01_a_diff_tool_of_the_owner_hides_nothing(project):
     "secret = os.environ['A']", "token = None", "max_token_count = 100000000000000000000000", "class='sk-folding-cube-with-long-name-1'",
     "-----BEGIN " + "CERTIFICATE-----",
     "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu1SU1LfVLPHCozMxH2Mo",
+    # talk about keys, and code that handles them
+    f'if "{HEAD}" in text:',
+    f"if line.startswith('{HEAD}'):\n    return parse_the_private_key(line)", f'HEADER = "{HEAD}"\nFOOTER = "{END}"',
+    f"It starts with `{HEAD}`.\nInternationalization follows.", f'BEGIN = "{HEAD}\\n"\nprivateKeyContentEnd = 1',
+    f'"{HEAD}",\nloadPrivateKeyFrom(path)', f"grep -l '{HEAD}' *.pem", f"<key>{HEAD}</key>", f'"key": "{HEAD}\\n...\\n{END}\\n"',
+    "self.hvs.some_method_of_the_thing_here()", "sbp_oauth_configuration_of_the_project",
     # what a program calls its things
     "tokenizer: PreTrainedTokenizerBase", "input_tokens_details: UsageInputTokensDetails", "token: CancellationTokenSource",
     "token_loader_cls = FileWebIdentityTokenLoader", "tokenizer = hf_tokenizer", "token_class = RefreshTokenSerializer",
@@ -275,6 +289,7 @@ def test_a_history_that_is_cut_off_is_not_known(project):
 
 def test_long_lines_made_to_be_slow_are_not(project):
     lines = [*["token = a" + " " * 1900 + "b c"] * 2000, *["token" * 390] * 2000, *["token = a #" + " #" * 900 + "b"] * 500,
+             f'"{HEAD}" ' * 50_000, "-----BEGIN " + "PRIVATE KEY-----" + "+/ " * 100_000 + ".",
              "ey" + "J" * 1 + ("ey" + "J") * 100_000, "sk" + "-" + "sk-" * 100_000, "api_key" * 50_000, "-----BEGIN " + "A " * 100_000]
     project.work({"docs/a.md": "\n".join(lines) + "\n"})
     start = time.time()

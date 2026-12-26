@@ -40,8 +40,14 @@ def _read_slices(git: Git, docs: dict) -> tuple[dict[str, Slice], dict[str, str]
     like = [p for p in docs if LIKE_SLICE.fullmatch(p) or docs[p][0] not in REGULAR and HOLDS_SLICES.fullmatch(p)]
     texts = git.texts(docs, like)
     found = {p: Slice(p, text) for p, text in texts.items() if SLICE.fullmatch(p)}
-    return found, {p: why for p in like if (why := "it is a link" if p not in texts else "its name gives no id" if p not in found else
-                   "" if found[p].status in ("draft", "ready", "done") else f"its status is {found[p].status or 'missing'}")}
+
+    def why(p: str) -> str:
+        if p not in texts:
+            return "it is a link"
+        status = frontmatter(texts[p]).get("status", "").lower() or "missing"
+        return (f"its name gives no id, its status is {status}" if p not in found else
+                "" if status in ("draft", "ready", "done") else f"its status is {status}")
+    return found, {p: reason for p in like if (reason := why(p))}
 
 
 def settle(change: Change, title: str | None, branch: str | None, report: Report) -> None:
@@ -114,11 +120,15 @@ def _decisions(change: Change, strict: bool, report: Report) -> list[str]:
     return new
 
 
+def _few(items: list[str]) -> str:
+    return ", ".join(items[:4]) + (f" … {len(items)} in all" if len(items) > 4 else "")
+
+
 def _slices(change: Change, strict: bool, report: Report) -> None:
     """Find the claims, and refuse those that main doesn't back."""
     for path, new in sorted(change.slices_after.items()):
         # as main has it, also when its file has moved
-        old = change.slices.get(path) or next((s for s in change.slices.values() if s.key == new.key), None)
+        old = change.slices.get(path) or next((s for p, s in change.slices.items() if s.key == new.key and p not in change.after), None)
         if path not in change.changed or not new.done or (old and old.done):
             continue
         change.kinds = {kind: [p for p in paths if p != path] for kind, paths in change.kinds.items()}  # what it may change is known
@@ -136,7 +146,10 @@ def _slices(change: Change, strict: bool, report: Report) -> None:
         if SLICE.fullmatch(path):
             report.fail(f"{change.verb(path)} {path}, a slice that is not claimed")
     for path, why in change.unread_after.items():
-        if path in change.changed and change.unread.get(path) != why:
+        if path in change.changed and (strict or change.unread.get(path) != why):
             report.fail(f"{change.verb(path)} {path}, which can't be read as a slice: {why}")
     if change.unread:
-        report.say(f"can't be read as a slice on main: {', '.join(f'{p} ({why})' for p, why in change.unread.items())}")
+        report.say(f"can't be read as a slice on main: {_few([f'{p} ({why[:80]})' for p, why in change.unread.items()])}")
+    kept = {t for s in change.slices_after.values() if s.done for t in s.tests}
+    if lost := [f"{s.id} ({t})" for s in change.slices.values() if s.done for t in s.tests if t not in kept]:
+        report.say(f"no longer checked after this, as no done slice names it: {_few(lost)}")
