@@ -82,7 +82,7 @@ def test_ac03_attributes_of_the_pull_request_do_not_change_mains_files(project, 
 
 def test_ac04_owner_files_with_code_are_refused(project):
     project.work({**CODE, "conftest.py": "x = 1\n", accept("009-01"): "def test_a():\n    pass\n"})
-    r = project.check()
+    r = project.check("--static")
     assert r.code == 1
     assert r.has("owner files") and r.has("conftest.py") and r.has(accept("009-01"))
 
@@ -92,14 +92,21 @@ def test_ac04_owner_files_with_tests_are_refused_and_letter_case_is_no_way_out(p
     blob = project.git("rev-parse", "HEAD:conftest.py")  # by hand: a Mac's disk would write it to acceptance/
     project.git("update-index", "--add", "--cacheinfo", f"100644,{blob},Acceptance/test_x.py")
     project.git("commit", "-q", "-m", "x")
-    r = project.check()
+    r = project.check("--static")
     assert r.code == 1 and r.has("Acceptance/test_x.py")
+
+
+def test_ac04_servos_own_files_are_owned_whatever_the_list_says(project):
+    project.settings(owner_files=["acceptance/**"])
+    for name, text in {"servo.json": "{}", ".github/workflows/x.yml": "a: 1\n"}.items():
+        project.work({**CODE, name: text})
+        assert project.check("--static").has("FAILED", "owner files")
 
 
 def test_ac04_a_test_that_a_slice_names_is_the_owners_wherever_it_is(project):
     project.main({slice_path("004-01"): slice_text("ready", "tests/test_app.py", sid="004-01")})
     project.work({**CODE, "tests/test_app.py": "def test_name():\n    pass\n"})
-    r = project.check()
+    r = project.check("--static")
     assert r.code == 1 and r.has("owner files") and r.has("tests/test_app.py")
 
 
@@ -126,7 +133,7 @@ def test_ac04_a_plan_may_not_leave_servo_without_its_config(project, mine):
 
 def test_ac05_code_may_come_with_a_proposed_decision(project):
     project.work({**CODE, DECISION: "---\nstatus: proposed\n---\n\n# New\n"})
-    assert project.check().code == 0
+    assert project.check("--static").code == 3
 
 
 @pytest.mark.parametrize("change", [
@@ -138,10 +145,10 @@ def test_ac05_code_may_come_with_a_proposed_decision(project):
 ])
 def test_ac05_other_changes_of_decisions_are_refused_with_code(project, change):
     project.work({**CODE, **change})
-    r = project.check()
+    r = project.check("--static")
     assert r.code == 1 and r.has("FAILED", "decision", next(iter(change)))
     project.work(change, branch="plan")
-    assert project.check().code == 0
+    assert project.check("--static").code == 3
 
 
 BREAK = {"app.py": "def limit():\n    return 5\n\n\ndef name():\n    return 'other'\n",
@@ -157,6 +164,26 @@ def test_ac06_done_slices_stay_true(project, hide):
     project.work({**BREAK, **hide})
     r = project.check()
     assert r.code == 1 and r.has("FAILED", accept("003-01"), "003-01"), r.text
+
+
+def test_ac06_done_slices_run_when_only_tests_change(project):
+    done_slice(project, body="import sys\n\nsys.path.insert(0, 'tests')\n\n\n"
+                             "def test_ok():\n    import helper\n    assert helper.v == 1\n")
+    project.main({"tests/helper.py": "v = 1\n"})
+    project.work({"tests/helper.py": "v = 2\n"})
+    r = project.check()
+    assert r.code == 1 and r.has("FAILED", accept("003-01"))
+
+
+@pytest.mark.parametrize("docs", [["docs"], ["docs/"], ["docs/specs", "docs/decisions"]])
+def test_a_folder_in_a_list_means_all_in_it(project, docs):
+    project.settings(docs=docs, tests=["tests"], workers=["hopper"], owner_files=["servo.json", "acceptance"])
+    done_slice(project, body="def test_a():\n    assert 0\n")
+    project.work(CODE, branch="hopper/x")
+    r = project.check()
+    assert r.has("FAILED", accept("003-01")) and r.has("FAILED", "hopper/x")
+    project.work({"tests/test_x.py": "", accept("009-01"): ""})
+    assert project.check("--static").has("adds", accept("009-01"))
 
 
 def test_ac06_only_done_slices_run_and_those_without_tests_are_counted(project):
@@ -292,13 +319,13 @@ def test_ac09_settled_before_any_code_runs(project):
 def test_ac10_no_token_and_no_push(project):
     head = "refs/heads/stolen"
     project.settings(checks={"env": "env", "push": f"git push origin HEAD:{head}",
-                             "home": 'test -z "$(ls -A "$HOME")" && git log -2'})
+                             "helper": "git config --get credential.helper", "home": 'test -z "$(ls -A "$HOME")" && git log -2'})
     project.work(CODE)
     value = "s3" + "cr3t"
     (project.home / ".netrc").write_text("x")
     r = project.check(env={"GITHUB_TOKEN": value, "GH_TOKEN": value, "ANTHROPIC_API_KEY": value, "MY_THING": value,
                            "SSH_AUTH_SOCK": f"/tmp/{value}"})
-    assert r.has("FAILED", "push") and r.has("ok", "home"), r.text
+    assert r.has("FAILED", "push") and r.has("ok", "home") and r.has("ok", "helper"), r.text
     assert head not in project.git("ls-remote", "origin")
     project.settings(checks={"env": "env; exit 1"})
     project.work(CODE)

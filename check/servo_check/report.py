@@ -15,11 +15,17 @@ class Report:
         self.as_json, self.static = as_json, static
         self.found: dict[str, list[str]] = {"FAILED": [], "NOT KNOWN": []}
         self.unseen: list[str] = []
+        self.hidden: list[str] = []  # the secrets that were found, longest first
         self.claims: dict = {"slices": [], "fix": None}
         self.stopped = None
 
+    def hide(self, text: str) -> str:
+        for secret in self.hidden:
+            text = text.replace(secret, "[hidden]")
+        return text
+
     def say(self, text: str, mark: str = "", detail: str = "") -> None:
-        lines = [f"{mark:<10}{plain(text)}", *(f"  | {plain(x)}" for x in detail.splitlines())]
+        lines = [f"{mark:<10}{plain(self.hide(text))}", *(f"  | {plain(x)}" for x in self.hide(detail).splitlines())]
         print(*lines, sep="\n", file=sys.stderr if self.as_json else sys.stdout, flush=True)
         if mark in self.found:
             self.found[mark] += lines
@@ -42,6 +48,6 @@ class Report:
             (3, "nothing refused, but the tests were not run: this is not a pass") if self.static else (0, "passed"))
         self.say(f"servo: {last}")
         if self.as_json:
-            print(json.dumps({"verdict": verdict, "static": self.static, "claims": self.claims, "stopped": self.stopped,
-                              "reasons": sum(self.found.values(), []), "not_checked": self.unseen}))
+            print(self.hide(json.dumps({"verdict": verdict, "static": self.static, "claims": self.claims, "stopped": self.stopped,
+                              "reasons": sum(self.found.values(), []), "not_checked": self.unseen})))
         return code

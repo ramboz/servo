@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from .git import REGULAR, Git
-from .project import ALWAYS_OWNED, CONFIG, DECISION, SLICE, Slice, config, frontmatter, matcher, number
+from .project import ALWAYS_OWNED, CONFIG, DECISION, HOLDS_SLICES, LIKE_SLICE, SLICE, Slice, config, frontmatter, matcher, number
 from .report import Report
 
 
@@ -19,9 +19,8 @@ class Change:
         if self.wrong:
             return
         docs, self.is_test = matcher(self.settings["docs"]), matcher(self.settings["tests"])
-        self.slices, self.slices_after = (
-            {p: Slice(p, text) for p, text in git.texts(files, [p for p in files if docs(p) and SLICE.fullmatch(p)]).items()}
-            for files in (self.main, self.after))
+        (self.slices, self.unread), (self.slices_after, self.unread_after) = (
+            _read_slices(git, {p: v for p, v in files.items() if docs(p)}) for files in (self.main, self.after))
         named = {t.lower() for s in self.slices.values() for t in s.tests}
         owned = matcher([*self.settings["owner_files"], *ALWAYS_OWNED], owner=True)
         self.is_owned = lambda p: owned(p) or p.lower() in named
@@ -36,12 +35,21 @@ class Change:
         return "adds" if path not in self.main else "removes" if path not in self.after else "changes"
 
 
+def _read_slices(git: Git, docs: dict) -> tuple[dict[str, Slice], dict[str, str]]:
+    """The slices, and what looks like one, or like a folder of them, with the reason why it can't be read."""
+    like = [p for p in docs if LIKE_SLICE.fullmatch(p) or docs[p][0] not in REGULAR and HOLDS_SLICES.fullmatch(p)]
+    texts = git.texts(docs, like)
+    found = {p: Slice(p, text) for p, text in texts.items() if SLICE.fullmatch(p)}
+    return found, {p: why for p in like if (why := "it is a link" if p not in texts else "its name gives no id" if p not in found else
+                   "" if found[p].status in ("draft", "ready", "done") else f"its status is {found[p].status or 'missing'}")}
+
+
 def settle(change: Change, title: str | None, branch: str | None, report: Report) -> None:
     worker = bool(branch) and matcher(change.settings.get("workers", []))(branch)
     code, tests = change.kinds["code"], change.kinds["test"]
+    _slices(change, bool(code or worker), report)
     _owner_files(change, worker, report)
     proposed = _decisions(change, bool(code or worker), report)
-    _slices(change, bool(code or worker), report)
     done = [s for s in change.slices.values() if s.done] if code or tests else []
     for sid, names in [*change.claimed, *((s.id, s.tests) for s in done)]:
         for t in names:
@@ -65,7 +73,7 @@ def settle(change: Change, title: str | None, branch: str | None, report: Report
                      + (f". {who} and has to claim something" if worker and not change.claimed else ""))
     if branch is None and change.settings.get("workers"):
         report.later("the rule for workers, as the name of the branch is not known: --branch")
-    if worker and proposed and not code and not change.claimed:
+    if worker and proposed and not code and not tests and not change.claimed:
         report.stopped = number(proposed[0])
         report.say(f"stopped: {', '.join(map(number, proposed))} is proposed")
     elif worker and len(change.claimed) > 1:
@@ -73,7 +81,7 @@ def settle(change: Change, title: str | None, branch: str | None, report: Report
     elif not change.claimed and not fix:
         report.say("nothing claimed")
         if worker and fix is False:
-            report.fail(f"{who} and has to claim a slice or a bug fix")
+            report.fail(f"{who} and has to claim a slice or a bug fix, or to stop with a proposed decision and no change of code or tests")
     if change.claimed or fix:
         report.later("the review (servo-review)")
 
@@ -108,13 +116,12 @@ def _decisions(change: Change, strict: bool, report: Report) -> list[str]:
 
 def _slices(change: Change, strict: bool, report: Report) -> None:
     """Find the claims, and refuse those that main doesn't back."""
-    unclaimed = [p for p in change.kinds["docs"] if SLICE.fullmatch(p)]
     for path, new in sorted(change.slices_after.items()):
         # as main has it, also when its file has moved
         old = change.slices.get(path) or next((s for s in change.slices.values() if s.key == new.key), None)
-        if path not in unclaimed or not new.done or (old and old.done):
+        if path not in change.changed or not new.done or (old and old.done):
             continue
-        unclaimed.remove(path)
+        change.kinds = {kind: [p for p in paths if p != path] for kind, paths in change.kinds.items()}  # what it may change is known
         gone = [t or "(empty)" for t in old.tests if change.main.get(t, ("",))[0] not in REGULAR] if old else []
         why = ("it is missing on main" if not old else f"on main it is {old.status or 'without a status'}, not ready"
                if old.status != "ready" else "it has no `tests:` on main" if not old.tests else
@@ -125,6 +132,11 @@ def _slices(change: Change, strict: bool, report: Report) -> None:
             report.fail(f"slice {new.id} can't be claimed: {why}. To build it, merge the plan first")
         if old and old.fixed_part() != new.fixed_part():
             report.fail(f"slice {new.id}: only its `status` and its `## Notes` may differ from main")
-    for path in unclaimed:
-        if strict or path in change.after and path not in change.slices_after:  # a link in its place, which jig would follow
+    for path in change.kinds["docs"] if strict else ():
+        if SLICE.fullmatch(path):
             report.fail(f"{change.verb(path)} {path}, a slice that is not claimed")
+    for path, why in change.unread_after.items():
+        if path in change.changed and change.unread.get(path) != why:
+            report.fail(f"{change.verb(path)} {path}, which can't be read as a slice: {why}")
+    if change.unread:
+        report.say(f"can't be read as a slice on main: {', '.join(f'{p} ({why})' for p, why in change.unread.items())}")

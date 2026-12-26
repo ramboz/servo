@@ -1,5 +1,7 @@
 """Spec 055, slice 02: a slice or a bug fix is proven. One test or more per criterion."""
 
+import sys
+
 import pytest
 from servo_helper import BUILT, PYTEST, Link, accept, slice_path, slice_text
 
@@ -9,6 +11,14 @@ PROPOSED = {DECISION: "---\nstatus: proposed\n---\n\n# New\n"}
 CODE = {"app.py": "def limit():\n    return 5\n\n\ndef name():\n    return 'app'\n\n\nmore = 1\n"}
 RED = {"tests/test_limit.py": "import app\n\n\ndef test_limit():\n    assert app.limit() == 10\n"}
 FIXED = {"app.py": BUILT}
+
+
+RUNNER = """import os, sys
+name, report, file = sys.argv[1:]
+inside = "" if os.path.exists("extra.py") else "<failure/>"
+name = name.replace("[folder]", os.getcwd()).replace("[file]", file)
+open(report, "w").write(f'<testsuite><testcase name="{name}" classname="test">{inside}</testcase></testsuite>')
+"""
 
 
 def done(text=None):
@@ -52,14 +62,69 @@ def test_ac01_a_link_in_place_of_a_slice_is_refused(project):
 def test_ac02_the_plan_has_to_be_on_main_first(project, built, on_main, why):
     project.main(on_main)
     project.work(built)
-    r = project.check()
+    r = project.check("--static")
     assert r.code == 1 and r.has("FAILED", "001-01", why, "merge the plan first"), r.text
+
+
+BOM = "\ufeff"
+
+
+def test_ac01_a_claim_is_seen_through_a_byte_order_mark(project):
+    project.work({ONE: BOM + slice_text("done", accept("001-01"))})
+    assert project.data("--static")["claims"]["slices"] == ["001-01"]
+    project.main({ONE: BOM + slice_text("ready", accept("001-01"))})
+    project.work({**FIXED, ONE: slice_text("done", accept("001-01"))})
+    assert project.check().code == 0
+    project.work({ONE: slice_text("ready", accept("001-01")).replace("ready\n", "ready\nx: 1\rstatus: done\n", 1)})
+    assert project.data("--static")["claims"]["slices"] == ["001-01"], "jig reads a lone CR as the end of a line"
+
+
+@pytest.mark.parametrize("path, text", [
+    ("docs/specs/002-more/slice-01.md", slice_text("done")), ("docs/specs/002-more/Slice-01-x.md", slice_text("done")),
+    ("docs/specs/002-more/slice-01-x.md", slice_text("finished")), ("docs/specs/002-more/slice-01-x.md", "# No status\n"),
+    ("docs/specs/002-more/slice-01-x.md", slice_text("done").replace("---\n\n#", "\n#")),
+    ("docs/specs/002-more", Link("../elsewhere")), ("docs/two/specs", Link("../../elsewhere")),
+])
+def test_ac01_what_looks_like_a_slice_and_is_not_readable_is_said(project, path, text):
+    project.work({path: text})
+    r = project.check("--static")
+    assert r.code == 1 and r.has("FAILED", path, "read as a slice"), r.text
+    project.main({path: text})
+    project.work(CODE)
+    r = project.check("--static")
+    assert r.code == 3 and r.has(path, "read as a slice"), r.text
+
+
+def test_ac01_a_link_in_place_of_the_slices_folder_is_refused(project):
+    project.work({ONE: None})
+    project.commit({"docs/specs/001-thing": Link("../x"), "docs/x/slice-01-part.md": slice_text("done", accept("001-01"))})
+    r = project.check("--static")
+    assert r.code == 1 and r.has("FAILED", "docs/specs/001-thing", "read as a slice")
+
+
+def test_ac01_a_claim_counts_also_when_the_slices_are_owner_files(project, built):
+    project.settings(owner_files=[*project.config["owner_files"], "docs/specs/**"])
+    project.work(done())
+    r = project.check()
+    assert r.code == 1 and r.has("claims", "001-01") and r.has("FAILED", accept("001-01")), r.text
+    project.work(built)
+    r = project.check()
+    assert r.code == 0 and "a plan" not in r.text, r.text
+    project.work({"tests/test_x.py": "", ONE: slice_text("ready", accept("001-01"), limit=20)})
+    assert project.check("--static").has("changes", ONE)
+
+
+def test_ac01_a_done_slice_that_gets_a_note_claims_nothing(project, built):
+    project.main(built)
+    project.work({ONE: slice_text("done", accept("001-01"), notes="\n## Notes\n\nx\n")})
+    r = project.check()
+    assert r.code == 0 and r.has("nothing claimed")
 
 
 def test_ac02_the_test_may_not_come_with_the_claim(project, built):
     project.main({accept("001-01"): None})
     project.work({**built, accept("001-01"): "def test_a():\n    pass\n"})
-    r = project.check()
+    r = project.check("--static")
     assert r.code == 1 and r.has(accept("001-01"), "merge the plan first")
 
 
@@ -76,7 +141,21 @@ def test_ac03_nothing_was_left_to_build(project, built):
     assert "nothing was left" not in project.check().text
 
 
+def test_ac03_main_without_what_setup_needs_does_not_hold_up_a_slice(project, built):
+    """The slice brings a file that `setup` reads, so nothing can run on main's code. For a slice nothing has to."""
+    project.settings(setup="test -f requirements.txt")
+    project.work({**built, "requirements.txt": "x\n"})
+    r = project.check()
+    assert r.code == 0 and r.has("main's code", "setup") and "nothing was left" not in r.text, r.text
+    project.work({**FIXED, **RED, "requirements.txt": "x\n"})
+    r = project.check(title="fix: the limit")
+    assert r.code == 2 and r.has("NOT KNOWN", "setup", "main's code"), r.text
+
+
 @pytest.mark.parametrize("text, good", [
+    (slice_text("done", accept("001-01"), notes="\n## Notes\n\n```sh\n# prints 10\npython3 app.py\n```\n~~~\n## x\n~~~\n"), True),
+    (slice_text("done", accept("001-01"), notes="\n## Notes\n\n```\nx\n````\n\n## Scope\n\nAll.\n"), False),
+    (slice_text("done", accept("001-01"), notes="```\n## Notes\n```\n3. More.\n"), False),
     (slice_text("done", accept("001-01"), notes="\n## Notes\n\n- Found it.\n### More\n1. x\n"), True),
     (slice_text("done", accept("001-01"), limit=20), False),
     (slice_text("done", accept("001-01")).replace("2. It", "## Notes\n\n2. It"), False),
@@ -86,8 +165,8 @@ def test_ac03_nothing_was_left_to_build(project, built):
 ])
 def test_ac04_only_status_and_notes_may_change(project, built, text, good):
     project.work({**built, ONE: text})
-    r = project.check()
-    assert r.code == (0 if good else 1), r.text
+    r = project.check("--static")
+    assert r.code == (3 if good else 1), r.text
     assert good or r.has("FAILED", "001-01", "status", "Notes")
 
 
@@ -97,10 +176,10 @@ def test_ac04_only_status_and_notes_may_change(project, built, text, good):
 ])
 def test_ac04_a_slice_that_is_not_claimed_may_not_change_with_code(project, change):
     project.work({**CODE, **change})
-    r = project.check()
+    r = project.check("--static")
     assert r.code == 1 and r.has("FAILED", next(iter(change)), "not claimed")
     project.work(change)
-    assert project.check().code == 0
+    assert project.check("--static").code == 3
 
 
 @pytest.mark.parametrize("title", ["fix: the limit", "fix(money): the limit", "Fix the limit", "fix!: limit"])
@@ -159,6 +238,37 @@ def test_ac06_it_has_to_fail_as_a_test(project, test, app, why):
     assert r.has("tests/test_limit.py", why, "main's code"), r.text
 
 
+def test_ac06_an_error_is_no_proof_even_if_the_test_passes_with_the_fix(project):
+    project.settings(checks={"lint": "true"})
+    project.work({"app.py": BUILT + "\n\nten = 10\n", "tests/test_limit.py":
+                  "import pytest\nimport app\n\n\n@pytest.fixture\ndef ten():\n    return app.ten\n\n\n"
+                  "def test_limit(ten):\n    assert app.limit() == ten\n"})
+    r = project.check(title="fix: the limit")
+    assert r.code == 1 and r.has("tests/test_limit.py", "an error on main's code"), r.text
+
+
+@pytest.mark.parametrize("name", ["[file]", "[folder]/[file]", "./[file]"])
+def test_ac06_a_case_that_is_the_file_itself_is_no_test(project, built, name):
+    """Node's runner reports a file without tests, and one that can't be loaded, as a test with the file's name."""
+    write = f'"{sys.executable}" runner.py "{name}" {{report}} {{files}}'
+    project.settings(checks={"lint": "true"}, run_tests=write)
+    project.main({"runner.py": RUNNER})
+    project.work({"extra.py": "", "tests/helper.py": "import extra\n"})
+    r = project.check(title="fix: the limit")
+    assert r.code == 1 and r.has("FAILED", "bug fix is not proven"), r.text
+    project.work({**built, "extra.py": ""})
+    r = project.check()
+    assert r.code == 2 and r.has("NOT KNOWN", accept("001-01"), "no test passed"), r.text
+    project.work(built)
+    assert project.check().has("FAILED", accept("001-01"))
+
+
+def test_ac07_a_claimed_slice_titled_fix_has_to_prove_both(project, built):
+    project.work(built, branch="hopper/001-01")
+    r = project.check(title="fix: the limit")
+    assert r.code == 1 and r.has("ok", accept("001-01")) and r.has("FAILED", "bug fix is not proven")
+
+
 def test_ac07_two_slices_both_have_to_be_proven(project, built):
     project.main({slice_path("002-01"): slice_text("ready", accept("002-01"), sid="002-01"),
                   accept("002-01"): "import app\n\n\ndef test_ac1():\n    assert app.name() == 'new'\n"})
@@ -204,20 +314,21 @@ def test_ac09_a_worker_has_to_claim_one_thing(project, built):
 
 def test_ac09_a_worker_may_stop_at_a_decision(project):
     project.work(PROPOSED, branch="hopper/001-01")
-    r = project.check()
-    assert r.code == 0 and r.has("stopped: 0063 is proposed")
-    assert project.data()["stopped"] == "0063"
+    r = project.check("--static")
+    assert r.code == 3 and r.has("stopped: 0063 is proposed")
+    assert project.data("--static")["stopped"] == "0063"
     project.work(PROPOSED)
-    assert project.data()["stopped"] is None
+    assert project.data("--static")["stopped"] is None
 
 
 @pytest.mark.parametrize("more", [
-    CODE, {"docs/decisions/adr-0001-old.md": "---\nstatus: superseded\n---\n"}, {accept("001-01"): "x = 1\n"},
+    CODE, {"tests/test_app.py": "def test_x():\n    pass\n"}, {"docs/decisions/adr-0001-old.md": "---\nstatus: superseded\n---\n"},
+    {accept("001-01"): "x = 1\n"},
     {ONE: slice_text("ready", accept("001-01"), limit=20)}, {DECISION: "---\nstatus: accepted\n---\n"},
 ])
 def test_ac09_stopping_is_no_way_around_the_owner(project, more):
     project.work({**PROPOSED, **more}, branch="hopper/001-01")
-    assert project.check().code == 1
+    assert project.check("--static").code == 1
 
 
 def test_ac10_a_fix_without_code_needs_no_proof(project):

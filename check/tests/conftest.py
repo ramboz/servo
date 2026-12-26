@@ -1,6 +1,7 @@
 """Every test drives the real command against a real git repository in a temporary folder."""
 
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -10,10 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # pytest runs here in 
 from servo_helper import BUILT, Project, accept, slice_path, slice_text
 
 
-@pytest.fixture
-def project(tmp_path):
-    """`app.limit()` is 5 on main and has a unit test. Slice 001-01, which wants 10, is ready."""
-    p = Project(tmp_path)
+@pytest.fixture(scope="session")
+def template(tmp_path_factory):
+    p = Project(tmp_path_factory.mktemp("template"))
     p.main({
         "servo.json": json.dumps(p.config, indent=1),
         "conftest.py": "",
@@ -24,7 +24,14 @@ def project(tmp_path):
         slice_path("001-01"): slice_text("ready", accept("001-01")),
         "docs/decisions/adr-0001-old.md": "---\nstatus: accepted\n---\n\n# ADR-0001: Old\n",
     })
-    return p
+    return p.root
+
+
+@pytest.fixture
+def project(template, tmp_path):
+    """`app.limit()` is 5 on main and has a unit test. Slice 001-01, which wants 10, is ready."""
+    shutil.copytree(template, tmp_path / "p", symlinks=True)
+    return Project(tmp_path / "p")
 
 
 @pytest.fixture

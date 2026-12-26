@@ -7,6 +7,8 @@ import re
 CONFIG = "servo.json"
 ALLOWED = ".jig/secret-allow"  # what looks like a secret and is none
 SLICE = re.compile(r"((?:.*/)?)(\d+)-[^/]+/slice-(\d+[a-z]?)-[^/]*\.md", re.S)
+LIKE_SLICE = re.compile(r"(?:.*/)?[^/]+/slice(?![a-z])[^/]*\.md", re.S | re.I)  # meant as one, as in jig
+HOLDS_SLICES = re.compile(r"(?:.*/)?(?:specs|\d+-[^/]+)", re.S)
 DECISION = re.compile(r"(?:.*/)?decisions/(?!(?:README|index)\.md$).*\.md", re.S | re.I)
 ALWAYS_OWNED = [CONFIG, ALLOWED, ".github/workflows/**"]
 
@@ -47,14 +49,15 @@ def config(text: str | None) -> tuple[dict, list[str]]:
 
 
 def matcher(patterns: list[str], owner: bool = False):
-    """`*` stays in one folder, `**` doesn't. For owner files letter case doesn't matter, as on many disks, and a name also
-    stands for all below it: a link or a folder can't take its place."""
+    """`*` stays in one folder, `**` doesn't, and the name of a folder means all in it. For owner files letter case doesn't matter, as on
+    many disks, and any pattern also stands for what is below it: a link or a folder can't take its place."""
     wild = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
 
     def translate(pattern: str) -> str:
-        pattern += "**" if pattern.endswith("/") else ""
+        pattern = pattern.rstrip("/")
         pattern = pattern[:-3] if owner and pattern.endswith("/**") else pattern
-        return "".join(wild.get(x, re.escape(x)) for x in re.split(r"(\*\*/|\*\*|\*|\?)", pattern)) + ("(?:/.*)?" if owner else "")
+        below = "(?:/.*)?" if owner or not re.search(r"[*?][^/]*$", pattern) else ""
+        return "".join(wild.get(x, re.escape(x)) for x in re.split(r"(\*\*/|\*\*|\*|\?)", pattern)) + below
     regex = re.compile("|".join(map(translate, patterns)) or "(?!)", re.S | (re.I if owner else 0))
     return lambda path: regex.fullmatch(path) is not None
 
@@ -82,10 +85,15 @@ class Slice:
 
     def fixed_part(self) -> list[str]:
         """What a builder may not change: all but the status and `## Notes`. Empty lines don't count."""
-        kept, notes, fences = [], False, 0
+        kept, notes, fences, block = [], False, 0, ""
         for line in filter(str.strip, self.text.split("\n")):
             fences += line.strip() == "---"
-            if re.match(r"#{1,2}\s", line):
+            mark = re.match(r" {0,3}(`{3,}|~{3,})([^`]*)$", line)  # in a block of code, `# comment` is no heading
+            if block:
+                block = "" if mark and mark[1].startswith(block) and not mark[2].strip() else block
+            elif mark:
+                block = mark[1]
+            elif re.match(r"#{1,2}\s", line):
                 notes = line.strip().lower() == "## notes"
             if not notes and not (fences == 1 and re.match(r"status\s*:", line)):
                 kept.append(line)

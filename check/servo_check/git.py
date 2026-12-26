@@ -43,13 +43,14 @@ class Git:
             raise Unknown(f"what main would be after the merge: there is a conflict, or git is older than 2.41 ({e})") from e
 
     def texts(self, files: dict[str, tuple[str, str]], paths) -> dict[str, str]:
-        """The content of regular files. A link or a submodule has none."""
+        """The content of regular files, read as jig reads it: a byte order mark goes, and a lone CR ends a line. A link has none."""
         paths = [p for p in paths if p in files and files[p][0] in REGULAR]
         out, found = self("cat-file", "--batch", given="".join(f"{files[p][1]}\n" for p in paths).encode()), {}
         for p in paths:
             about, _, out = out.partition(b"\n")
             size = int(about.split()[2])
-            found[p], out = out[:size].decode("utf-8", "replace"), out[size + 1:]
+            text, out = out[:size].decode("utf-8-sig", "replace"), out[size + 1:]
+            found[p] = text.replace("\r\n", "\n").replace("\r", "\n")
         return found
 
 

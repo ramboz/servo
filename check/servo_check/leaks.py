@@ -11,24 +11,32 @@ from .report import Report
 
 # The second part is how the content of a private key starts, for one whose first line was there before.
 KEY = re.compile(r"-----BEGIN (?:[A-Z0-9]{1,20} ){0,3}PRIVATE KEY(?: BLOCK)?-----"
-                 r"|MII[\w+/]{3}IBA[AD][\w+/]{20}|MHcCAQEE[\w+/]{20}|MIG[HT]AgEA[\w+/]{20}|MC4CAQAwBQ[\w+/]{20}|b3BlbnNzaC1rZXktdjE")
+                 r"|MII[\w+/]{3}IBA[AD][\w+/]{20}|MHcCAQEE[\w+/]{20}|MIG[HT]AgEA[\w+/]{20}|MC4CAQAwBQ[\w+/]{20}|b3BlbnNzaC1r" "ZXktdjE")
 KEY_LINE = re.compile(r"""['"`]?[A-Za-z0-9+/=]{16,}(?:\\n)?['"`]?[ +,;]*""")
 FORMATS = re.compile(  # lengths have an upper end, so that no line can make this slow
-    r"(?:gh[opusr]_|github_pat_)\w{30,}|glpat-[\w-]{20,}|xox[a-z]-[\w-]{20,}|AIza[\w-]{35}|ya29\.[\w-]{20,}|shpat_[0-9a-fA-F]{32}"
-    r"|dop_v1_[0-9a-f]{64}|(?<![A-Za-z])(?:hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36}|[rs]k_(?:live|test)_[A-Za-z0-9]{20,}"
-    r"|sk-(?=[\w-]{0,99}[0-9])(?=[\w-]{0,99}[a-z])(?=[\w-]{0,99}[A-Z])[\w-]{20,})|eyJ[\w-]{10,2000}\.eyJ[\w-]{10,2000}\.[\w-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}")
-ASSIGNED = re.compile(r"\s*(?:export\s+)?[\w.-]*(?:secret|token|password|passwd|api[_-]?key|access[_-]?key|private[_-]?key)[\w.-]*"
-                      r"\s*(?:=|:\s)\s*(.+?)\s*", re.I)
-PREFIXED = re.compile(r"(?:sk[-_]|pk_|rk_|gh[opus]_|github_pat_|xox|glpat-|AIza|ya29\.|eyJ|hf_|shpat_|npm_|dop_v1_)\S*")
-MIXED = re.compile(r"(?!0[xX])(?=.*[A-Za-z])(?=.*[A-Z0-9])(?=.*[a-z0-9])[A-Za-z0-9]{20,}")
-PLACEHOLDER = re.compile(r"[<$]|.*>$|[x*]{3,}$|.*(?:example|placeholder|change-?me|your-|dummy|replace|todo|fixme|redacted|xxxx|sample"
+    r"(?:gh[opusr]_|github_pat_)\w{30,}|glpat-[\w-]{20,}|xox[a-z]-[\w-]{20,}|xapp-[0-9]-[\w-]{40,}|AIza[\w-]{35}|ya29\.[\w-]{20,}"
+    r"|shpat_[0-9a-fA-F]{32}|dop_v1_[0-9a-f]{64}|pypi-[\w-]{50,}|GOCSPX-[\w-]{28}|hooks\.slack\.com/services/T\w+/B\w+/\w{20,}"
+    r"|(?<![A-Za-z])(?:hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36}|[rs]k_(?:live|test)_[A-Za-z0-9]{20,}|sk-(?:or-v1-)?[0-9a-f]{32,}"
+    r"|sk-(?=[\w-]{0,99}[0-9])(?=[\w-]{0,99}[a-z])(?=[\w-]{0,99}[A-Z])[\w-]{20,}|whsec_(?=[\w+/]{0,99}[0-9])[\w+/=]{24,}"
+    r"|SG\.[\w-]{22}\.[\w-]{43})|eyJ[\w-]{10,2000}\.eyJ[\w-]{10,2000}\.[\w-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}")
+ASSIGNED = re.compile(r"(?:export\s+)?([\w.-]+)\s*(?:=|:\s)\s*(\S.*)")
+SECRET = re.compile(r"secret|token|password|passwd|(?:api|access|private)[_-]?key", re.I)
+PREFIXED = re.compile(r"(?:sk[-_]|pk_|rk_|gh[opusr]_|github_pat_|xox[a-z]-|xapp-|glpat-|AIza|ya29\.|eyJ|hf_|shpat_|npm_|dop_v1_)"
+                      r"(?=\S*[0-9])[\w-]{16,}(?:\.[\w-]+)*")
+# 40 characters with / or + are what a secret key of AWS looks like
+MIXED = re.compile(r"(?!0[xX])(?=.*[A-Za-z])(?=.*[0-9])(?:[A-Za-z0-9]{20,}|(?=.*[a-z])(?=.*[A-Z])[A-Za-z0-9+/]{40})")
+WORD = r"(?:[a-z]*|[A-Z]{1,5}(?=[0-9]))(?:[A-Z]{1,5}[a-z]{2,}|V?[0-9]{1,4}(?![0-9]))*"
+NAMES = re.compile(f"{WORD}(?:[/+]{WORD})*")  # OAuth2TokenProvider, src/auth/v2
+PLACEHOLDER = re.compile(r"[<$]|.*>$|[x*]{3,}$|.*(?:example|placeholder|change-?me|your|dummy|replace|todo|fixme|redacted|xxxx|sample"
                          r"|test-|fake)", re.I | re.S)
 
 
 def _assigned(line: str) -> bool:
     found = ASSIGNED.fullmatch(line) if len(line) < 2000 else None
-    value = re.sub(r"""^(['"])(.*)\1$""", r"\2", found[1]).strip() if found else ""
-    return not PLACEHOLDER.match(value) and bool(PREFIXED.fullmatch(value) or MIXED.fullmatch(value))
+    if not found or not SECRET.search(found[1]):
+        return False
+    value = re.sub(r"""^(['"])(.*)\1$""", r"\2", re.split(r"\s#", found[2], maxsplit=1)[0].strip()).strip()
+    return not PLACEHOLDER.match(value) and bool(PREFIXED.fullmatch(value) or MIXED.fullmatch(value) and not NAMES.fullmatch(value))
 
 
 def _hits(path: str, lines: dict[int, str]):
@@ -56,7 +64,7 @@ def _added(git: Git, base: str, head: str):
     if cut.exists() and parents.keys() & set(cut.read_text().split()):
         raise Unknown("the history here is cut off, so commits are missing. Fetch all of it")
     out = git("-c", "core.quotePath=false", "diff-tree", "--stdin", "--always", "--root", "-p", "-U0", "--text", "--no-renames",
-              "--no-textconv", "--no-ext-diff", "--no-color", "--dst-prefix=", "--format=commit %H",
+              "--no-color", "--src-prefix=", "--dst-prefix=", "--format=commit %H",
               given="".join(f"{sha} {p}\n" for sha, some in parents.items() for p in some).encode())
     diffs: dict[str, list[dict]] = {sha: [] for sha in parents}
     path, number, inside, sha = "", 0, False, ""
@@ -65,7 +73,9 @@ def _added(git: Git, base: str, head: str):
             sha = line[7:]
             diffs[sha].append({})
         elif line.startswith("diff --git "):
-            inside = False
+            inside, name = False, line[(len(line) - 12) // -2:]  # "diff --git name name"
+        elif line.startswith("new file mode ") and not inside:
+            diffs[sha][-1]["file name"] = {**diffs[sha][-1].get("file name", {}), name: name}
         elif line.startswith("@@ "):
             inside, number = True, int(line.split("+")[1].split()[0].split(",")[0])
         elif line.startswith("+") and inside:
@@ -89,12 +99,12 @@ def scan(git: Git, base: str, head: str, main: dict, report: Report) -> None:
     listed = [[x.strip() for x in line.split(" | ", 3)] for line in git.texts(main, [ALLOWED]).get(ALLOWED, "").splitlines()]
     allowed = {tuple(x[:3]) for x in listed if len(x) == 4 and x[3] and not x[0].startswith("#")}
     try:
-        for sha, path, lines in _added(git, base, head):
-            for number, rule, text in _hits(path, lines):
-                entry = (path, rule, hashlib.sha256(text.encode("utf-8", "replace")).hexdigest())
-                if entry not in allowed:
-                    report.fail(f"commit {sha[:12]} adds a secret: {path}:{number}, {rule}. Revoke it: once it has been pushed, "
-                                "removing it is not enough", f"If it is none, the owner adds this to {ALLOWED} on main:\n"
-                                + " | ".join((*entry, "why")))
+        found = [(sha, number, (path, rule, hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()), text)
+                 for sha, path, lines in _added(git, base, head) for number, rule, text in _hits(path, lines)]
+        found = [x for x in found if x[2] not in allowed]
+        report.hidden = sorted({line for *_, text in found for line in text.split("\n") if len(line) > 15}, key=len, reverse=True)
+        for sha, number, entry, _ in found:
+            report.fail(f"commit {sha[:12]} adds a secret: {entry[0]}:{number}, {entry[1]}. Revoke it: once it has been pushed, removing "
+                        f"it is not enough", f"If it is none, the owner adds this to {ALLOWED} on main:\n" + " | ".join((*entry, "why")))
     except Unknown as e:
         report.dunno(f"whether a commit adds a secret: {e}")

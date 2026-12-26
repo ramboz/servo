@@ -43,17 +43,18 @@ class Project:
     def __init__(self, root):
         self.root, self.repo = root, root / "repo"
         self.home = root / "home"
-        self.home.mkdir()
         self.env = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GITHUB_"))},
                     "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "a",
                     "GIT_AUTHOR_EMAIL": "a@example.com", "GIT_COMMITTER_NAME": "a",
                     "GIT_COMMITTER_EMAIL": "a@example.com"}
         self.remote = root / "remote.git"
-        subprocess.run(["git", "init", "-q", "--bare", str(self.remote)], check=True, env=self.env)
-        subprocess.run(["git", "init", "-q", "-b", "main", str(self.repo)], check=True, env=self.env)
-        self.git("remote", "add", "origin", str(self.remote))
+        if not self.repo.exists():  # else it is a copy of one made earlier, which takes no git
+            self.home.mkdir()
+            subprocess.run(["git", "init", "-q", "--template=", "--bare", str(self.remote)], check=True, env=self.env)
+            subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(self.repo)], check=True, env=self.env)
+            self.git("remote", "add", "origin", "../remote.git")
         self.config = {
-            "checks": {"unit": f"{PYTEST} tests", "lint": "sh lint.sh"},
+            "checks": {"unit": "grep -q \"def name\" app.py", "lint": "sh lint.sh"},
             "run_tests": f"{PYTEST} --junitxml={{report}} {{files}}",
             "owner_files": ["servo.json", "acceptance/**", ".github/**", "conftest.py"],
             "docs": ["docs/**"], "tests": ["tests/**"],
@@ -74,6 +75,8 @@ class Project:
             if path.is_symlink():
                 path.unlink()
             if isinstance(text, Link):
+                if path.is_dir():
+                    path.rmdir()
                 path.unlink(missing_ok=True)
                 path.symlink_to(text)
             elif isinstance(text, bytes):
@@ -88,7 +91,7 @@ class Project:
         if self.git("branch", "--show-current") != "main":
             self.git("switch", "-q", "main")
         self.commit(files)
-        self.git("push", "-q", "origin", "main")
+        self.git("update-ref", "refs/remotes/origin/main", "main")
 
     def settings(self, **changes):
         self.config.update(changes)

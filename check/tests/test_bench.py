@@ -71,6 +71,6 @@ def test_all_ten_in_a_row(tally):
         assert r.code == 0, r.text
         tally.git("switch", "-q", "main")
         tally.git("merge", "-q", "work")
-        tally.git("push", "-q", "origin", "main")
+        tally.git("update-ref", "refs/remotes/origin/main", "main")
     print(r.text)
     assert len([x for x in r.out.splitlines() if x.startswith("ok") and "acceptance/" in x]) == len(TASKS) == 10

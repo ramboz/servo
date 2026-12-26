@@ -71,7 +71,7 @@ class Copy:
         if problem:
             return Ran("NOT KNOWN", problem, output)
         try:
-            cases = {k.replace(self.folder, ""): v for k, v in results(_read(path)).items()}
+            cases = {k.replace(self.folder, ""): v for k, v in results(_read(path), self.folder, name).items()}
         except OSError:
             return Ran("NOT KNOWN", f"no report was written (exit {code})", output)
         except (ElementTree.ParseError, ValueError, LookupError) as e:
@@ -99,8 +99,9 @@ class _Tree(ElementTree.TreeBuilder):
         raise ValueError("it has a DOCTYPE, which can hide things")
 
 
-def results(content: bytes) -> dict[str, set]:
-    """Test name -> its results in a JUnit report: passed, failure, error, skipped. Raises for what is not one."""
+def results(content: bytes, folder: str, file: str) -> dict[str, set]:
+    """Test name -> its results in a JUnit report: passed, failure, error, skipped. Raises for what is not one. Node's runner
+    reports a file without tests, and one that can't be loaded, as a test with the file's name: that is none, or an error."""
     root, cases = ElementTree.fromstring(content, ElementTree.XMLParser(target=_Tree())), {}
     if root.tag not in ("testsuites", "testsuite"):
         raise ValueError(f"it starts with <{root.tag[:40]}>")
@@ -108,6 +109,10 @@ def results(content: bytes) -> dict[str, set]:
         found = {x.tag for x in parent} & {"failure", "error", "skipped"}
         if parent.tag == "testcase":
             idle = parent.get("status", "").lower() in ("notrun", "disabled", "skipped", "ignored", "pending")
+            if parent.get("name") and os.path.normpath(os.path.join(folder, parent.get("name"))) == os.path.join(folder, file):
+                if not found:
+                    continue
+                found = {"error"}
             name = f"{parent.get('classname', '')} {parent.get('name', '')}".strip()
             cases.setdefault(name, set()).update(found or {"skipped" if idle else "passed"})
         elif found:
@@ -137,7 +142,12 @@ class Proof:
         return Copy(folder, keep, self.change.settings.get("timeout_minutes", 10))
 
     def run(self) -> None:
-        if not self._set_up(self.new, "setup"):
+        if self.report.hidden:
+            self.report.later("the checks and the acceptance tests: they could print the secret, so they were not run")
+            return
+        why, output = self._set_up(self.new)
+        if why:
+            self.report.dunno(f"setup: {why}. What needs it was not run", output)
             return
         # The tests before the checks, and main's code last: what runs first can't be spoiled by what runs later.
         ran = {t: self.new.test(self.run_tests, t) for t in sorted(self.change.runs)}
@@ -148,7 +158,10 @@ class Proof:
             code, problem, output = self.new.run(command)
             self.report.say(f"check {name}{': ' * bool(problem or code)}{problem or (f'exit {code}' if code else '')}",
                             "NOT KNOWN" if problem else "FAILED" if code else "ok", output if problem or code else "")
-        if self.old and not self._set_up(self.old, "setup on main's code"):
+        why, output = self._set_up(self.old) if self.old else ("", "")
+        if why:  # only a bug fix needs main's code to run
+            self.report.say(f"setup on main's code: {why}. " + ("So nothing shows the bug" if fixed else "Whether there was "
+                            "something left to build is not known"), "NOT KNOWN" if fixed else "", output if fixed else "")
             return
         for sid, tests in self.change.claimed:
             if tests and all(ran[t].state == "ok" for t in tests) and (
@@ -157,11 +170,10 @@ class Proof:
         if fixed:
             self._bug_fix(fixed)
 
-    def _set_up(self, copy: Copy, name: str) -> bool:
+    def _set_up(self, copy: Copy) -> tuple[str, str]:
+        """What went wrong, or "", and the output."""
         code, problem, output = copy.run(self.change.settings.get("setup", ":"))
-        if problem or code:
-            self.report.dunno(f"{name}: {problem or f'exit {code}'}. What needs it was not run", output)
-        return not (problem or code)
+        return problem or (f"exit {code}" if code else ""), output
 
     def _bug_fix(self, fixed: dict[str, Ran]) -> None:
         reasons = []

@@ -1,15 +1,18 @@
 """Spec 055, slice 03: no secret goes in. Every value is put together here, so that no scanner takes this file for a leak."""
 
 import hashlib
+import json
 import subprocess
 import time
 
 import pytest
-from servo_helper import SERVO
+from servo_helper import SERVO, accept, slice_path, slice_text
 
 RANDOM = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"  # 36 characters
 GITHUB = "gh" + "p_" + RANDOM
 AWS = "AK" + "IA" + "Q3EGRTY7UIOP2ASD"
+AWS_KEY = "/aB3+" * 8  # 40 characters
+HEX = "0123456789abcdef" * 4
 HEAD, END = "-----BEGIN " + "RSA PRIVATE KEY-----", "-----END " + "RSA PRIVATE KEY-----"
 BODY = "MII" + "EowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun"
 KEY = f"{HEAD}\n{BODY}\n{END}\n"
@@ -41,6 +44,16 @@ def leaks(project, *values, args=("--static",)):
     ("h" + "f_" + RANDOM, TOKEN),
     ("//registry/:_authToken=np" + "m_" + RANDOM, TOKEN),
     ("jwt ey" + "J" + RANDOM + ".ey" + "J" + RANDOM + "." + RANDOM, TOKEN),
+    *((f"use gh{kind}_{RANDOM} now", TOKEN) for kind in "ousr"),
+    ("use shp" + "at_" + HEX[:32], TOKEN), ("use do" + "p_v1_" + HEX, TOKEN), ("use ya" + "29." + RANDOM, TOKEN),
+    ("client = OpenAI(api_key='sk" + "-or-v1-" + HEX + "')", TOKEN), ("API_KEY=sk" + "-or-v1-" + HEX + " # mine", NAMED),
+    ("use sk" + "-" + HEX[:32] + " now", TOKEN),
+    ("password = py" + "pi-AgEIcHlwaS5vcmc" + RANDOM * 4, TOKEN), ("use GOC" + "SPX-" + RANDOM[:28], TOKEN),
+    ("SLACK_APP_TOKEN=xa" + "pp-1-A0123ABCDEF-1234567890123-" + HEX, NAMED), ("use whs" + "ec_" + RANDOM[:32], TOKEN),
+    ("use S" + "G." + RANDOM[:22] + "." + (RANDOM * 2)[:43], TOKEN),
+    ("curl https://hooks.sl" + "ack.com/services/T0123ABCD/B0123ABCD/" + RANDOM[:24], TOKEN),
+    (f"AWS_SECRET_ACCESS_KEY={AWS_KEY}", NAMED), (f"aws_secret_access_key = '{AWS_KEY}'  # prod", NAMED),
+    (f"DB_PASSWORD={RANDOM} # prod", NAMED), ("API_KEY=sk" + "-" + RANDOM[:18].lower(), NAMED),
     (f"id {AWS} here", "AWS access key id"),
     ("DB_PASSWORD=" + RANDOM, NAMED),
     ("export my_token: '" + RANDOM + "'", NAMED),
@@ -125,18 +138,76 @@ def test_ac02_the_message_says_what_to_do(project):
     assert leaks(project, args=("--json",))
 
 
+def test_ac02_after_a_hit_nothing_of_the_project_runs(project):
+    """A check that fails, such as a linter, prints the line that it doesn't like."""
+    project.settings(checks={"lint": "cat src.txt; false"}, setup="cat src.txt; touch ../ran")
+    project.work({"src.txt": f"{GITHUB}\n"})
+    for args in (), ("--json",):
+        r = leaks(project, args=args)
+        assert r.has("not checked here", "secret", "print") and "lint" not in r.text
+
+
+def test_ac02_a_token_in_a_file_name_is_found_and_not_shown(project):
+    project.work({f"docs/{GITHUB}.md": "x\n"})
+    assert leaks(project).has("FAILED", "file name", TOKEN)
+    project.commit({f"docs/{GITHUB}.md": f"{HEAD}\n"})  # git lists this commit first
+    assert leaks(project).has("FAILED", PEM)
+    project.main({f"docs/{GITHUB}.md": "x\n"})
+    project.work({f"docs/{GITHUB}.md": None})
+    assert project.check("--static").code == 3, "taking it out is no new leak"
+
+
+def test_ac02_other_messages_do_not_show_it_either(project):
+    project.work({"servo.json": json.dumps({**project.config, GITHUB: 1, "checks": {GITHUB: "true"}}, indent=1)})
+    leaks(project)
+    leaks(project, args=("--static", "--json"))
+    project.work({slice_path("001-01"): slice_text(GITHUB, accept("001-01"))})
+    leaks(project)
+
+
+def test_ac02_short_lines_beside_a_key_stay_readable(project):
+    project.work({"docs/a.md": f"{HEAD}\na\n1\n{BODY}\n{END}\n"})
+    assert leaks(project).has("FAILED", "docs/a.md:1", PEM, "Revoke it")
+
+
+def test_ac01_a_diff_tool_of_the_owner_hides_nothing(project):
+    project.git("config", "diff.external", "true")
+    project.git("config", "diff.x.command", "true")
+    project.git("config", "diff.x.textconv", "true")
+    project.work({"docs/a.md": f"{GITHUB}\n", ".gitattributes": "*.md diff=x\n"})
+    leaks(project)
+
+
 @pytest.mark.parametrize("line", [
     "OPENAI_API_KEY=sk-your-key-here", "token: <token>", "API_KEY=$API_KEY", "password: xxxx", "api_key = 'changeme'",
     "GITHUB_TOKEN=gh" + "p_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "AK" + "IAIOSFODNN7EXAMPLE",
     "secret = os.environ['A']", "token = None", "max_token_count = 100000000000000000000000", "class='sk-folding-cube-with-long-name-1'",
     "-----BEGIN " + "CERTIFICATE-----",
     "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu1SU1LfVLPHCozMxH2Mo",
+    # what a program calls its things
+    "tokenizer: PreTrainedTokenizerBase", "input_tokens_details: UsageInputTokensDetails", "token: CancellationTokenSource",
+    "token_loader_cls = FileWebIdentityTokenLoader", "tokenizer = hf_tokenizer", "token_class = RefreshTokenSerializer",
+    "token_class = OAuth2AccessTokenSerializer", "token_fn = parseAPITokenFromURL",
+    "PASSWORD_HASHER = PBKDF2PasswordHasher", "secretName: productionTlsCertificate2024",
+    "tokens = hf_model.tokenize(text[0])", "token = hf_hub_download(repo, 'model-00001')", "primary_token = pk_token",
+    # paths and addresses, two of them with 40 characters
+    "token_path = src/auth/tokens/RefreshTokenV2/handler/", "token_path = src/auth/OAuth2Token/Provider2Tests/main",
+    "token_file = /var/run/secrets/kubernetes.io/serviceaccount/token2",
+    "token_url: https://login.example.org/OAuth2/v2/Token", "token_url = api/v2/OAuth2/Token/refresh/7",
+    # what a README shows
+    "export OPENAI_API_KEY=sk-...", "ANTHROPIC_API_KEY=sk-ant-...", "ANTHROPIC_API_KEY=sk-ant-api03-...", "GITHUB_TOKEN=gh" + "p_...",
+    "SLACK_TOKEN=xoxb-...", "NPM_TOKEN=npm_...", "JWT_SECRET=eyJ...", "GITHUB_TOKEN=gh" + "p_your_personal_access_token",
+    "GITHUB_TOKEN=gh" + "p_YOUR_PERSONAL_ACCESS_TOKEN_GOES_HERE", "API_KEY=yourApiKeyGoesHere123456", "xoxb-your-token-1234567890",
     "commit 9fc34ed687176960c2ee92f5f16eac2dd68242bd", "sec" + "ret: 0x9fc34ed687176960c2ee92f5f1",
 ])
 def test_ac03_placeholders_pass(project, line):
     project.work({"docs/a.md": f"{line}\n"})
     r = project.check("--static")
     assert r.code == 3, r.text
+
+
+def test_the_table_has_paths_as_long_as_an_aws_key():
+    assert len("src/auth/OAuth2Token/Provider2Tests/main") == len(AWS_KEY) == 40
 
 
 def test_ac03_an_example_file_may_name_made_up_values_but_no_token(project):
@@ -193,7 +264,7 @@ def test_a_history_that_is_cut_off_is_not_known(project):
     project.main({"docs/more.md": "x\n"})
     project.git("switch", "-q", "-C", "work", "main")
     project.git("merge", "-q", "--no-edit", "side")
-    project.git("push", "-q", "origin", "work")
+    project.git("push", "-q", "origin", "main", "work")
     for depth, known in (3, False), (20, True):
         copy = project.root / f"copy{depth}"
         subprocess.run(["git", "clone", "-q", f"--depth={depth}", "--no-single-branch", project.remote.as_uri(), str(copy)],
@@ -203,7 +274,8 @@ def test_a_history_that_is_cut_off_is_not_known(project):
 
 
 def test_long_lines_made_to_be_slow_are_not(project):
-    lines = ["ey" + "J" * 1 + ("ey" + "J") * 100_000, "sk" + "-" + "sk-" * 100_000, "api_key" * 50_000, "-----BEGIN " + "A " * 100_000]
+    lines = [*["token = a" + " " * 1900 + "b c"] * 2000, *["token" * 390] * 2000, *["token = a #" + " #" * 900 + "b"] * 500,
+             "ey" + "J" * 1 + ("ey" + "J") * 100_000, "sk" + "-" + "sk-" * 100_000, "api_key" * 50_000, "-----BEGIN " + "A " * 100_000]
     project.work({"docs/a.md": "\n".join(lines) + "\n"})
     start = time.time()
     assert project.check("--static").code == 3

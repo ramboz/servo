@@ -18,8 +18,15 @@ jig's scan moves here with its rules (`v3/plugin/jig/scan.py` in jig).
 
 ## Notes
 
-- Three of the rules are jig's, with their names, so an entry in `.jig/secret-allow` for a commit's text goes on counting. The new one is
-  "token in a known format", which finds a token anywhere in a line.
+- Three of the rules have jig's names, and the new one is "token in a known format", which finds a token anywhere in a line. An entry in
+  `.jig/secret-allow` for a "secret-named assignment" goes on counting: name, digest and text are still the same.
+- What counts as such an assignment now differs from jig. A value needs a digit and, after the start of a known format, 16 characters. Names
+  that a program would use, such as `OAuth2TokenProvider`, and paths don't count. New are a secret key of AWS with `/` or `+` in it, and a value
+  with a comment behind it. So jig's hook may stop a line that servo lets through, and the other way round.
+- As in jig, a value without a known format is only found when the line starts with its name: not in JSON, where the name is in quotes, and
+  not after `const`.
+- After a hit nothing of the project runs, as a failing check could print the value. Whatever servo prints has the found values replaced by
+  `[hidden]`. The name of a new file is looked at too, under the file name `file name`.
 - A token in a known format or a private key also counts in a file such as `.env.example`, which jig skips whole. There, only values that
   merely stand behind a name like `password` pass.
 - jig looked for the changed lines inside a key only beside its first line. Here the usual first line of a key's content counts by itself.
