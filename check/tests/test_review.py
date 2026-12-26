@@ -2,6 +2,7 @@
 
 import json
 import os
+import pwd
 import subprocess
 import sys
 from pathlib import Path
@@ -373,7 +374,7 @@ def test_ac3_the_reviewer_can_only_read_that_copy(hub, built):
     hub.push(built)
     hub.review(PASS)
     call = hub.calls()[0]
-    argv, home = call["argv"], str(Path.home())
+    argv, home = call["argv"], pwd.getpwuid(os.getuid()).pw_dir  # not $HOME, which is another folder when servo runs this
     after = {a: argv[i + 1] for i, a in enumerate(argv[:-1])}
     assert "--restricted" in argv and "--strict-mcp-config" in argv and "--no-session-persistence" in argv
     assert after["--tools"] == "Read,Glob,Grep" and after["--setting-sources"] == "" and after["--permission-mode"] == "dontAsk"
