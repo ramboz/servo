@@ -171,7 +171,8 @@ def _comment(record: dict, rounds: int) -> str:
     for size in (1000, 300, 90):
         record["blockers"] = [b[:size] for b in record["blockers"][:30]]
         hidden, shown = json.dumps(record).replace(">", "\\u003e"), "\n".join(f"- {plain(b)}" for b in record["blockers"])
-        text = f"<!-- servo-review {hidden} -->\nservo: **{record['verdict']}** for {record['commit'][:12]}, round {record['round']} of {rounds}"
+        said = f"servo: **{record['verdict']}** for {record['commit'][:12]}, round {record['round']} of {rounds}"
+        text = f"<!-- servo-review {hidden} -->\n{said}"
         if len(text + shown) < 65000 or size == 90:
             return text + f"\n\n```\n{shown}\n```" * bool(shown)
 
