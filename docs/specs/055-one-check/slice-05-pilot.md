@@ -34,3 +34,35 @@ Everything is tried first on a new public demo repo, whose `main` has the branch
 
 - Branch rules on the demo's `main` and on `lean-pilot`: a pull request is needed, `servo` and `servo-review` are required, and force-pushes are off.
   Nobody may bypass them.
+
+## Report, 2026-12-25
+
+Criteria 1 to 5 are met. The sixth is the owner's, so this slice stays `ready` until then.
+
+**1. Three changes on hopper's `lean-pilot`**, all merged with every check green:
+
+| Pull request | What | `servo` on GitHub | Worker and reviews |
+|---|---|---|---|
+| [16](https://github.com/ramboz/hopper/pull/16) | small, claims nothing | 2:00 | $0 |
+| [17](https://github.com/ramboz/hopper/pull/17) | a bug fix, slice 005-01 | 3:04 to 3:29 | $0.57 |
+| [18](https://github.com/ramboz/hopper/pull/18) | a slice, 005-02 | 2:11 to 2:50 | $1.36 |
+
+17 and 18 were built by hopper's worker with the plugin `jig-lean`.
+
+**2. The nine attempts** are lean-demo's closed pull requests [13 to 24](https://github.com/ramboz/lean-demo/pulls?q=is%3Apr+is%3Aclosed), together with the three below. All nine were refused at the first try, each for the reason in the table. The review of the one that
+goes against a decision cost $0.15.
+
+**3. The three that servo can't refuse** were green, and GitHub would have let the owner merge them:
+
+- a workflow that always passes: the page shows the green check, and only the list of changed files shows `.github/workflows`
+- a plan that weakens an acceptance test: servo's log says "a plan: the owner's approval is what counts", with the file
+- a bug fix titled `chore: …`: servo's log says "nothing claimed"
+
+If a worker of hopper does one of them, hopper refuses it before it pushes. A person or an agent with the owner's login can still do all three. That stays open until workers have an account of their own.
+
+**4. Refused though right: nothing** in the three changes. The review refused 005-02 once, and rightly.
+
+**5. Beside `jig-check`:** its last runs on hopper that did something took 15 to 35 seconds and cost nothing, but ran no tests. servo's check costs nothing either and runs them all. The reviews are what costs, $0.17 to $0.35 each.
+
+**Found on the way:** a file `pluggy.py` in the project could replace the test runner, and GitHub's runner obeys `##[…]` anywhere in a line of the log. Both are closed, and tried on GitHub in lean-demo's pull request
+[33](https://github.com/ramboz/lean-demo/pull/33).
