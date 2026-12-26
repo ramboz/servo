@@ -55,7 +55,7 @@ These are kept for the judge. How it judges doesn't change. That it is a part of
 | 0036 A frozen case counts as a signal | 0055 |
 | 0041 No run with a limit in dollars when a cost is unknown | 0055: servo limits no run. hopper counts a run without a cost as its whole cap |
 | 0050 A judged case doesn't make work evaluable | 0055 |
-| 0051 Stop after the same failure twice | 0055: a review is done at most twice, and hopper starts at most two workers |
+| 0051 Stop after the same failure twice | 0055 and 0056: main says how often a failed review may be followed by another, twice by default, and hopper starts at most two workers, or four with a stronger model for the last two |
 
 ## No longer relevant
 
