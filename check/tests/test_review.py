@@ -726,7 +726,7 @@ def test_ac8_without_a_review_on_main_nothing_is_reviewed(hub, built):
     ({"model": MODEL, "max_usd": 1}, True), ({"model": "claude-haiku-4-5-20251001", "max_usd": 0.5}, True),
     ({"model": "sonnet", "max_usd": 1}, False), ({"model": "claude-sonnet", "max_usd": 1}, False), ({"max_usd": 1}, False),
     ({"model": MODEL}, False), ({"model": MODEL, "max_usd": 0}, False), ({"model": MODEL, "max_usd": True}, False),
-    ({"model": MODEL, "max_usd": 1, "rounds": 3}, False), ([], False)])
+    ({"model": MODEL, "max_usd": 1, "rounds": 3}, True), ([], False)])
 def test_ac8_the_model_has_to_have_its_full_name(project, review, good):
     project.settings(review=review)
     project.work({"docs/a.md": "a\n"})
@@ -734,7 +734,128 @@ def test_ac8_the_model_has_to_have_its_full_name(project, review, good):
     assert r.code == (0 if good else 1) and (good or r.has("FAILED", "`review`", "full")), r.text
 
 
+def reviews(hub, rounds):
+    """Main allows that many reviews."""
+    hub.project.settings(review={"model": MODEL, "max_usd": 0.5, "rounds": rounds})
+
+
+def again(hub, n):
+    """A new push after a failed review."""
+    hub.push({"app.py": BUILT + "\n" * n})
+
+
+@pytest.mark.parametrize("rounds", [0, 7, 2.0, "4", True, None])
+def test_055_07_ac1_rounds_is_a_whole_number_from_1_to_6(project, rounds):
+    project.settings(review={"model": MODEL, "max_usd": 1, "rounds": rounds})
+    project.work({"docs/a.md": "a\n"})
+    r = project.check()
+    assert r.code == 1 and r.has("FAILED", "`review`", "`rounds`, a whole number from 1 to 6"), r.text
+
+
+@pytest.mark.parametrize("rounds", [1, 6])
+def test_055_07_ac1_both_ends_are_taken(project, rounds):
+    project.settings(review={"model": MODEL, "max_usd": 1, "rounds": rounds})
+    project.work({"docs/a.md": "a\n"})
+    assert project.check().code == 0
+
+
+def test_055_07_ac2_ac3_ac4_as_many_reviews_as_main_says(hub, built):
+    reviews(hub, 4)
+    hub.push(built)
+    for n in range(1, 5):
+        r = hub.review(FAIL)
+        assert r["round"] == n and r["stuck"] == (n == 4), r["text"]
+        assert hub.data["labels"] == ["stuck"] * (n == 4)
+        assert f"round {n} of 4" in hub.data["comments"][-1]["body"]
+        said = "failed 4 times, the owner decides" if n == 4 else f"fail in round {n} of 4"
+        assert r["why"] == said and hub.status() == ("failure", said)
+        again(hub, n)
+    r = hub.review()
+    assert r["code"] == 1 and r["stuck"] and r["cost_usd"] == 0 and "4 times" in hub.status()[1], r["text"]
+
+
+def test_055_07_ac3_one_review_only(hub, built):
+    reviews(hub, 1)
+    hub.push(built)
+    r = hub.review(FAIL)
+    assert r["stuck"] and r["why"] == "failed once, the owner decides" and hub.data["labels"] == ["stuck"]
+
+
+def test_055_07_ac2_a_later_round_can_pass(hub, built):
+    reviews(hub, 4)
+    hub.push(built)
+    for n in (1, 2):
+        hub.review(FAIL)
+        again(hub, n)
+    r = hub.review(PASS)
+    assert r["code"] == 0 and r["round"] == 3 and r["why"] == "pass in round 3 of 4" and hub.status()[0] == "success"
+
+
+def test_055_07_ac5_a_pull_request_can_not_raise_its_own_limit(hub, built):
+    """A plan may change servo.json, and can still claim the slice."""
+    mine = json.dumps({**hub.project.config, "review": {"model": MODEL, "max_usd": 0.5, "rounds": 6}})
+    hub.push({ONE: built[ONE], "servo.json": mine})
+    hub.review(FAIL)
+    hub.comment("Look again.")
+    hub.review(FAIL)
+    hub.comment("And again.")
+    r = hub.review()
+    assert r["stuck"] and r["cost_usd"] == 0 and r["why"] == "failed twice, the owner decides"
+
+
+def test_055_07_ac6_a_later_reviewer_sees_all_earlier_rounds(hub, built):
+    reviews(hub, 4)
+    hub.push(built)
+    for n, said in enumerate(("app.py:1, first", "app.py:2, second", "app.py:3, third"), 1):
+        hub.review({**FAIL, "blockers": [said]})
+        hub.comment(f"answer {n}")
+    hub.review(PASS)
+    before = hub.calls()[-1]["files"]["before.md"]
+    rounds = before.split("# Comments since")[0].split("## Round ")[1:]
+    assert [(x.split()[0], x.split(", ")[1].strip()) for x in rounds] == [("1", "first"), ("2", "second"), ("3", "third")]
+    assert "answer 3" in before and "answer 2" not in before
+    prompt = hub.calls()[-1]["prompt"]
+    assert "second review" not in prompt and "the first one" not in prompt and "number of its round" in prompt
+
+
+def old_comment(sha, number):
+    """As servo wrote it before `rounds`."""
+    record = json.dumps({"commit": sha, "round": number, "verdict": "fail", "blockers": [WRONG]})
+    return f"<!-- servo-review {record} -->\nservo: **fail** for {sha[:12]}, round {number} of 2"
+
+
+def test_055_07_ac7_older_comments_still_count(hub, built):
+    reviews(hub, 3)
+    sha = hub.push(built)
+    hub.comment(old_comment(sha, 1))
+    hub.comment(old_comment(sha, 2))
+    hub.comment("Look again.")
+    r = hub.review(FAIL)
+    assert r["round"] == 3 and r["stuck"], r["text"]
+
+
+@pytest.mark.parametrize("lowered, times", [(2, "3 times"), (3, "3 times"), (1, "3 times")])
+def test_055_07_ac7_when_main_allows_fewer_it_is_stuck(hub, built, lowered, times):
+    reviews(hub, 4)
+    hub.push(built)
+    for n in (1, 2, 3):
+        hub.review(FAIL)
+        again(hub, n)
+    reviews(hub, lowered)
+    hub.push({"app.py": BUILT})
+    r = hub.review()
+    assert r["code"] == 1 and r["stuck"] and r["cost_usd"] == 0 and r["why"] == f"failed {times}, the owner decides", r["text"]
+    assert hub.data["labels"] == ["stuck"]
+
+
+def test_055_07_ac8_the_pages_name_the_setting():
+    for page in ("README.md", "../README.md"):
+        text = (SERVO.parent / page).read_text()
+        assert "`rounds`" in text or "`review.rounds`" in text, page
+        assert "wrong, at most twice" not in text and "there is no third" not in text, page
+
+
 def test_size():
-    """Spec 055: `servo review` has 220 lines of its own, without the empty ones."""
+    """Spec 055: `servo review` has 240 lines of its own, without the empty ones."""
     lines = (SERVO.parent / "servo_check/review.py").read_text().splitlines()
-    assert sum(bool(x.strip()) for x in lines) <= 220
+    assert sum(bool(x.strip()) for x in lines) <= 240

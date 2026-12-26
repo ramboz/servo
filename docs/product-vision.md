@@ -35,7 +35,7 @@ It is not for finding out what to build, and it doesn't replace good tests.
 2. **Unknown is never a pass.** A command that can't run, a time-out, no tests found or a review without a verdict fails the check.
 3. **The owner's tests are the measure.** They are ordinary test files. There are no scores, and nothing required can be averaged away.
 4. **One gate.** It stands on the pull request and nowhere else. The same check can be run by hand before that.
-5. **Someone else reviews.** At most twice for each piece of work, then the owner decides.
+5. **Someone else reviews.** After two failed reviews of a piece of work, or as many as main says, the owner decides.
 6. **The owner decides** on merging, on decisions and on spending.
 7. **Small.** At most 700 lines of Python, the optional judge not counted.
 

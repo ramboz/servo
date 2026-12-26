@@ -119,15 +119,19 @@ GitHub logins, never in GitHub Actions. hopper starts it for its own work. For a
 To turn it on, add this to `servo.json`, with your GitHub login in `owners`. Then make the status `servo-review` required too, beside `servo`.
 
 ```json
-"review": {"model": "claude-sonnet-5-6", "max_usd": 0.5}
+"review": {"model": "claude-sonnet-5-6", "max_usd": 0.5, "rounds": 2}
 ```
 
 - **`model`** is a full model name. `sonnet` alone is refused, as what it means changes.
 - **`max_usd`** is for one reviewer. Without a verdict servo tries once more, so a review costs at most twice that.
+- **`rounds`** is how many failed reviews a pull request may have before only you can decide: 1 to 6, and 2 if you leave it out. It is
+  read from main. With `escalate` in `hopper.json`, set it to 4, as hopper's stronger model needs reviews of its own.
 - **A verdict holds for one commit.** After a new push, run it again. For the same commit, it repeats the verdict and costs nothing.
-- **A failed review** writes its blockers in a comment. The second reviewer gets them, with your answer: the commits since, the `## Notes`
-  of the slice, or a comment by someone in `owners`. So a wrong blocker can be dropped. A comment alone is enough to ask again.
-- **After two failed reviews there is no third.** The pull request gets the label `stuck`, and you decide.
+- **A failed review** writes its blockers in a comment. The next reviewer gets those of all earlier rounds, with your answer to the last
+  one: the commits since, the `## Notes` of the slice, or a comment by someone in `owners`. So a wrong blocker can be dropped. A comment
+  alone is enough to ask again.
+- **After the last round there is no further review.** The pull request gets the label `stuck`, and you decide. If main lowers `rounds`,
+  a pull request that has had as many failed reviews or more is stuck.
 - **To accept it anyway**, comment `servo: accept` and your reason, after the last push, and run the review again. It has to be someone in
   `owners`. The job `servo` still has to pass.
 - **What claims nothing** isn't reviewed. The job `unclaimed` sets `servo-review` then, and says "nothing claimed". Without `review` in

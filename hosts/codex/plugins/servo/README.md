@@ -19,8 +19,8 @@ can't change from its own branch, and has a fresh agent review it.
   - says that it fixes a bug without a test that failed before;
   - changes your acceptance tests, your rules or an earlier decision along with the code;
   - adds a secret.
-- **`servo-review`, a second required status.** A fresh agent reads the change, the slice and the decisions in force, and names what is wrong, at most twice. It runs on
-  your computer, with your Claude login.
+- **`servo-review`, a second required status.** A fresh agent reads the change, the slice and the decisions in force, and names what is wrong. After two failed
+  reviews, or as many as `review.rounds` on main says (1 to 6), you decide. It runs on your computer, with your Claude login.
 - **`servo check` in your checkout**, which gives the same answer before you push.
 - **A judge for looks and text**, if you want one, for what a test can't settle.
 

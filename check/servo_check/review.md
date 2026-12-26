@@ -9,8 +9,9 @@ This folder has:
 - `main/`: only the old versions of binary files that the change touches.
 - `plan/`: the slice that the change builds and its spec, as the owner approved them. It isn't there if the change only fixes a bug.
 - `pull-request.md`: what the author says about the change. For a bug fix, that is also the report of the bug.
-- `before.md`: only in a second review. It has the blockers of the first one, and what the author changed and said since. Look at each
-  blocker: it is solved, or it stands, or it was wrong and you drop it.
+- `before.md`: only after a review that failed. It has the blockers of every earlier one, each with the number of its round, and what the
+  author changed and said since the last. Look at each blocker, the latest round's first: it is solved, or it stands, or it was wrong and
+  you drop it. One that a later round no longer names may have been solved or dropped there: check that it was.
 
 A file of more than 256 KB has to be read in parts, with an offset and a limit.
 

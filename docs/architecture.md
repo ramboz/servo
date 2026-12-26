@@ -36,7 +36,7 @@ What it can't find out is "not known". That fails the check, and the reason is s
 ## The review
 
 It starts when the check has passed, and only for a slice or a fix. The reviewer gets the change, the slice or the bug, and the decisions in force. It can read that
-copy of the project and nothing else, and runs no code. Its verdict counts for one commit. After a second failure the pull request is labelled `stuck`. An owner can
+copy of the project and nothing else, and runs no code. Its verdict counts for one commit. After two failed reviews, or as many as `review.rounds` on main says (1 to 6), the pull request is labelled `stuck` and the owner decides. An owner can
 accept it with a comment, `servo: accept <reason>`. That stands in for the review, never for a test.
 
 For pull requests that claim nothing, a second job sets `servo-review`, so that the rule on GitHub is met. That job may write statuses, so it runs no code of the project.

@@ -23,10 +23,13 @@ from .settle import Change, settle
 
 IDLE, WAITS = ("nothing claimed", "not reviewed"), "waits for `servo review`"  # how a status starts that is no verdict
 ACCEPT = re.compile(r"servo: accept[ \t]+(\S.*)")
+ROUNDS = range(1, 7)  # how many failed reviews main may allow (ADR-0056). Without `rounds`, 2
 RULES["review"] = (
-    lambda v: isinstance(v, dict) and v.keys() == {"model", "max_usd"} and type(v["max_usd"]) in (int, float) and 0 < v["max_usd"] < 1000
-    and re.fullmatch(r"[\w.-]*claude-[\w.:-]*\d[\w.:-]*", str(v["model"])),
-    "an object with the full name of a `model`, such as claude-sonnet-5-6, and `max_usd`, a number above 0")
+    lambda v: isinstance(v, dict) and v.keys() - {"rounds"} == {"model", "max_usd"} and type(v["max_usd"]) in (int, float)
+    and 0 < v["max_usd"] < 1000 and re.fullmatch(r"[\w.-]*claude-[\w.:-]*\d[\w.:-]*", str(v["model"]))
+    and type(v.get("rounds", 2)) is int and v.get("rounds", 2) in ROUNDS,
+    "an object with the full name of a `model`, such as claude-sonnet-5-6, and `max_usd`, a number above 0. It may have "
+    "`rounds`, a whole number from 1 to 6")
 
 
 def call(argv: list[str], seconds: int, **more) -> str:
@@ -126,10 +129,11 @@ def _review(number: int, folder: Path, out: dict) -> None:
 
     records = [(c, r) for c in comments if (r := _record(c["body"]))]
     here, failed = [r for r in records if r[1]["commit"] == sha], [r for r in records if r[1]["verdict"] == "fail"]
+    rounds = change.settings["review"].get("rounds", 2)  # main's
     fails = list({r[1]["round"]: r for r in failed}.values())  # two at the same time are one round
     answers = [c["body"] for c in comments if records and c["id"] > records[-1][0]["id"] and c not in accepts]
     known = here and (here[-1][1]["verdict"] == "pass" or not answers)
-    if known or len(fails) > 1:
+    if known or len(fails) >= rounds:
         comment, record = (here if known else fails)[-1]
     else:
         out["round"], verdict, why = len(fails) + 1, None, "a pull request from a fork is not reviewed. An owner can accept it"
@@ -143,11 +147,12 @@ def _review(number: int, folder: Path, out: dict) -> None:
             set_status(repo, sha, "error", "not known: there is no verdict. The reason is shown where the review ran")
             raise Unknown(f"no verdict: {why}")
         record = {"commit": sha, "round": out["round"], "verdict": verdict, "blockers": blockers}
-        comment = gh(f"repos/{repo}/issues/{number}/comments", {"body": _comment(record)})
+        comment = gh(f"repos/{repo}/issues/{number}/comments", {"body": _comment(record, rounds)})
         fails += [(comment, record)] * (verdict == "fail")
 
-    out.update(record, commit=sha, stuck=record["verdict"] == "fail" and len(fails) > 1)
-    out["why"] = "failed twice, the owner decides" if out["stuck"] else f"{record['verdict']} in round {record['round']} of 2"
+    out.update(record, commit=sha, stuck=record["verdict"] == "fail" and len(fails) >= rounds)
+    times = {1: "once", 2: "twice"}.get(len(fails), f"{len(fails)} times")
+    out["why"] = f"failed {times}, the owner decides" if out["stuck"] else f"{record['verdict']} in round {record['round']} of {rounds}"
     set_status(repo, sha, {"pass": "success", "fail": "failure"}[record["verdict"]], out["why"], comment["html_url"])
     if out["stuck"]:
         gh(f"repos/{repo}/issues/{number}/labels", {"labels": ["stuck"]})
@@ -157,23 +162,24 @@ def _record(body: str) -> dict | None:
     """What servo wrote in a comment. An owner can have written something that only looks like it."""
     with contextlib.suppress(ValueError, TypeError, KeyError):
         r = json.loads(re.match(r"<!-- servo-review (.*?) -->", body)[1])
-        known = re.fullmatch("[0-9a-f]{40,64}", r["commit"]) and r["round"] in (1, 2) and r["verdict"] in ("pass", "fail")
+        known = re.fullmatch("[0-9a-f]{40,64}", r["commit"]) and r["round"] in ROUNDS and r["verdict"] in ("pass", "fail")
         return r if known and all(isinstance(b, str) for b in r["blockers"]) else None
 
 
-def _comment(record: dict) -> str:
+def _comment(record: dict, rounds: int) -> str:
     """The record, for servo and for people. It cuts long blockers in both, as GitHub takes 65,536 characters."""
     for size in (1000, 300, 90):
         record["blockers"] = [b[:size] for b in record["blockers"][:30]]
         hidden, shown = json.dumps(record).replace(">", "\\u003e"), "\n".join(f"- {plain(b)}" for b in record["blockers"])
-        text = f"<!-- servo-review {hidden} -->\nservo: **{record['verdict']}** for {record['commit'][:12]}, round {record['round']} of 2"
+        text = f"<!-- servo-review {hidden} -->\nservo: **{record['verdict']}** for {record['commit'][:12]}, round {record['round']} of {rounds}"
         if len(text + shown) < 65000 or size == 90:
             return text + f"\n\n```\n{shown}\n```" * bool(shown)
 
 
 def _before(change: Change, failed: list, answers: list[str]) -> str:
-    """What was said in round 1, and the builder's answer: the commits since, and what an owner wrote."""
-    git, old, said, since = change.git, failed[-1][1]["commit"], [b for _, r in failed for b in r["blockers"]], ["not known"]
+    """The blockers of every failed round, and the builder's answer: the commits since the last one, and what an owner wrote."""
+    git, old, since = change.git, failed[-1][1]["commit"], ["not known"]
+    said = [f"## Round {r['round']}\n\n" + "\n\n".join(r["blockers"]) for _, r in failed]
     with contextlib.suppress(Unknown):  # a commit that a forced push has replaced may not be on this computer
         since = [git.line("log", "--format=%n## Commit%n%n%B", change.head, f"^{old}", f"^{change.base}"), "Their diff is not known."]
         since[1:] = _diff(git, git.merged(change.base, old), git.merged(change.base, change.head))[:1]
