@@ -44,7 +44,7 @@ class Report:
 
     def warn(self, what: str, files: list[str]) -> None:
         """Not a failure. It names up to 10 files."""
-        names = ", ".join(p[:200] for p in files[:10]) + " …" * bool(files[10:])
+        names = ", ".join(self.hide(p)[:200] for p in files[:10]) + " …" * bool(files[10:])  # hidden first: a cut one isn't found
         self.warnings.append(plain(self.hide(f"{what}: {names}")))
         self.say(f"{what}: {names}", "WARNING")
 

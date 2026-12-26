@@ -998,3 +998,29 @@ def test_055_08_ac7_the_text_comes_and_goes_with_the_title(hub):
     assert hub.status()[0] == "pending"
     job(hub, "chore: a limit")
     assert hub.status() == ("success", said)
+
+
+def test_055_08_an_accepted_plan_shows_the_owners_reason_and_the_number(hub):
+    name = "acceptance/055-one-check-on-the-pull-request/test_slice_07_as_many_rounds.py"
+    hub.project.main({name: "def test_ac1():\n    pass\n", slice_path("002-01"): slice_text("ready", name, sid="002-01")})
+    hub.push({name: "def test_ac1():\n    assert 1\n", slice_path("002-01"): slice_text("done", name, sid="002-01")}, title="docs: plan")
+    hub.comment("servo: accept I read it and the blocker is wrong")
+    hub.review()
+    assert hub.status() == ("success", "accepted by owner: I read it and the blocker is wrong; 1 acceptance test changed or removed")
+    hub.comment("servo: accept " + "a long reason " * 20)
+    r, said = hub.review(), hub.status()[1]
+    assert len(said) == 140 and said.startswith("accepted by owner: a long reason a long"), said
+    assert said.endswith("; 1 acceptance test changed or removed"), said
+    assert "a long reason " * 19 in r["why"]
+
+
+def test_055_08_a_repeated_review_that_found_nothing_claimed_stays_when_the_number_changes(hub):
+    hub.push({**FIX, "gen/x.md": "x\n"}, title="fix: a limit")
+    hub.review(FAIL)
+    hub.data["pull"]["title"] = "chore: a limit"
+    hub.save()
+    hub.review()
+    assert hub.status() == ("success", "nothing claimed: 2 code files changed without proof or review")
+    hub.project.settings(docs=["docs/**", "gen/**"])
+    job(hub, "chore: a limit")
+    assert hub.status() == ("success", BARE)

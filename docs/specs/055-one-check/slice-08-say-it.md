@@ -31,3 +31,5 @@ says there could be relied on.
 - The names in the status come from main. Names in the warning can be the pull request's: they are escaped as error messages are, `%` too, each cut
   at 200 characters.
 - Four tests of 055-04 had the bare "nothing claimed" for a change of code. They now have the new text.
+- **After a fresh review**, which found two blockers and one more fault: a name in the warning is hidden before it is cut, as half a secret isn't recognised. For what an owner accepted, the status has the reason first and then the number without a name, and
+  a long reason is cut so that the number fits. And if the number changes after a repeated review said "nothing claimed", the job no longer puts an older verdict back.

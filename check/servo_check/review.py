@@ -76,7 +76,9 @@ def unclaimed(args) -> int:
         for _ in range(2):  # the second time for a verdict that came just before what this wrote: it is put back
             found = [[s["state"], s["description"] or "", s["target_url"] or ""] for s in gh(path) if s["context"] == "servo-review"]
             verdicts = [s for s in found if not s[1].startswith((*IDLE, WAITS))]  # the newest is first
-            want = verdicts[0] if verdicts and (wrote or found[0] != mine) else mine  # `servo review` can have said the same since
+            if not wrote:  # verdicts from before `servo review` said that nothing is claimed don't count any more
+                old = len(verdicts) if found[:1] == [mine] or idle and found and found[0][1].startswith(IDLE) else 0
+            want = verdicts[0] if len(verdicts) > old else mine
             if (found or idle) and want not in found[:1]:
                 wrote = not set_status("{owner}/{repo}", args.commit, *want)
         print(plain(f"servo-review: {want[1]}"))
@@ -129,9 +131,9 @@ def _review(number: int, folder: Path, out: dict) -> None:
     if accepts := [c for c in comments if ACCEPT.match(c["body"])]:
         pushed = gh(f"repos/{source}/activity?ref={quote('refs/heads/' + head['ref'], safe='')}&per_page=1")
         if pushed and pushed[0]["after"] == sha and accepts[-1]["created_at"] > pushed[0]["timestamp"]:
-            by = _also(f"accepted by {accepts[-1]['user']['login']}", report)
-            why = f"{by}: {ACCEPT.match(accepts[-1]['body'])[1].strip()}"
-            set_status(repo, sha, "success", why, accepts[-1]["html_url"])
+            why = f"accepted by {accepts[-1]['user']['login']}: {ACCEPT.match(accepts[-1]['body'])[1].strip()}"
+            number = f"; {report.notice.partition(', ')[0]}" * bool(report.notice)  # without the name, so that both fit
+            set_status(repo, sha, "success", plain(why)[:140 - len(number)] + number, accepts[-1]["html_url"])
             return out.update(verdict="pass", why=why)
 
     records = [(c, r) for c in comments if (r := _record(c["body"]))]

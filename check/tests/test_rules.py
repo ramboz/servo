@@ -548,3 +548,11 @@ def test_on_github_the_summary_stays_small_enough_to_be_shown(project):
     assert r.code == 1 and 100_000 < len(summary.encode()) < 600_000
     assert summary.splitlines()[-1] == "    (cut here: the log of the job has the rest)"
     assert all(x.startswith("    ") or not x.strip() for x in summary.splitlines()[1:])
+
+
+@pytest.mark.parametrize("before", [100, 160, 174, 195])
+def test_055_08_a_warning_shows_no_part_of_a_secret_in_a_name(project, before):
+    token = "ghp_" + "a1B2c3D4e5F6" * 3
+    project.work({"d" * before + "/" + token + ".py": "x = 1\n"})
+    r = project.check(title="chore: change", env={"GITHUB_ACTIONS": "true"})
+    assert r.code == 1 and "::warning" in r.text and token[:8] not in r.text, r.text
