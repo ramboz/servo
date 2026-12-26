@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # 055-02: A slice or a bug fix is proven

@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # 055-01: A pull request is judged by main's rules

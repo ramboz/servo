@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # 055-03: No secret goes in
