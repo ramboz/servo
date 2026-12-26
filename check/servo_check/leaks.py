@@ -28,12 +28,19 @@ FORMATS = re.compile(  # lengths have an upper end, so that no line can make thi
 JWT_REST = re.compile(r"\.(?=(eyJ[\w-]{10,2000}\.[\w-]{10,}))")
 # scheme://user:password@host, from the "://" on
 ADDRESS = re.compile(r"""://([^\s/?#"'`:]{0,100}):([^\s/?#"'`]{1,200})@(\[[0-9a-fA-F:.]{1,45}\]|[\w.$%{}<>-]{1,253})""")
-NOWHERE = re.compile(r"localhost|127\.0\.0\.1|\[::1\]|(?:.*\.)?example\.com|.*\.(?:test|invalid|local)")  # this computer, or an example
-FILLED_IN = re.compile(r"%(?:\([\w.]*\))?[sdvr]|\{.*\}|\.{3}|[\[(].*")  # a format, or a pattern. PLACEHOLDER has the other forms
+# this computer, a name without a dot such as `db`, or an example
+NOWHERE = re.compile(r"[\w-]+|127\.0\.0\.1|\[::1\]|(?:.*\.)?example\.(?:com|net|org)|.*\.(?:test|invalid|local)")
+# What an address can hold before its host, by RFC 3986 and with `^` and `|`. A regex or a format needs `[`, `\`, `{` or a `%` of its own.
+USERINFO = re.compile(r"(?:[\w.~!$&'()*+,;=:@^|-]|%[0-9A-Fa-f]{2})*")
+STANDS_FOR_ONE = ("password", "pass", "passwd", "pwd", "secret")
 ASSIGNED = re.compile(r"(?:export\s+)?([\w.-]+)\s*(?:=|:\s)\s*(\S.*)")
 # As in JSON, YAML or a dict, or declared, where the name can have a type before or after it
-DECLARED = r"(?:(?:export|public|private|protected|readonly|pub|const|let|var|final|static)\s+){1,4}([\w.<>\[\]|&'?:, *-]{1,120}?)\s*="
-OTHERWISE = re.compile(r"[{\s-]*(?:" + DECLARED + r"""|(["'])([\w.-]+)\2\s*[:=]|([\w.-]+)\s*(?:=|:\s))\s*(\S.*)""")
+# (?!\s) and the like leave only one way to read a run of spaces or dashes, or a short line takes long
+KEYWORD = r"(?:export|public|private|protected|readonly|pub|const|let|var|final|static)"
+DECLARED = r"(?:" + KEYWORD + r"\s+(?!\s)){1,4}([\w.<>\[\]|&'?:, *-]{1,120}?)\s*="
+OTHERWISE = re.compile(r"[{\s-]*(?![{\s-])(?:" + DECLARED + r"""|(["'])([\w.-]+)\2\s*[:=]|([\w.-]+)\s*(?:=|:\s))\s*(\S.*)""")
+# A name and a value that are both in quotes, wherever they stand
+PAIR = re.compile(r"""(["'])([\w.-]{1,100})\1\s*(?:\]\s*)?[:=]\s*(["'])([\w+/.-]{16,2000})\3""")
 SECRET = re.compile(r"secret|token|password|passwd|(?:api|access|private)[_-]?key", re.I)
 PREFIXED = re.compile(r"(?:sk[-_]|pk_|rk_|gh[opusr]_|github_pat_|xox[a-z]-|xapp-|glpat-|AIza|ya29\.|eyJ|hf_|shpat_|npm_|dop_v1_)"
                       r"(?=\S*[0-9])[\w-]{16,}(?:\.[\w-]+)*")
@@ -57,10 +64,16 @@ def _assigned(line: str) -> bool:
 
 
 def _assigned_otherwise(line: str) -> bool:
-    """In the forms that jig doesn't know, and with a comma or a semicolon behind. Only for a line with no other hit, so that an
-    exception for a token in such a line goes on counting."""
+    """In the forms that jig doesn't know. Only for a line with no other hit, so that an exception for a token in such a line goes on
+    counting. A value in quotes ends at its closing quote."""
+    if any(_secret(x[2], x[4]) for x in PAIR.finditer(line)):
+        return True
     found = OTHERWISE.fullmatch(line) if len(line) < 2000 else None
-    return bool(found) and _secret(found[1] or found[3] or found[4], re.split(r"\s(?:#|//)", found[5], maxsplit=1)[0].rstrip(",;}] "))
+    if not found:
+        return False
+    quoted = re.match(r"""(["'])(.*?)\1""", found[5])
+    value = quoted[0] if quoted else re.split(r"\s(?:#|//)", found[5], maxsplit=1)[0].rstrip(",;}] ")
+    return _secret(found[1] or found[3] or found[4], value)
 
 
 def _tokens(text: str):
@@ -79,13 +92,21 @@ def _tokens(text: str):
                 yield text[start:stop]
 
 
+def _stands_in(part: str) -> bool:
+    """A placeholder, a variable, a format or a pattern, and no user name or password."""
+    return bool(PLACEHOLDER.match(part)) or "&lt;" in part or not USERINFO.fullmatch(part)
+
+
 def _addresses(text: str):
-    """The addresses with a password in them. One whose password is a token is found as that."""
+    """The addresses with a password in them. One with a token in it is found as that."""
     for x in ADDRESS.finditer(text):
         user, password, host = x.groups()
         scheme = re.search(r"[A-Za-z][\w+.-]*\Z", text[max(0, x.start() - 30):x.start()])
-        if scheme and not (NOWHERE.fullmatch(host.lower().rstrip(".")) or PLACEHOLDER.match(password) or FILLED_IN.fullmatch(password)
-                           or password.lower() in (user.lower(), "password") or next(_tokens(password), None)):
+        if not scheme or NOWHERE.fullmatch(host.lower().rstrip(".>}")) or _stands_in(user) or _stands_in(password):
+            continue
+        no_password = (password.lower() in (user.lower(), *STANDS_FOR_ONE) or not re.search(r"[^\W_]", password)
+                       or re.fullmatch(r"__\w+__", password))
+        if not (no_password or next(_tokens(user), None) or next(_tokens(password), None)):
             yield scheme[0] + x[0]
 
 
@@ -162,9 +183,11 @@ def scan(git: Git, base: str, head: str, main: dict, report: Report) -> None:
         found = [(sha, number, (path, rule, hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()), text)
                  for sha, path, lines in _added(git, base, head) for number, rule, text in _hits(path, lines)]
         found = [x for x in found if x[2] not in allowed]
-        report.hidden = sorted({line for *_, text in found for line in text.split("\n") if len(line) > 15}, key=len, reverse=True)
-        for sha, number, entry, _ in found:
+        report.hidden = list({line for *_, text in found for line in text.split("\n") if len(line) > 15})
+        for sha, number, entry, _ in found[:50]:
             report.fail(f"commit {sha[:12]} adds a secret: {entry[0]}:{number}, {entry[1]}. Revoke it: once it has been pushed, removing "
                         f"it is not enough", f"If it is none, the owner adds this to {ALLOWED} on main:\n" + " | ".join((*entry, "why")))
+        if more := len(found[50:]):
+            report.fail(f"and {more} more secrets are added, which are not listed one by one. Revoke them all")
     except Unknown as e:
         report.dunno(f"whether a commit adds a secret: {e}")

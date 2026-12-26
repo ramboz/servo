@@ -460,3 +460,124 @@ def test_055_09_a_json_web_token_is_still_found_whole():
     for line in (jwt, f"a={jwt};", f"xx_{jwt} {jwt}", "ey" + "J" * 3000 + " " + jwt, f"%22{jwt}%22"):
         found = [(rule, text) for _, rule, text in _hits("a.txt", {1: line})]
         assert found == [(TOKEN, jwt)] * line.count(jwt), line[:80]
+
+
+# What the review of 055-09 found.
+
+KEY_ID = "sk_" + "test_" + RANDOM
+
+
+@pytest.mark.parametrize("token, line", [
+    (GITHUB, f"git clone https://{GITHUB}:x-oauth-basic@github.com/acme/x"), (GITHUB, f"url: https://{GITHUB}:x-oauth-basic@github.com"),
+    (KEY_ID, f"curl https://{KEY_ID}:x@api.acme.io"),
+])
+def test_055_09_a_token_as_the_user_is_one_hit(project, token, line):
+    project.work({"docs/a.md": f"{line}\n"})
+    r = leaks(project, token)
+    assert r.out.count("FAILED") == 1 and r.has("FAILED", TOKEN), r.text
+    project.main({".jig/secret-allow": f"docs/a.md | {TOKEN} | {digest(token)} | revoked\n"})
+    project.work({"docs/a.md": f"{line}\n"})
+    assert project.check("--static").code == 3
+
+
+def url(userinfo, host="db.acme.io", scheme="https"):
+    return f"{scheme}://{userinfo}@{host}/x"
+
+
+NOT_A_PASSWORD = [
+    url("${GITHUB_TOKEN}:x-oauth-basic", "github.com"), url("$TOKEN:x-oauth-basic"), url("<token>:x-oauth-basic"),
+    url("%s:x-oauth-basic"), url("your-token:x-oauth-basic"),
+    r're.sub(r"https://[^:]+:[^@]+@github\.com", "https://github.com", url)', r"sed -E 's|https://[^:]*:[^@]*@github.com/|x|'",
+    r're.sub(r"https://[^:@]+:[^@]+@github.com", "", url)', r'r"https://x-access-token:\w+@github.com"',
+    'r"https://x-access-token:.*@github.com"', 'r"https://x-access-token:[^@]+@github.com"', r'r"postgres://[^:]+:[^@]+@.+"',
+    r're.compile(r"://[^:]+:[^@]+@[^/]+")', r're.compile(r"https://\S+:\S+@github\.com")', "sed 's|https://.*:.*@github.com|x|'",
+    r'let url = "https://\(user):\(password)@api.acme.io"', 'String.format("mongodb://%1$s:%2$s@%3$s", u, p, h)',
+    *(url(f"app:{p}") for p in ("%PASS%", "%DB_PASS%", "%{password}", "%q", "%w", "%2$s", "__PASSWORD__", "&lt;password&gt;", "{}",
+                                "{{password}}", "[password]", "-----", "•••", "…", "REDACTED")),
+    *(url(f"app:{word}") for word in ("pass", "PASS", "passwd", "pwd", "Secret", "password")),
+    *(url("app:" + PASS_WORD, host) for host in ("host", "db", "HOST:5432", "rabbitmq:5672", "example.org", "api.example.net")),
+    "postgres://user:pass@host:5432/db", "mysql://root:root@db/x",
+]
+
+
+def test_055_09_a_pattern_a_format_or_a_stand_in_is_no_password(project):
+    project.work({"docs/a.md": "\n".join(NOT_A_PASSWORD) + "\n"})
+    r = project.check("--static")
+    assert r.code == 3, r.text
+
+
+@pytest.mark.parametrize("password", ["p%40ss%2Fw0rd", "Tr0ub4dor&3", "P@ssw0rd!", "a1.b2~c3_d4-e5", "x(9)+Y*z,;=1", "h^2|k9:m",
+                                      "pässw0rd9",
+                                      "(S3cret)Value", "ab.+cd9"])
+def test_055_09_a_password_with_percent_encoding_and_punctuation(project, password):
+    project.work({"docs/a.md": url("app:" + password, scheme="redis") + "\n"})
+    assert leaks(project, password).has("FAILED", "docs/a.md:1", ADDRESS)
+
+
+@pytest.mark.parametrize("line", [
+    f'{{"password": "{RANDOM}", "user": "bob"}}', f'{{"user": "bob", "password": "{RANDOM}"}}', f'[{{"password": "{RANDOM}"}}]',
+    f'headers = {{"x-api-key": "{RANDOM}"}}', f'config["api_key"] = "{RANDOM}"', f"f(a, 'token': '{RANDOM}')",
+    f'const apiKey = "{RANDOM}", other = 1;', f'const apiKey = "{RANDOM}" as const;', f'const apiKey = "{RANDOM}"; /* prod */',
+    f'"password": "{RANDOM}" /* old */,', f'let api_key = "{RANDOM}".to_string();', "x" * 3000 + f' {{"password": "{RANDOM}"}}',
+])
+def test_055_09_a_value_in_quotes_ends_at_its_quote(project, line):
+    project.work({"docs/a.md": f"one\n{line}\n"})
+    r = leaks(project, line)
+    assert r.has("FAILED", "docs/a.md:2", NAMED) and r.out.count("FAILED") == 1, r.text
+    project.main({".jig/secret-allow": f"docs/a.md | {NAMED} | {digest(line)} | made up\n"})
+    project.work({"docs/a.md": f"one\n{line}\n"})
+    assert project.check("--static").code == 3
+
+
+def test_055_09_a_pair_with_no_secret_passes(project):
+    lines = ['{"token_url": "https://acme.io/oauth2/v1/token", "secretName": "database-credentials"}',
+             r'PATTERN = r\'"password": "([^"]+)"\'', '{"password": "your-password-here-1234567890", "n": 1}',
+             'f(password == "x", "token": "OAuth2AccessTokenSerializer")', 'const label = "password", other = "' + RANDOM + '";']
+    project.work({"docs/a.md": "\n".join(lines) + "\n"})
+    assert project.check("--static").code == 3
+
+
+def many(n):
+    return " ".join(url(f"a:pw{i:05}", "d.io", "s") for i in range(n))
+
+
+@pytest.mark.parametrize("line", [many(60), " ".join("AK" + "IA%016d" % i for i in range(60))])
+def test_055_09_at_most_50_are_named_one_by_one(project, line):
+    project.work({"docs/a.md": line + "\n"})
+    r = project.check("--static")
+    assert r.code == 1 and r.out.count("adds a secret") == 50 and r.has("FAILED", "10 more"), r.text[-2000:]
+    assert "a:pw0" not in r.text and "IA0000" not in r.text
+    assert len(project.data("--static")["reasons"]) < 160
+
+
+def test_055_09_all_values_are_hidden_also_those_that_overlap():
+    sys.path.insert(0, str(SERVO.parent))
+    from servo_check.report import Report
+
+    report = Report(False, True)
+    head = "s://" + "a" * 16
+    report.hidden = [head + "-one-and-more", head + "-one", "-more-and-the-rest-of-it", head + "-two"]
+    text = f"<{head}-one> <{head}-two{head}-one-and-more> <{head}-one-and-more-and-the-rest-of-it> {head}"
+    assert report.hide(text) == f"<[hidden]> <[hidden]> <[hidden]> {head}"
+
+
+@pytest.mark.parametrize("line", [
+    " ".join(url(f"b:c{i}", "d.io", "a") for i in range(60000))[:1_000_000],
+    " ".join("AK" + "IA%016d" % i for i in range(47000)),
+    (url("b:c1", "d.io", "a") + " ") * 70000,
+])
+def test_055_09_ac7_the_whole_check_is_not_slow_with_many_hits(project, line):
+    project.work({"docs/a.md": line + "\n"})
+    start = time.time()
+    r = project.check("--static")
+    assert r.code == 1 and time.time() - start < 5, time.time() - start
+
+
+@pytest.mark.parametrize("line", ["-" * 1999, ("const" + " " * 490) * 4, "- " * 999, "{-" * 999, ("let" + " " * 300) * 6])
+def test_055_09_ac7_1_mb_of_short_lines_is_not_slow(line):
+    sys.path.insert(0, str(SERVO.parent))
+    from servo_check.leaks import _hits
+
+    start = time.time()
+    list(_hits("a.txt", dict(enumerate([line] * 500, 1))))
+    assert time.time() - start < 2, time.time() - start

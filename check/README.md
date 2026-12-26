@@ -190,11 +190,17 @@ servo looks at every line that a commit of the pull request adds, at the names o
 commit takes the line out. After a hit it doesn't run your checks and tests, as they could print the secret.
 
 It finds private keys, tokens in the known formats of the large services, and a password in an address such as `scheme://user:password@host`,
-wherever they stand in a line. A value without such a format is found when its line starts with a secret name such as `password` or `api_key`:
-also in quotes, as in JSON or YAML, and after `const`, `let`, `var`, `final` or `static`. It has to look random: 20 or more letters and digits,
-for one. So a short password behind a name gets through, and so does a second name on the same line.
+wherever they stand in a line. A value without such a format is found when it stands behind a secret name such as `password` or `api_key` and
+looks random: 20 or more letters and digits, for one. The line has to start with the name, also after `const`, `let`, `var`, `final` or
+`static`. A name and a value that are both in quotes, as in JSON, count anywhere in the line.
+
+**It doesn't find everything.** Among what gets through: a short password behind a name; a value in backticks or in C#'s `@"…"`; a value
+without quotes with `as const` or a `/* comment */` behind it; a name with a space or a slash in quotes; `postgres:\/\/…` in escaped JSON; and
+a password in an address whose host has no dot, such as `db`, or that is `pass`, `pwd` or `secret`.
+
 When it stops at something that is no secret, it prints a line for `.jig/secret-allow`. Add your reason to it and merge it to main in a
-pull request of its own. An entry holds for that file and that text only.
+pull request of its own. An entry holds for that file and that text only. It names at most 50 secrets one by one, and then says how many more
+there are.
 
 ## What it can't do
 

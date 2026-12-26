@@ -26,8 +26,25 @@ class Report:
         self.stopped = None
 
     def hide(self, text: str) -> str:
-        for secret in self.hidden:
-            text = text.replace(secret, "[hidden]")
+        """In one pass over the text, however many values there are. Each has 16 characters or more."""
+        if not self.hidden:
+            return text
+        of, values, starts = getattr(self, "_index", (None, set(), {}))
+        if of is not self.hidden:
+            values, starts = set(self.hidden), {}
+            for value in values:
+                starts.setdefault(value[:16], set()).add(len(value))
+            self._index = self.hidden, values, starts
+        spans: list[list[int]] = []
+        for i in range(len(text) - 15):
+            for size in starts.get(text[i:i + 16], ()):
+                if text[i:i + size] in values:
+                    if spans and i <= spans[-1][1]:
+                        spans[-1][1] = max(spans[-1][1], i + size)
+                    else:
+                        spans.append([i, i + size])
+        for start, end in reversed(spans):
+            text = f"{text[:start]}[hidden]{text[end:]}"
         return text
 
     def say(self, text: str, mark: str = "", detail: str = "") -> None:
