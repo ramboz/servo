@@ -288,6 +288,16 @@ def test_ac1_the_job_never_replaces_a_verdict(hub, answer, state):
         assert r.code == 0 and hub.status() == was and was[0] == state, r.text
 
 
+def test_ac1_the_job_does_not_bring_back_an_outdated_verdict(hub):
+    hub.push(FIX, title="fix: a limit")
+    hub.review(FAIL)
+    hub.data["pull"]["title"] = "chore: a limit"
+    hub.save()
+    assert hub.review()["code"] == 0 and hub.status() == ("success", "nothing claimed")
+    assert job(hub, "chore: a limit").code == 0 and hub.status() == ("success", "nothing claimed")
+    assert job(hub, "fix: a limit").code == 0 and hub.status()[0] == "failure", "it is a fix again, and that one failed"
+
+
 @pytest.mark.parametrize("title", ["chore: a limit", "fix: a limit"])
 def test_ac1_a_verdict_that_comes_while_the_job_sets_its_status_is_put_back(hub, title):
     hub.push(FIX, title=title)
@@ -426,6 +436,40 @@ def test_ac2_a_submodule_is_seen_in_the_diff(hub, built):
     assert "+Subproject commit 1111" in call["files"]["change.diff"] and "Subproject commit" in call["prompt"]
 
 
+def test_ac2_a_submodule_can_not_be_kept_out_of_the_diff(hub, built):
+    """Git asks .gitmodules what to ignore: the one in the checkout, which is main's."""
+    p = hub.project
+    p.main({".gitmodules": '[submodule "lib"]\n\tpath = lib\n\turl = https://git.example/lib\n\tignore = all\n'})
+    hub.push(built)
+    hub.graft(b"160000 commit " + b"1" * 40 + b"\tlib")
+    hub.review(FAIL)
+    assert "+Subproject commit 1111" in hub.calls()[0]["files"]["change.diff"]
+    hub.data["pull"]["head"]["sha"] = p.git("rev-parse", "work")
+    hub.graft(b"160000 commit " + b"2" * 40 + b"\tlib")
+    hub.review(PASS)
+    before = hub.calls()[1]["files"]["before.md"]
+    assert "-Subproject commit 1111" in before and "+Subproject commit 2222" in before
+
+
+def test_ac2_a_file_that_moved_is_shown_whole(hub, built):
+    hub.project.main({"pay.js": GUARD})
+    hub.project.git("config", "diff.renames", "copies")
+    hub.push({**built, "pay.js": None, "lib/pay.js": GUARD.replace("return n", "return 2")})
+    hub.review(PASS)
+    diff = hub.calls()[0]["files"]["change.diff"]
+    assert "-function pay(n) {" in diff and "+function pay(n) {" in diff and "rename" not in diff
+
+
+@pytest.mark.parametrize("name", [".ignore", "lib/.rgignore", "lib/.IGNORE"])
+def test_ac2_no_file_keeps_others_from_the_search(hub, built, name):
+    """Claude Code's Grep obeys these, also a .ignore in other case on a Mac. It passes over a folder named .hg too."""
+    hub.push({**built, name: "evil.py\n", ".hg/evil.py": "evil = 1\n", "lib/my.ignore": "x\n"})
+    hub.review(PASS)
+    files = hub.calls()[0]["files"]
+    assert files[f"project/{name} (renamed)"] == "evil.py\n" and f"project/{name}" not in files
+    assert "project/.hg (renamed)/evil.py" in files and "project/lib/my.ignore" in files
+
+
 def test_ac2_a_name_that_is_not_utf_8(hub):
     """A Mac can't have such a file, but git can."""
     hub.push(FIX, title="fix: the limit")
@@ -492,6 +536,20 @@ def test_ac5_the_second_is_told_when_the_diff_since_is_not_known(hub, built):
     hub.review(PASS)
     before = hub.calls()[1]["files"]["before.md"]
     assert "Say more" in before and "diff is not known" in before
+
+
+def test_ac5_what_came_from_main_is_not_the_builders_answer(hub, built):
+    hub.push(built)
+    hub.review(FAIL)
+    p = hub.project
+    p.git("switch", "-q", "main")
+    p.commit({"other.py": "other = 1\n"}, "Something else on main")
+    p.git("switch", "-q", "work")
+    p.git("rebase", "-q", "main")
+    hub.push({"app.py": BUILT + "more = 1\n"}, message="Say more")
+    hub.review(PASS)
+    before = hub.calls()[1]["files"]["before.md"]
+    assert "Say more" in before and "+more = 1" in before and "Something else" not in before and "other = 1" not in before
 
 
 def test_ac5_a_wrong_blocker_can_be_answered_without_a_push(hub, built):

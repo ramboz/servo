@@ -63,14 +63,14 @@ def unclaimed(args) -> int:
         if change.wrong:  # the check says so
             return 0
         idle, _ = claims(change, args.title, args.branch)
-        mine = {"state": "success" if idle else "pending", "description": plain(idle or WAITS)[:140], "target_url": ""}
+        mine = ["success" if idle else "pending", plain(idle or WAITS)[:140], ""]
         for _ in range(2):  # the second time for a verdict that came just before what this wrote: it is put back
-            found = [s for s in gh(path) if s["context"] == "servo-review"]  # the newest is first
-            want = next((s for s in found if not (s["description"] or "").startswith((*IDLE, WAITS))), mine)
-            if (found or idle) and [want[k] for k in ("state", "description")] not in [[s["state"], s["description"]] for s in found[:1]]:
-                set_status("{owner}/{repo}", args.commit, want["state"], want["description"] or "", want["target_url"] or "")
-                wrote = True
-        print(plain(f"servo-review: {want['description']}"))
+            found = [[s["state"], s["description"] or "", s["target_url"] or ""] for s in gh(path) if s["context"] == "servo-review"]
+            verdicts = [s for s in found if not s[1].startswith((*IDLE, WAITS))]  # the newest is first
+            want = verdicts[0] if verdicts and (wrote or found[0] != mine) else mine  # `servo review` can have said the same since
+            if (found or idle) and want not in found[:1]:
+                wrote = not set_status("{owner}/{repo}", args.commit, *want)
+        print(plain(f"servo-review: {want[1]}"))
     except Exception as e:  # without the status, nothing passes. But one that isn't true any more may still stand
         print(plain(f"servo-review: not known. Give the job `statuses: write`, or let an owner run `servo review`. {e}"))
         return 0 if idle and not wrote else 2
@@ -175,7 +175,7 @@ def _before(change: Change, failed: list, answers: list[str]) -> str:
     """What was said in round 1, and the builder's answer: the commits since, and what an owner wrote."""
     git, old, said, since = change.git, failed[-1][1]["commit"], [b for _, r in failed for b in r["blockers"]], ["not known"]
     with contextlib.suppress(Unknown):  # a commit that a forced push has replaced may not be on this computer
-        since = [git("log", "--format=%n## Commit%n%n%B", f"{old}..{change.head}").decode("utf-8", "replace"), "Their diff is not known."]
+        since = [git.line("log", "--format=%n## Commit%n%n%B", change.head, f"^{old}", f"^{change.base}"), "Their diff is not known."]
         since[1:] = _diff(git, git.merged(change.base, old), git.merged(change.base, change.head))[:1]
     return "\n\n".join(["# Blockers", *said, "# Comments since", *answers, "# Commits since", *since])
 
@@ -187,7 +187,7 @@ def _diff(git: Git, old: str, new: str) -> tuple[str, list[str]]:
     texts = git.texts(a, paths), git.texts(b, paths)
     binary = [p for p in paths if any("\ufffd" in t.get(p, "") for t in texts)]
     empty = git.line("hash-object", "-t", "tree", "--stdin")  # its attributes, so that the pull request's can't hide a file
-    argv = [f"--attr-source={empty}", "diff-tree", "-r", "-p", "--no-ext-diff", "--no-textconv", "--no-renames"]
+    argv = [f"--attr-source={empty}", "diff-tree", "-r", "-p", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none"]
     out = git(*argv, "--text", old, new, "--", ":(top)", *(f":(top,exclude,literal){p}" for p in binary))
     out += git(*argv, old, new, "--", *(f":(top,literal){p}" for p in binary)) if binary else b""
     return out.decode("utf-8", "replace"), binary
@@ -199,14 +199,14 @@ def lay_out(change: Change, work: Path, pull: dict, before: str) -> str:
     decisions = {p: v for p, v in change.main.items() if docs(p) and DECISION.fullmatch(p)}
     files = over(decisions, change.after)
     diff, binary = _diff(git, change.base, git.merged(change.base, change.head))
-    plan = [p for p, s in change.slices.items() if s.status == "ready" and s.id in dict(change.claimed)]
-    plan += [str(Path(p).with_name("spec.md")) for p in plan]
-    texts = {f"{folder}/{p}": text for folder, tree, paths in (("project", files, files), ("plan", change.main, plan),
-             ("main", change.main, binary)) for p, text in git.texts(tree, paths).items()}
+    ready = [p for p, s in change.slices.items() if s.status == "ready" and s.id in dict(change.claimed)]
+    texts = {f"{folder}/{p}": text for folder, tree, paths in (("project", files, files), ("main", change.main, binary),
+             ("plan", change.main, [*ready, *(f"{Path(p).parent}/spec.md" for p in ready)])) for p, text in git.texts(tree, paths).items()}
     texts["pull-request.md"] = "\n\n".join([f"# {pull['title']}", pull["body"] or "", "# Tests of a bug fix", *change.fix_tests])
     texts["change.diff"] = f"{diff}\nThe word is\n{secrets.token_hex(4)}\n"
     for path, text in {**texts, **({"before.md": before} if before else {})}.items():
-        to = work / path.encode("utf-8", "backslashreplace").decode()  # a Mac refuses a name that isn't UTF-8
+        name = re.sub(r"(?i)(^|/)\.((rg)?ignore|svn|hg|bzr|jj|sl)(?=/|$)", r"\g<0> (renamed)", path)  # what Grep obeys or passes over
+        to = work / name.encode("utf-8", "backslashreplace").decode()  # a Mac refuses a name that isn't UTF-8
         if ".." in path.split("/") or to.exists():  # on a Mac, A.py and a.py are one file
             raise Unknown(f"can't lay out a file with the name {path}")
         to.parent.mkdir(parents=True, exist_ok=True)

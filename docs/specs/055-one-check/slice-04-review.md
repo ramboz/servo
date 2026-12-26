@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 ---
 
 # 055-04: A fresh review, at most twice
@@ -34,14 +34,17 @@ status: ready
   green check for the status.
 - **That job never replaces a verdict**, as it can end after `servo review` did. It looks at the statuses before it writes and once more after, and
   puts back a verdict that came in between. For about a second its own status can stand there. If the title or main's `servo.json` changes so
-  that something is claimed after all, it sets its own status back to pending. The other way round, after a verdict, an owner runs `servo review` again.
+  that something is claimed after all, it sets its own status back to pending. The other way round, after a verdict, an owner runs `servo review` again,
+  and the job leaves what that says.
 - **What git doesn't show in a diff.** Git takes a file with a NUL byte for binary and says only "Binary files differ", though JavaScript, for one,
   runs it. So the diff is made with `--text`, except for files whose old or new content isn't UTF-8. The reviewer gets the old version
   of those too, in `main/`. NUL bytes are written as `␀`, as the reviewer's search passes over files that have one. Of a submodule only
-  the commit changes in the diff, and the prompt says so.
+  the commit changes in the diff, and the prompt says so. An `ignore` in main's `.gitmodules` can't keep it out.
+- **What the reviewer's Grep obeys or passes over** is laid out with ` (renamed)` after its name: `.ignore` and `.rgignore`, which hide other files, and
+  folders named `.svn`, `.hg`, `.bzr`, `.jj` or `.sl`. Tried with Claude Code itself. It doesn't obey `.gitignore` there.
 - **"unknown" is an answer** for a reviewer that couldn't read all of the change. It is not known, like any answer that isn't a pass or a fail, so it is
   tried once more.
-- **The second review** gets the messages of the commits since, and one diff of what would be merged then and now. So what came from main isn't in it.
+- **The second review** gets the messages of the commits since, and one diff of what would be merged then and now. What came from main is in neither.
 - Two failed reviews of the same commit at the same time are one round. A comment of an owner that only looks like servo's is passed over.
 - A blocker is cut at 1,000 characters, and shorter if the comment would be too long for GitHub. There are at most 30.
 - Two files that are one on a Mac, such as `A.py` and `a.py`, are refused as not known: the reviewer would see only one of them.
