@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 
+from . import review
 from .git import Git, Unknown
 from .leaks import scan
 from .report import Report
@@ -17,7 +18,8 @@ from .settle import Change, settle
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="servo")
-    check = parser.add_subparsers(dest="command", required=True).add_parser(
+    commands = parser.add_subparsers(dest="command", required=True)
+    check = commands.add_parser(
         "check", help="judge a pull request by main's rules",
         description="Exit 0: passed. 1: failed. 2: not known. 3: --static refused nothing.")
     check.add_argument("--base", required=True, help="where the pull request goes, such as origin/main")
@@ -26,9 +28,18 @@ def main() -> int:
     check.add_argument("--title", help="the title of the pull request")
     check.add_argument("--static", action="store_true", help="run nothing of the project: no test, no check")
     check.add_argument("--json", action="store_true", help="the result as data on stdout, the lines on stderr")
+    ask = commands.add_parser(
+        "review", help="let a fresh agent review a pull request, with your logins", description="Exit 0: passed. 1: failed. 2: not known.")
+    ask.add_argument("number", type=int, help="the number of the pull request")
+    ask.add_argument("--json", action="store_true", help="the result as data")
+    job = commands.add_parser("unclaimed", help="for the servo job: set the status servo-review if there is nothing to review")
+    for name in ("--base", "--branch", "--title", "--commit"):
+        job.add_argument(name, required=True)
     args = parser.parse_args()
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    if args.command != "check":
+        return review.main(args.number, args.json) if args.command == "review" else review.unclaimed(args)
     report = Report(args.json, args.static)
     folder = os.path.realpath(tempfile.mkdtemp(prefix="servo-"))
     try:
