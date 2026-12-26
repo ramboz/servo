@@ -565,7 +565,7 @@ def test_055_09_all_values_are_hidden_also_those_that_overlap():
     " ".join(url(f"b:c{i}", "d.io", "a") for i in range(60000))[:1_000_000],
     " ".join("AK" + "IA%016d" % i for i in range(47000)),
     (url("b:c1", "d.io", "a") + " ") * 70000,
-])
+], ids=["addresses", "aws", "the same address"])  # a name made of 1 MB doesn't fit in the environment
 def test_055_09_ac7_the_whole_check_is_not_slow_with_many_hits(project, line):
     project.work({"docs/a.md": line + "\n"})
     start = time.time()
@@ -581,3 +581,33 @@ def test_055_09_ac7_1_mb_of_short_lines_is_not_slow(line):
     start = time.time()
     list(_hits("a.txt", dict(enumerate([line] * 500, 1))))
     assert time.time() - start < 2, time.time() - start
+
+
+# After the second review.
+@pytest.mark.parametrize("line", [
+    "exports.AuthenticationMD5Password = AuthenticationMD5Password;",
+    "exports.M365TenantIdNotFoundInTokenError = M365TenantIdNotFoundInTokenError;",
+    "const tokenSigner = createHmacSHA256Signer;", "const tokenSigner = createHmacSHA256Signer",
+    "password_hasher=PBKDF2SHA256PasswordHasher,", "accessTokenStrategy: JwtRS256AccessTokenStrategy,",
+    "tokenCache: useS3TokenCacheClient,", "const secretStore = createK8sSecretStoreClient;",
+    url("x-access-token:TOKEN", "github.com"), url("x-token-auth:token", "bitbucket.org"),
+])
+def test_055_09_ac5_the_name_of_a_function_is_no_secret(project, line):
+    project.work({"docs/a.md": f"{line}\n"})
+    r = project.check("--static")
+    assert r.code == 3, r.text
+
+
+@pytest.mark.parametrize("line", [f"- api_key: {RANDOM}", f"{{password: {RANDOM}}}", "const apiKey = " + "sk_" + RANDOM + ";"])
+def test_055_09_ac1_a_value_without_quotes(project, line):
+    project.work({"docs/a.md": f"one\n{line}\n"})
+    assert leaks(project, line).has("FAILED", "docs/a.md:2", NAMED)
+
+
+@pytest.mark.parametrize("name", [f"x{odd}'token':'{RANDOM}'.py" for odd in ("\t", "\n", "\\", "\r\u00e9")])
+@pytest.mark.parametrize("folder", ["", "acceptance/"])
+def test_055_09_ac4_an_odd_file_name_does_not_show_it(project, name, folder):
+    project.work({folder + name: "x = 1\n"})
+    for args in ((), ("--json",)):
+        r = project.check("--static", *args, title="chore: x", env={"GITHUB_ACTIONS": "true"})
+        assert r.code == 1 and "file name" in r.text and RANDOM[:10] not in r.text, r.text

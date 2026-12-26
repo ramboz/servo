@@ -32,7 +32,7 @@ ADDRESS = re.compile(r"""://([^\s/?#"'`:]{0,100}):([^\s/?#"'`]{1,200})@(\[[0-9a-
 NOWHERE = re.compile(r"[\w-]+|127\.0\.0\.1|\[::1\]|(?:.*\.)?example\.(?:com|net|org)|.*\.(?:test|invalid|local)")
 # What an address can hold before its host, by RFC 3986 and with `^` and `|`. A regex or a format needs `[`, `\`, `{` or a `%` of its own.
 USERINFO = re.compile(r"(?:[\w.~!$&'()*+,;=:@^|-]|%[0-9A-Fa-f]{2})*")
-STANDS_FOR_ONE = ("password", "pass", "passwd", "pwd", "secret")
+STANDS_FOR_ONE = ("password", "pass", "passwd", "pwd", "secret", "token")
 ASSIGNED = re.compile(r"(?:export\s+)?([\w.-]+)\s*(?:=|:\s)\s*(\S.*)")
 # As in JSON, YAML or a dict, or declared, where the name can have a type before or after it
 # (?!\s) and the like leave only one way to read a run of spaces or dashes, or a short line takes long
@@ -72,7 +72,10 @@ def _assigned_otherwise(line: str) -> bool:
     if not found:
         return False
     quoted = re.match(r"""(["'])(.*?)\1""", found[5])
-    value = quoted[0] if quoted else re.split(r"\s(?:#|//)", found[5], maxsplit=1)[0].rstrip(",;}] ")
+    text = re.split(r"\s(?:#|//)", found[5], maxsplit=1)[0]
+    value = quoted[0] if quoted else text.rstrip(",;}] ")
+    if not quoted and (found[1] or re.search("[,;]", text[len(value):])) and not PREFIXED.fullmatch(value):
+        return False  # in code, that is the name of something, such as createHmacSHA256Signer
     return _secret(found[1] or found[3] or found[4], value)
 
 
@@ -183,7 +186,9 @@ def scan(git: Git, base: str, head: str, main: dict, report: Report) -> None:
         found = [(sha, number, (path, rule, hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()), text)
                  for sha, path, lines in _added(git, base, head) for number, rule, text in _hits(path, lines)]
         found = [x for x in found if x[2] not in allowed]
-        report.hidden = list({line for *_, text in found for line in text.split("\n") if len(line) > 15})
+        shown = [x for *_, text in found for x in text.split("\n")]  # git escapes an odd file name, so its parts are hidden too
+        shown += [x for _, number, _, text in found if number == text for x in re.findall(r"[\w+/.-]+", text)]
+        report.hidden = list({x for x in shown if len(x) > 15})
         for sha, number, entry, _ in found[:50]:
             report.fail(f"commit {sha[:12]} adds a secret: {entry[0]}:{number}, {entry[1]}. Revoke it: once it has been pushed, removing "
                         f"it is not enough", f"If it is none, the owner adds this to {ALLOWED} on main:\n" + " | ".join((*entry, "why")))

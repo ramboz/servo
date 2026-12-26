@@ -66,7 +66,7 @@ def _also(text: str, report: Report) -> str:
 
 def unclaimed(args) -> int:
     """For a job of its own, as its token may write statuses: it runs nothing of the project. It never replaces a verdict of the review."""
-    path, idle, wrote = f"repos/{{owner}}/{{repo}}/commits/{args.commit}/statuses?per_page=100", "", False
+    path, idle, wrote = f"repos/{{owner}}/{{repo}}/commits/{args.commit}/statuses?per_page=100", "", None
     try:
         change = Change(Git(os.getcwd()), args.base, "HEAD")
         if change.wrong:  # the check says so
@@ -78,9 +78,12 @@ def unclaimed(args) -> int:
             verdicts = [s for s in found if not s[1].startswith((*IDLE, WAITS))]  # the newest is first
             if not wrote:  # verdicts from before `servo review` said that nothing is claimed don't count any more
                 old = len(verdicts) if found[:1] == [mine] or idle and found and found[0][1].startswith(IDLE) else 0
+            elif wrote in verdicts:  # not a new one: it was put back here, and can hide one that came just before
+                verdicts.remove(wrote)
             want = verdicts[0] if len(verdicts) > old else mine
             if (found or idle) and want not in found[:1]:
-                wrote = not set_status("{owner}/{repo}", args.commit, *want)
+                set_status("{owner}/{repo}", args.commit, *want)
+                wrote = want
         print(plain(f"servo-review: {want[1]}"))
     except Exception as e:  # without the status, nothing passes. But one that isn't true any more may still stand
         print(plain(f"servo-review: not known. Give the job `statuses: write`, or let an owner run `servo review`. {e}"))

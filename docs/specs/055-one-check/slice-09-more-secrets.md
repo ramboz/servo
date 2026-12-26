@@ -11,8 +11,8 @@ status: done
 1. A value behind a secret name is found by the same rule as today also where the name is in quotes, as in JSON, YAML or a dict (`"api_key": "…",`), and after `const`, `let`, `var`, `final` or `static`,
    with or without a type (`const apiKey: string = "…";`). A trailing comma or semicolon doesn't hide it.
 2. A password in an address, `scheme://user:password@host`, is found, wherever it stands in a line. Not found are: a placeholder or a variable (`$PASS`, `${PASS}`, `{password}`, `<password>`, `%s`), a host that is this
-   computer (`localhost`, `127.0.0.1`, `[::1]`) or an example (`example.com`, `.test`, `.invalid`, `.local`), and a password that is the same as the user or is one of the words `password`, `pass`, `passwd`, `pwd`
-   and `secret`, in any letter case. A host without a dot, such as `host` or `db`, and `example.org` and `example.net` are not found either.
+   computer (`localhost`, `127.0.0.1`, `[::1]`) or an example (`example.com`, `.test`, `.invalid`, `.local`), and a password that is the same as the user or is one of the words `password`, `pass`, `passwd`, `pwd`,
+   `secret` and `token`, in any letter case. A host without a dot, such as `host` or `db`, and `example.org` and `example.net` are not found either.
 3. A Twilio API key, `SK` and 32 hexadecimal digits, is found as a token in a known format, and not inside a longer word or number.
 4. All else about a hit is as in 055-03: the value is never shown, nothing of the project runs, and an entry in main's `.jig/secret-allow` lets it pass. Entries made before go on counting.
 5. Code that only talks about secrets passes, such as `"token": self.read_token()`, `const password = getPassword();`, `"secretName": "database-credentials"` and a regular expression for one of these.
@@ -42,7 +42,12 @@ status: done
   `postgres:\/\/` in escaped JSON.
 - At most 50 secrets are named one by one, then one line says how many more there are. All values are hidden, in one pass over each text.
 - A Twilio key directly after `_` or another letter or digit is not found, also in text such as `\nSK…`.
-- A JSON Web Token is now found from its second part back. The regex from its start took over 3 seconds for 1 MB of `eyJ`. What is found is the same.
+- A JSON Web Token is now found from its second part back. The regex from its start took over 3 seconds for 1 MB of `eyJ`. What is found is the same, but for a
+  token glued to the end of a JSON Web Token without anything between them: then only the web token is named.
+- **After the second review**, whose cases are tests now: a value without quotes counts after `const` and the like, or before a `,` or `;`, only if it starts
+  like a known token. In code it is the name of something, such as `createHmacSHA256Signer`. And if git has to escape a file name with a secret in
+  it, the parts of the name are hidden too, as other lines spell it differently. Not found is a pair in double quotes in a file name.
+- An address with a password that is shorter than 16 characters in all is reported, but not hidden where else it is shown.
 - Criterion 6, 2026-12-26, after the review's fixes, over every tracked file of servo (1,111), jig (2,401), hopper (310) and gauge (437): the
   new rules add one hit, jig's `v3/tests/test_cross_repo.py:149`, a test's address with a user and a password written out. That is what the rule
   is for. The old rules lose none.

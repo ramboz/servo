@@ -1024,3 +1024,19 @@ def test_055_08_a_repeated_review_that_found_nothing_claimed_stays_when_the_numb
     hub.project.settings(docs=["docs/**", "gen/**"])
     job(hub, "chore: a limit")
     assert hub.status() == ("success", BARE)
+
+
+@pytest.mark.parametrize("late", ["pass", "fail"])
+def test_055_08_ac7_a_verdict_that_comes_as_an_older_one_is_put_back_stays(hub, late):
+    hub.push(FIX, title="fix: a limit")
+    hub.review(FAIL)
+    old = hub.status()
+    hub.data["pull"]["title"] = "chore: a limit"
+    hub.save()
+    hub.review()
+    assert hub.status()[1].startswith("nothing claimed")
+    said = {"pass": ("success", "pass in round 2 of 2"), "fail": ("failure", "failed twice, the owner decides")}[late]
+    hub.data["meanwhile"] = [{"state": said[0], "description": said[1], "target_url": "https://github.example/2"}]
+    hub.save()
+    job(hub, "fix: a limit")
+    assert hub.status() == said != old
