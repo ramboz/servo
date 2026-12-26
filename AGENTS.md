@@ -58,10 +58,18 @@ If the work goes against a decision that is kept, stop, and write the replacemen
 **Not allowed:** changing another branch, tagging, releasing, force-pushing, getting past a failed check or a branch rule, and putting a real secret or a path
 from your computer in a file. Tests that need something like a token put it together when they run.
 
+## hopper and servo work here too
+
+`servo.json` and `hopper.json` on `v1-lean` hold the rules, and `.github/workflows/servo.yml` runs servo, pinned to one commit, on each pull request to this branch.
+`HOPPER_BRANCH=v1-lean hopper run` builds the first slice that is `ready` and names its tests in `acceptance/`. The owner merges.
+The files under `owner_files` are the owner's: a worker's pull request may not change them. The old servo is among them, as servo's check doesn't run its tests.
+After a change to `check/` that projects should get, the pin moves in a pull request of its own, here and in the other projects.
+
+
 ## Tests
 
 ```bash
-python3 -m pytest -q check/tests       # the lean servo
+python3 -m pytest -q check/tests       # the lean servo; over 10 minutes. With pytest-xdist, `-n 6` takes 3
 uvx ruff@0.15.17 check .               # style
 python3 scripts/run_tests.py           # the old servo; takes many minutes, and doesn't include check/
 ```

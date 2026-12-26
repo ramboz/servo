@@ -29,7 +29,7 @@ What servo can't find out, it reports as "not known", and that fails the check.
 ## Who it is for
 
 For developers who let agents write code on a project with tests, on GitHub, and don't want the agent to decide whether the work is right. servo goes with
-[jig](https://github.com/ramboz/jig/tree/v3-lean), which helps to write the slices and decisions, and [hopper](https://github.com/ramboz/hopper/tree/v0-lean),
+[jig](https://github.com/ramboz/jig/tree/v3-lean), which helps to write the slices and decisions, and [hopper](https://github.com/ramboz/hopper),
 which has them built. It needs neither: without slices it still runs your checks.
 
 ## Setting up a project
