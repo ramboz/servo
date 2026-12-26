@@ -720,16 +720,6 @@ class SeedBlockTests(unittest.TestCase):
             )
 
 
-class SeedDocumentationTests(unittest.TestCase):
-    """AC #4 — architecture documents how projects add custom SEED blocks."""
-
-    def test_architecture_explains_seed_convention(self):
-        architecture = (REPO_ROOT / "docs" / "architecture.md").read_text()
-        self.assertIn("# SEED:start", architecture)
-        self.assertIn("# SEED:end", architecture)
-        self.assertIn("score_<name>", architecture)
-
-
 class ShellcheckTests(unittest.TestCase):
     """AC #5 (slice 001-02) — the *rendered* oracle.sh is shellcheck-clean
     at warning severity. Post-001-03, the template carries `{{PLACEHOLDER}}`

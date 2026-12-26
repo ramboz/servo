@@ -8,7 +8,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "jig-check.yml"
 SETTINGS = ROOT / ".claude" / "settings.json"
-AGENTS = ROOT / "AGENTS.md"
 
 
 def workflow_pin() -> tuple[str, str]:
@@ -42,13 +41,6 @@ class JigPinTests(unittest.TestCase):
             workflow_pin(),
             ("0e083e089d4c5b48b396dfac7ca62684c3526b97", "v3.0.0-beta.12"),
         )
-
-    def test_agents_install_lines_name_the_tag(self) -> None:
-        _, tag = workflow_pin()
-        text = AGENTS.read_text(encoding="utf-8")
-        refs = re.findall(r"ramboz/jig#(\S+?)`", text)
-        self.assertEqual(len(refs), 2, refs)
-        self.assertEqual(set(refs), {tag})
 
 
 class JigCheckStrictTests(unittest.TestCase):

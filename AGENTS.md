@@ -1,43 +1,70 @@
-# servo: agent guide
+# servo: guide for agents
 
-Read [README.md](README.md) for what servo is and [docs/architecture.md](docs/architecture.md) for how it
-is built. Decisions are in [docs/decisions/](docs/decisions/), specs in [docs/specs/](docs/specs/).
+You are on `v1-lean`, the branch where a leaner servo is built. It is not released.
 
-## How we build: jig v3 as a plugin
+## What servo does
 
-jig is installed as a plugin, never copied into this repo.
+It judges pull requests on GitHub. `servo` is a required check without AI: it runs the project's checks and acceptance tests by the rules on main, and wants proof for
+what a pull request claims. `servo-review` is a review by a fresh agent. A judge for looks and text is optional. servo is one of four tools: jig guides,
+servo judges pull requests, hopper runs workers, gauge reports.
 
-- **Claude Code:** `.claude/settings.json` declares the `jig-v3` marketplace at a release tag and enables
-  `jig-v3@jig-v3`. Trust the folder, then run `claude plugin install jig-v3@jig-v3 --scope project` once per
-  clone. Cloud sessions ignore marketplaces that a repo declares: add the plugin to your claude.ai account.
-- **GitHub Copilot CLI:** `copilot plugin marketplace add ramboz/jig#v3.0.0-beta.12`, then
-  `copilot plugin install jig-v3@jig-v3`.
-- **Codex:** `codex plugin marketplace add ramboz/jig#v3.0.0-beta.12`, then
-  `codex plugin add jig-v3@jig-v3`.
+## What servo never does
 
-The workflow:
+- It never starts work, pays for a worker, or merges.
+- It never takes a rule, an acceptance test or a decision from the pull request that it judges.
+- It never reports as passed what it couldn't find out.
+- It never gives a token or a key to a command of the project, and the reviewer never runs code from the pull request.
 
-1. **Features:** the `spec` skill, then `build` per slice (test first, `Jig-Spec: NNN-MM`), a fresh `review`,
-   then `status: done`.
-2. **Bugs:** the `fix` skill, with `jig teeth` proving the test fails before the fix.
-3. **Decisions:** the `decide` skill.
-4. Keep `jig lint` clean. `jig status` lists the open slices.
+## Read first
 
-Specs written before this used jig v2. Parked or dropped ones are `draft` now and keep their v2 status in a
-note. `docs/specs/README.md` is v2's board, frozen.
+| File | For |
+|---|---|
+| [The plan](https://github.com/ramboz/jig/blob/v3-lean/docs/lean/plan.md), in jig | What is being built across the four tools, and what must stay. It wins over everything older |
+| [The status](https://github.com/ramboz/jig/blob/v3-lean/docs/lean/status.md), in jig | What is done and what is next |
+| [docs/architecture.md](docs/architecture.md) | How a verdict comes about, who is trusted, the folders |
+| [ADR-0055](docs/decisions/adr-0055-one-check-on-the-pull-request.md) | Why it works this way |
+| [docs/lean/decisions.md](docs/lean/decisions.md) | Which earlier decisions still hold |
+| [Spec 055](docs/specs/055-one-check/spec.md) | The exact rules, slice by slice |
 
-## What CI enforces
+These, the [README](README.md) and the [vision](docs/product-vision.md) are current. **All other pages in `docs/`, `CONTRIBUTING.md` and `CHANGELOG.md` describe
+servo 0.x or the v1 beta.** Don't follow them, and don't correct them.
 
-`jig-check` runs `jig lint`, then `jig check --pr --strict`. Since jig v3.0.0-beta.12 (jig spec 152),
-`jig check --pr` without `--strict` fails only on a committed secret, a test or review claim shown to be false,
-or no base to compare with; any other gap, such as a missing review, trailer or `Jig-Teeth` proof, is only a
-warning. With `--strict` every gap fails the PR. The owner chose strict for servo on 2026-12-19: "servo likely
-needs it too, no?" (after "Use strict in CI" for gauge and "Strict in hopper too"). Keep `--strict` when
-upgrading jig (spec 051).
+## Where you may work
 
-When upgrading jig, change the tag (`ref`) in `.claude/settings.json`, `JIG_REF` (the commit of that tag) in
-`.github/workflows/jig-check.yml`, the two commands above, and the expected commit and tag in
-`scripts/test_jig_pins.py` together.
+| Folder | What | May you change it? |
+|---|---|---|
+| `check/` | the lean servo | yes, this is the work |
+| `docs/specs/055-one-check/` | the spec | yes: `status:`, and `## Notes` for what you had to choose |
+| `docs/decisions/` | decisions | add new ones from 0056 on; don't edit old ones |
+| `skills/`, `hooks/`, `templates/`, `scripts/`, `bench/` | the old servo and the judge | no, not before slice 055-06, which waits for the owner |
+| `hosts/` | packages of the old servo | only through the script below, never by hand |
 
-The owner turns on the branch settings that make this binding: a required `jig-check` check, code owner
-review, and up-to-date branches.
+## How to work here
+
+The plan replaces the old jig workflow on this branch.
+
+1. Take a slice that is `ready`. Read it, its `spec.md` and the decisions it touches.
+2. Write a failing test for each criterion, see it fail for the right reason, then write the least code that passes it.
+3. Run the tests and ruff. A result that you haven't seen is not a pass, and what can't be determined is reported as unknown.
+4. A fresh agent that hasn't seen your reasoning reviews the change against the slice, at most twice.
+5. Set the slice to `done`. If the slice was wrong or silent somewhere, say what you chose under `## Notes`. Never weaken a criterion quietly.
+6. Commit in small steps, in conventional form with a scope, such as `feat(check): …`, and push to `v1-lean`.
+
+If the work goes against a decision that is kept, stop, and write the replacement you propose with `status: proposed`. Only the owner accepts it.
+
+**No old workflow here:** no `Jig-*` trailers, no `jig check`, no `jig teeth`, and no `oracle.sh` or `ready` for work on servo itself. `.claude/settings.json` still turns on the
+`jig-v3` plugin. Where its messages ask for trailers or a check, this file counts. If a hook refuses something, don't work around it: tell the owner.
+
+**Not allowed:** changing another branch, tagging, releasing, force-pushing, getting past a failed check or a branch rule, and putting a real secret or a path
+from your computer in a file. Tests that need something like a token put it together when they run.
+
+## Tests
+
+```bash
+python3 -m pytest -q check/tests       # the lean servo
+uvx ruff@0.15.17 check .               # style
+python3 scripts/run_tests.py           # the old servo; takes many minutes, and doesn't include check/
+```
+
+Python 3.9 has to work, with only the standard library. Pushing to this branch runs nothing on GitHub, so run the tests yourself. The README is
+part of the packages in `hosts/`: after a change to it, run `python3 scripts/build_host_packages.py`. Its links have to be full addresses for the same reason.
