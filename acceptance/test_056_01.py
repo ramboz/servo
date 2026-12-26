@@ -8,11 +8,11 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 STEERS = "steers the tests or the linter"
-PYTEST = ["pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg", "pyproject.toml", "conftest.py"]
-RUFF = ["ruff.toml", ".ruff.toml", "pyproject.toml"]
+PYTEST = ["pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg", "pyproject.toml", "conftest.py", "pyvenv.cfg"]
+RUFF = ["ruff.toml", ".ruff.toml", "pyproject.toml", ".ignore"]
 NODE = {
     "jest": ["jest.config.js", "jest.config.json", "babel.config.cjs", ".babelrc", ".babelrc.json"],
-    "vitest": ["vitest.config.ts", "vitest.workspace.json", "vite.config.mjs"],
+    "vitest": ["vitest.config.ts", "vitest.workspace.json", "vitest.projects.js", "vite.config.mjs"],
     "eslint": ["eslint.config.js", ".eslintrc", ".eslintrc.json"],
 }
 RUNS = {"pytest": ".venv/bin/pytest -q tests", "ruff": "uvx ruff@0.15 check .", "jest": "node_modules/.bin/jest",
@@ -55,6 +55,13 @@ def test_only_the_names_of_the_tools_that_are_used_count(project):
     assert result.code == 3 and nothing_said(result), result.text
 
 
+def test_a_star_stays_in_the_name_of_the_file(project):
+    project.settings(checks={"one": "jest && vitest run && eslint ."})
+    project.built({"jest.config.d/x.js": "x\n", "web/.babelrc.d/x.js": "x\n", "vite.config.old/a/b.js": "x\n", ".eslintrc.d/x.json": "x\n"})
+    result = project.check("--static")
+    assert result.code == 3 and nothing_said(result), result.text
+
+
 def test_letter_case_does_not_matter(project):
     project.built({"tests/PyTest.INI": "x\n"})
     assert project.check("--static").has("  | ", "adds tests/PyTest.INI")
@@ -80,12 +87,18 @@ def test_a_worker_is_refused_for_a_bug_fix_and_by_the_name_of_the_branch(project
 
 
 # 3. On any other branch.
+def advice(result):
+    """The line on `owner_files`, from "to keep" on. It may come only once."""
+    line, = [x[x.index("to keep workers"):] for x in result.lines if "to keep workers" in x]
+    return line.rstrip()
+
+
 def test_others_are_warned_and_pass(project):
     project.work({"tests/pytest.ini": "[pytest]\n", "tests/setup.cfg": "\n"})
     result = project.check()
     assert result.code == 0, result.text
     assert result.has("WARNING", "2 files that steer the tests or the linter changed: tests/pytest.ini, tests/setup.cfg"), result.text
-    assert result.has('to keep workers from them, put these into `owner_files` of servo.json: "**/pytest.ini", "**/setup.cfg"'), result.text
+    assert advice(result) == 'to keep workers from them, put these into `owner_files` of servo.json: "**/pytest.ini", "**/setup.cfg"'
 
 
 def test_one_file_and_the_pattern_for_it(project):
@@ -94,7 +107,19 @@ def test_one_file_and_the_pattern_for_it(project):
     result = project.check()
     assert result.code == 0, result.text
     assert result.has("WARNING", f"1 file that {STEERS} changed: web/jest.config.mjs"), result.text
-    assert result.has('to keep workers from it, put this into `owner_files` of servo.json: "**/jest.config.*"'), result.text
+    assert advice(result) == 'to keep workers from it, put this into `owner_files` of servo.json: "**/jest.config.*"'
+
+
+def test_two_files_with_one_pattern(project):
+    project.work({"tests/conftest.py": "x\n", "tests/deep/conftest.py": "x\n"})
+    assert advice(project.check()) == 'to keep workers from them, put this into `owner_files` of servo.json: "**/conftest.py"'
+
+
+def test_a_pattern_comes_once_and_in_the_order_of_the_table(project):
+    # pyproject.toml is a file of both tools, and there are two of it. The names of the files have another order than the table.
+    project.work({f"{folder}/{name}": "x\n" for folder in ("a", "b") for name in (".ignore", "conftest.py", "pyproject.toml", "tox.ini")})
+    assert advice(project.check()) == ('to keep workers from them, put these into `owner_files` of servo.json: '
+                                       '"**/tox.ini", "**/pyproject.toml", "**/conftest.py", "**/.ignore"')
 
 
 def test_the_warning_is_on_the_page_and_names_ten_files(project):
@@ -155,7 +180,7 @@ def test_other_changes_hear_nothing_of_it(project):
     assert result.code == 3 and nothing_said(result), result.text
 
 
-# 6. The examples.
+# 6 and 7. The examples.
 @pytest.mark.parametrize("page", ["README.md", "check/README.md"])
 def test_the_examples_cover_all_names_of_pytest_and_ruff(project, page):
     shown = json.loads(re.search(r"```json\n(.*?)```", (ROOT / page).read_text(encoding="utf-8"), re.S).group(1))
@@ -167,12 +192,24 @@ def test_the_examples_cover_all_names_of_pytest_and_ruff(project, page):
     assert [path for path in files if not result.has("  | ", f"adds {path}")] == [], result.text
 
 
+@pytest.mark.parametrize("page", ["README.md", "check/README.md", "docs/specs/055-one-check/spec.md"])
+def test_ruff_leaves_gitignore_out_of_account_in_the_examples(page):
+    shown = json.loads(re.search(r"```json\n(.*?)```", (ROOT / page).read_text(encoding="utf-8"), re.S).group(1))
+    assert shown["checks"]["lint"] == ".venv/bin/ruff check --no-respect-gitignore ."
+
+
+def test_the_guide_says_what_the_new_names_do():
+    guide = (ROOT / "check/README.md").read_text(encoding="utf-8")
+    part, = [x for x in guide.split("\n\n") if "all that can change how your test runner works" in x]
+    assert [x for x in ("`pyvenv.cfg`", "`.ignore`", "`.gitignore`", "`--no-respect-gitignore`") if x not in part] == []
+
+
 def test_the_guide_says_what_the_new_text_means():
     guide = (ROOT / "check/README.md").read_text(encoding="utf-8")
     assert "that steers the tests or the linter changed" in guide.split("## What to read before you merge")[1].split("\n## ")[0]
 
 
-# 7. The size.
+# 8. The size.
 def test_the_size():
     def lines(files):
         return sum(bool(x.strip()) for f in files for x in f.read_text(encoding="utf-8").splitlines())

@@ -73,11 +73,15 @@ After a change to `check/` that projects should get, the pin moves here and in t
 
 ```bash
 python3 -I -m venv .venv && .venv/bin/python -I -m pip install -q pytest==8.4.2 pytest-xdist==3.8.0 ruff==0.15.17    # once; a worker of hopper has it
-.venv/bin/pytest -q -n 6 check/tests                  # the lean servo: 3 minutes on a Mac, over 10 without -n. Name a file for one part
+.venv/bin/pytest -q -n 4 check/tests/test_setup.py    # one file of the lean servo's tests: what you need while you build
+.venv/bin/pytest -q -n 4 check/tests --ignore=check/tests/test_review.py    # all of them, in two parts
+.venv/bin/pytest -q -n 4 check/tests/test_review.py
 .venv/bin/pytest -q -n 3 acceptance/test_056_01.py    # the acceptance tests of one slice
-.venv/bin/ruff check . --extend-exclude acceptance    # style
+.venv/bin/ruff check --no-respect-gitignore . --extend-exclude acceptance    # style. It names files that git ignores too
 python3 scripts/run_tests.py           # the old servo; takes many minutes, and doesn't include check/
 ```
+
+While you build, run single files. Run the two parts and the rest once, at the end. Each part takes several minutes, so give every command of pytest a timeout of 10 minutes: the usual 2 stop it halfway, and a run that was stopped is not a pass.
 
 Python 3.9 has to work, with only the standard library. Pushing to this branch runs nothing on GitHub, so run the tests yourself. The README is
 part of the packages in `hosts/`: after a change to it, run `python3 scripts/build_host_packages.py`. Its links have to be full addresses for the same reason.

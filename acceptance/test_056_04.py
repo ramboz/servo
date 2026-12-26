@@ -45,6 +45,16 @@ def test_another_version_is_said(project, uses):
     ("ramboz/servo/check@main", "main"),
     ("ramboz/servo/check@v1", "v1"),
     ("ramboz/servo/check@v1-lean  # v9.9.9", "v1-lean"),
+    (f"ramboz/servo/check@{COMMIT}  # v9.9.9-alpha", COMMIT[:12]),
+    (f"ramboz/servo/check@{COMMIT}  # v9.9.9.1", COMMIT[:12]),
+    (f"ramboz/servo/check@{COMMIT}  # v9.9.9+x", COMMIT[:12]),
+    (f"ramboz/servo/check@{COMMIT}  # v9.9.9-rc.2x", COMMIT[:12]),
+    (f"ramboz/servo/check@{COMMIT}  # was v9.9.9", COMMIT[:12]),
+    ("ramboz/servo/check@v9.9.9-alpha", "v9.9.9-alpha"),
+    ("ramboz/servo/check@v9.9.9.1", "v9.9.9.1"),
+    ("ramboz/servo/check@v9.9.9+x", "v9.9.9+x"),
+    ("ramboz/servo/check@v9.9.9,x", "v9.9.9,x"),
+    ("ramboz/servo/check@9.9.9", "9.9.9"),
 ])
 def test_what_names_no_version_is_not_known(project, uses, shown):
     assert said(project, uses) == [f"not checked here: which servo GitHub uses is not known, {FLOW} names no version: {shown}"]
@@ -60,6 +70,12 @@ def test_the_same_version_is_not_mentioned(project):
                                   "actions/checkout@v7\n      # - uses: ramboz/servo/check@v9.9.9"])
 def test_other_actions_are_not_mentioned(project, uses):
     assert said(project, uses) == []
+
+
+def test_a_workflow_in_a_folder_below_is_not_read(project):
+    project.main({".github/workflows/old/servo.yml": flow("ramboz/servo/check@v9.9.9"),
+                  "sub/.github/workflows/servo.yml": flow("ramboz/servo/check@main")})
+    assert said(project) == []
 
 
 def test_on_github_nothing_is_said(project):
