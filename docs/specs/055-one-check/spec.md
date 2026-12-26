@@ -58,6 +58,9 @@ the project in place of a part of it. [The set-up page](../../../check/README.md
 | 04 | [A fresh review, at most twice](slice-04-review.md) | 02 |
 | 05 | [Pilot on a demo repo, then hopper](slice-05-pilot.md) | 02, 03, 04, jig 160-01 to 160-03 |
 | 06 | [The old machinery goes](slice-06-remove-the-old.md) | 05 |
+| 07 | [As many reviews as main says](slice-07-rounds.md) | 04 |
+| 08 | [What nobody has checked is said where you merge](slice-08-say-it.md) | 04 |
+| 09 | [Secrets in JSON, in code and in addresses](slice-09-more-secrets.md) | 03 |
 
 ## Where it is built
 
@@ -71,6 +74,8 @@ At most 750 lines of Python for the check, without empty lines, against about 11
 counted in the 750. Nor is `servo review` (slice 04), which has 220 of its own: it is a command for the owner's computer and doesn't run in the check.
 The coordinator chose this on 2026-12-25, as slices 01 to 03 need 619. The review had 200 until its own review found more to take care of. It was 700
 until the reasons went onto the pull request's page: no room was left, and code was being squeezed to fit.
+
+Slices 07 to 09 came after the owner had seen the demo. They may bring the check to 820 lines and the review to 240.
 
 ## Not in scope
 
@@ -101,3 +106,5 @@ takes its idea over (hopper spec 004).
 
 2026-12-25: ADR-0055 and slices 01 to 05 are approved. The review runs on the owner's computer first. Slice 06 waits until the owner has tried
 the demo.
+
+2026-12-26: 07 follows from "I'd do 2 Sonnet runs and escalate to 2 Opus ones if it fails". 08 and 09 are from the coordinator, for "I'd also spend some time working on the gaps you identified so we improve the demo overall".

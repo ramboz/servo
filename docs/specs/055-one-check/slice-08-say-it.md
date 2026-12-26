@@ -1,0 +1,21 @@
+---
+status: ready
+---
+
+# 055-08: What nobody has checked is said where you merge
+
+Two things pass by design, as only the owner can decide about them: a plan that changes acceptance tests, and a change that claims nothing, such as a bug fix titled `chore: …`. Today a person has to
+open the job's log to notice. GitHub shows the text of the status `servo-review` right above the merge button, so that is where it has to stand.
+
+A changed workflow isn't part of this. The workflow of a pull request comes from that pull request, and [ADR-0055](../../decisions/adr-0055-one-check-on-the-pull-request.md) rejected `pull_request_target`, so nothing that servo
+says there could be relied on.
+
+## Acceptance Criteria
+
+1. A pull request that changes code and claims nothing gets `servo-review` as a success that starts with "nothing claimed" and goes on to say that code changed without proof or review, with the number of code files.
+2. A plan that changes or removes an acceptance test that main has and that a slice on main names says so there, with the number of such tests and the name of the first. New tests alone don't count.
+3. Both are also a warning on GitHub's page of the pull request, with the names of up to 10 files. It is a warning, not an error, and doesn't fail the check.
+4. A pull request with only docs, or only new acceptance tests, has neither: a notice that is always there is not read.
+5. What passed before still passes, and what failed still fails. `servo review` on such a pull request says the same as the job `unclaimed`.
+6. The names come from the pull request, so they can't forge a message, a status or a line of the log. Texts are cut to what GitHub takes, and the number is never cut off.
+7. The job that sets a status still runs nothing of the project, and a verdict of the review is still never replaced.
