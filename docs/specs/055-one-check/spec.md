@@ -76,7 +76,7 @@ The coordinator chose this on 2026-12-25, as slices 01 to 03 need 619. The revie
 until the reasons went onto the pull request's page: no room was left, and code was being squeezed to fit.
 
 Slices 07 to 09 came after the owner had seen the demo. They may bring the check to 820 lines and the review to 240.
-[Spec 056](../056-release-candidate/spec.md) raises that to 900 and 250.
+On 26 December 2026 the owner raised that to 900 and 250, for [spec 056](../056-release-candidate/spec.md).
 
 ## Not in scope
 

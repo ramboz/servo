@@ -25,7 +25,7 @@ A later wave has the rest: how to install a named version, pages without "None o
 
 Slices 01 to 03 may be built from the same main, and merged in any order. So each keeps to its own places:
 
-- **The limit on lines.** The check has 819 lines of 820. This spec raises the limit to 900 lines for the check and 250 for the review. The first slice that needs it changes
+- **The limit on lines.** The check has 819 lines of 820. The owner decided on 26 December 2026 that the check may have 900 lines, and the review 250 instead of 240. The first slice that needs it changes
   exactly two lines of `test_size` in `check/tests/test_setup.py`, and nothing else in that file. Each slice that finds the old number there makes the same change, letter for letter, so git
   sees no conflict:
 
@@ -99,7 +99,6 @@ These don't count. A reviewer doesn't have to ask for them.
   - a sample project below `tests/fixtures/` that has such a file
 
   A plan of the owner can bring the file first. servo has no setting that switches this off.
-- **The limits:** 900 lines for the check and 250 for the review, from 820 and 240. *Recommended:* one line is left today, and workers squeezed code in hopper when they had no room.
 - **The first number is `1.0.0-rc.1`.** *Recommended:* it comes after the released `1.0.0-beta.5`. It is only a number in a file: nothing is released by this.
 - **Slice 04 speaks on your computer only,** not on GitHub, and changes no verdict. *Recommended:* a pull request that brings a newer servo would otherwise report itself.
 - **Until there is a release, everybody who follows the guide sees slice 04's "names no version"** at each check on their computer, as the workflow in the guide names a commit without a comment. This repo does too. *Recommended:* it is true, and changes no
