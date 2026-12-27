@@ -125,7 +125,7 @@ def test_the_other_set_up_examples_match_the_set_up_page():
 
 
 def test_size():
-    """Spec 055: at most 820 lines, without the empty ones. The review has 240 of its own."""
+    """Spec 056: at most 900 lines, without the empty ones. The review has 250 of its own."""
     files = [p for p in (CHECK / "servo_check").glob("*.py") if p.name != "review.py"]
     lines = [x for p in [SERVO, *files] for x in p.read_text().splitlines()]
-    assert sum(bool(x.strip()) for x in lines) <= 820
+    assert sum(bool(x.strip()) for x in lines) <= 900
