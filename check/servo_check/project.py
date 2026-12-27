@@ -11,6 +11,9 @@ LIKE_SLICE = re.compile(r"(?:.*/)?[^/]+/slice[^a-z0-9/]*[0-9][^/]*\.md", re.S | 
 HOLDS_SLICES = re.compile(r"(?:.*/)?(?:specs|\d+-[^/]+)", re.S)
 DECISION = re.compile(r"(?:.*/)?decisions/(?!(?:README|index)\.md$).*\.md", re.S | re.I)
 ALWAYS_OWNED = [CONFIG, ALLOWED, ".github/workflows/**"]
+WORKFLOW = re.compile(r"\.github/workflows/[^/]+\.ya?ml")  # GitHub runs none from a folder below
+USES = re.compile(r"""\s*(?:-\s+)?uses:\s+(["']?)ramboz/servo/check@([^\s"']+)\1(?:\s+#\s*(.*?))?\s*""")
+NUMBER = re.compile(r"v(\d+\.\d+\.\d+(?:-(?:beta|rc)\.\d+)?)", re.A)
 
 
 def _texts(value) -> bool:
@@ -60,6 +63,20 @@ def matcher(patterns: list[str], owner: bool = False):
         return "".join(wild.get(x, re.escape(x)) for x in re.split(r"(\*\*/|\*\*|\*|\?)", pattern)) + below
     regex = re.compile("|".join(map(translate, patterns)) or "(?!)", re.S | (re.I if owner else 0))
     return lambda path: regex.fullmatch(path) is not None
+
+
+def other_servo(workflows: dict[str, str], mine: str) -> list[str]:
+    """What to say about the servo that these workflows use. A comment counts behind a commit alone: a branch or a tag can move."""
+    said = []
+    for path, text in sorted(workflows.items()):
+        for _, ref, comment in (m.groups() for m in map(USES.fullmatch, text.split("\n")) if m):
+            commit = re.fullmatch(r"[0-9a-fA-F]{40}", ref)
+            found = NUMBER.match(comment or "") if commit else NUMBER.fullmatch(ref)
+            if not found or commit and not re.match(r"[\s,]|$", comment[found.end():]):
+                said.append(f"which servo GitHub uses is not known, {path} names no version: {ref[:12] if commit else ref}")
+            elif found[1] != mine:
+                said.append(f"GitHub uses servo {found[1]}, this is servo {mine} ({path})")
+    return said
 
 
 def frontmatter(text: str) -> dict[str, str]:
