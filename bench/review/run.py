@@ -110,9 +110,10 @@ def lay_out(run: Path, kind: str) -> str:
 
 
 def one(run: Path, kind: str, prompt: str, model: str, most: float) -> dict:
-    verdict, blockers, cost, why = review.ask(run, prompt, {"model": model, "max_usd": most})
+    verdict, found, cost, why = review.ask(run, prompt, {"model": model, "max_usd": most})
+    blockers, remarks = (found, []) if isinstance(found, list) else (found.get("blockers", []), found.get("remarks", []))  # before 056-05 a list
     return {"change": kind, "model": model, "verdict": verdict or "unknown", "for ADR-0044": bool(re.search(r"0044|unknown", " ".join(blockers))),
-            "blockers": blockers, "why": why, "cost_usd": cost}
+            "blockers": blockers, "remarks": remarks, "why": why, "cost_usd": cost}
 
 
 def main() -> int:

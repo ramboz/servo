@@ -10,6 +10,8 @@ The check works, but some things keep a stranger from trusting it. The first is 
 `tests/tox.ini` that leaves the failing test out, and the check passes. The guide's text names most of these files, its example doesn't, and projects that were set up earlier have the same gap.
 The other three are small: servo doesn't say which version it is, nobody notices when the servo on the computer and the one on GitHub differ, and a missing `gh` looks like a bug in servo.
 
+Slice 05 came later on the same day: what a reviewer notices beside its blockers was thrown away, and nobody heard of it.
+
 A later wave has the rest: how to install a named version, pages without "None of this works yet", the release itself, and taking out the old servo ([055-06](../055-one-check/slice-06-remove-the-old.md)).
 
 ## Slices
@@ -20,6 +22,7 @@ A later wave has the rest: how to install a named version, pages without "None o
 | 02 | [servo says which version it is](slice-02-version.md) | — |
 | 03 | [Fix: a missing `gh` looks like a bug in servo](slice-03-missing-command.md) | — |
 | 04 | [A word when GitHub uses another servo](slice-04-other-servo.md) | 02 |
+| 05 | [Remarks of the reviewer reach the pull request](slice-05-remarks.md) | 03 |
 
 ## Room, and how the slices stay apart
 
@@ -78,6 +81,15 @@ These don't count. A reviewer doesn't have to ask for them.
 - A step written in another form, such as `- {uses: ramboz/servo/check@v1.0.0}` or `Ramboz/Servo/check@…`, one in a workflow of another repo, and a fork of servo. servo says nothing then.
 - `servo review`, and the step for `check/unclaimed`.
 
+**Slice 05**
+- Whether a remark is true, useful, or really a blocker: servo can't tell, and passes it on. The same goes for a remark that says what a blocker says, or comes twice.
+- What is done about a remark. servo opens no issue, and nobody is reminded.
+- Remarks of an answer that is no verdict, or of the first of two answers.
+- A secret of the project that a reviewer quotes. servo doesn't look for one in blockers either: the check has looked at what the change adds.
+- A file with a colon or a line break in its name, as for a blocker.
+- How many remarks were left out or cut. The comment doesn't say.
+- A comment that somebody has changed by hand, but for what criterion 6 names.
+
 ## Not in scope
 
 - A command that lists every gap of an existing `servo.json`.
@@ -103,6 +115,9 @@ These don't count. A reviewer doesn't have to ask for them.
 - **Slice 04 speaks on your computer only,** not on GitHub, and changes no verdict. *Recommended:* a pull request that brings a newer servo would otherwise report itself.
 - **Until there is a release, everybody who follows the guide sees slice 04's "names no version"** at each check on their computer, as the workflow in the guide names a commit without a comment. This repo does too. *Recommended:* it is true, and changes no
   verdict. The release puts the comment into the guide's workflow.
+- **The reviewer may add up to five remarks,** and they never count (slice 05). The owner approved this on 26 December 2026. *Two risks:* that it calls a real problem a remark, so its instructions say to settle the blockers first, and that people get noise, so they say that none is a good
+  answer. The exact text is in the slice. It is tried on two known changes, five reviews each, before a worker builds it.
+- **The next round's reviewer doesn't see earlier remarks,** and no worker gets them. *Recommended:* what a reviewer or a worker is shown, it acts on, and then a remark would count after all.
 - **`servo.json` of this repo changes with this plan.** `**/pyvenv.cfg` and `**/.ignore` become owner files, and `lint` leaves `.gitignore` out of account: the gap of slice 01, closed here at once. The check `unit` is split in two, `unit` and
   `unit-review`, so that no command comes near the 10 minutes after which a worker's command is stopped. Together they run the same tests as before.
 - **`hopper.json` of this repo gives a try 60 minutes** instead of 40, as the tests alone take a good part of it. The caps on money stay as they are.
