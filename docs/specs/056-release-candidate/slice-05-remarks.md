@@ -1,5 +1,5 @@
 ---
-status: ready
+status: draft
 tests: acceptance/test_056_05.py
 needs: 056-03
 ---
@@ -90,3 +90,5 @@ What doesn't count is in the [spec](spec.md#where-it-ends).
 - New unit tests go into a file of their own, `check/tests/test_remarks.py`. The stand-ins `Hub`, `GH` and `CLAUDE` in `check/tests/test_review.py` can be imported.
 
 ## Notes
+
+- **Back to `draft` on 27 December 2026.** The sentence about new tests that check nothing was tried on two known changes, and the reviewer found the weak test in none of 4 reviews (hopper, `bench/judge/results.md`). It needs another wording, or has to go. The rest of the slice is as it was approved.
