@@ -8,7 +8,7 @@ import shutil
 import sys
 import tempfile
 
-from . import review
+from . import __version__, review
 from .git import Git, Unknown
 from .leaks import scan
 from .report import Report
@@ -18,6 +18,7 @@ from .settle import Change, settle
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="servo")
+    parser.add_argument("--version", action="version", version=f"servo {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser(
         "check", help="judge a pull request by main's rules",
@@ -58,7 +59,7 @@ def _check(args, folder: str, report: Report) -> None:
     git = Git(here.line("rev-parse", "--absolute-git-dir"))
     git.objects = os.path.abspath(here.line("rev-parse", "--git-path", "objects"))
     change = Change(git, args.base, args.head)
-    report.say(f"judged by the rules of {args.base}, {change.base[:12]}")
+    report.say(f"servo {__version__}, judged by the rules of {args.base}, {change.base[:12]}")
     scan(git, change.base, change.head, change.main, report)
     for line in change.wrong:
         report.fail(line)
