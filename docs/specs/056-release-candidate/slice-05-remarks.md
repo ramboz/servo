@@ -11,9 +11,21 @@ review passes.
 
 The reviewer may now add remarks. servo shows them on the pull request, and they count for nothing.
 
+The same text gets one more rule. In a trial with 20 planted faults the reviewer missed two, and both were a new test that can't fail for what it is named after. Its text called only a *weakened* test a blocker. Now such a new test is one too, but only
+if no other test covers for it.
+
 ## Acceptance Criteria
 
-1. **What the reviewer is told.** In `check/servo_check/review.md`, right behind the paragraph that starts with "A blocker is", which stays as it is, stand these two paragraphs, word for word:
+1. **What the reviewer is told.** In `check/servo_check/review.md`, the paragraph that starts with "A blocker is" becomes this, word for word. It is new that a test which checks nothing is a blocker:
+
+   ```
+   A blocker is a criterion not met, a bug not fixed, a decision broken, existing behaviour broken, or such harm, shown by an input that can
+   happen under the decisions in force. A weakened test is a blocker too: show what it now lets through. So is a test that the change adds and
+   that can't fail for what it says it checks, if no other test would fail for it either: name the wrong code that they all let through. Style
+   is not a blocker.
+   ```
+
+   Right behind it stand these two paragraphs, word for word:
 
    ```
    A remark is anything else that a person would want to know before they merge the change, or later: a page of the project that the change

@@ -1,4 +1,5 @@
-"""Slice 056-05: the reviewer may add remarks. servo shows them on the pull request, and they count for nothing."""
+"""Slice 056-05: the reviewer may add remarks. servo shows them on the pull request, and they count for nothing. A new test that checks nothing
+is a blocker."""
 
 import importlib.util
 import json
@@ -16,7 +17,9 @@ LONGEST = 500
 
 BLOCKER = """\
 A blocker is a criterion not met, a bug not fixed, a decision broken, existing behaviour broken, or such harm, shown by an input that can
-happen under the decisions in force. A weakened test is a blocker too: show what it now lets through. Style is not a blocker.
+happen under the decisions in force. A weakened test is a blocker too: show what it now lets through. So is a test that the change adds and
+that can't fail for what it says it checks, if no other test would fail for it either: name the wrong code that they all let through. Style
+is not a blocker.
 """
 REMARK = """\
 A remark is anything else that a person would want to know before they merge the change, or later: a page of the project that the change
