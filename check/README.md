@@ -141,6 +141,8 @@ To turn it on, add this to `servo.json`, with your GitHub login in `owners`. The
 - **A failed review** writes its blockers in a comment. The next reviewer gets those of all earlier rounds, with your answer to the last
   one: the commits since, the `## Notes` of the slice, or a comment by someone in `owners`. So a wrong blocker can be dropped. A comment
   alone is enough to ask again.
+- **Remarks** are what a person should know beside the blockers, such as a page that the change has made wrong. The reviewer gives at
+  most five, and they stand in the comment after a pass too. They don't count: not for the verdict, and not for the rounds.
 - **After the last round there is no further review.** The pull request gets the label `stuck`, and you decide. If main lowers `rounds`,
   a pull request that has had as many failed reviews or more is stuck.
 - **To accept it anyway**, comment `servo: accept` and your reason, after the last push, and run the review again. It has to be someone in
@@ -150,7 +152,7 @@ To turn it on, add this to `servo.json`, with your GitHub login in `owners`. The
 - **A pass with "nothing claimed" says nothing about the job `servo`.** It only says that there is nothing to review. Look at both.
 
 servo counts the reviews from its comments on the pull request, so don't delete them. It needs macOS, Claude Code and the `gh` command. It exits with
-0 for a pass, 1 for a failure and 2 when there is no verdict. `--json` prints `verdict` (`pass`, `fail`, `unknown`), `why`, `blockers`, `cost_usd`,
+0 for a pass, 1 for a failure and 2 when there is no verdict. `--json` prints `verdict` (`pass`, `fail`, `unknown`), `why`, `blockers`, `remarks`, `cost_usd`,
 `round` (0 if none was needed), `stuck` and `commit`.
 
 **What the reviewer can reach.** It can read a copy of the project with the change in it, and nothing else in your home folder. It has no shell, no

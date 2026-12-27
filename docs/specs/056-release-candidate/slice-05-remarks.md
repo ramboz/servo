@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 tests: acceptance/test_056_05.py
 needs: 056-03
 ---
@@ -99,3 +99,4 @@ What doesn't count is in the [spec](spec.md#where-it-ends).
 ## Notes
 
 - **One more rule, approved by the owner on 27 December 2026.** A sentence about new tests that check nothing was tried on two known changes, and the reviewer found the weak test in none of 4 reviews. With point 3 as it is now it found it in 4 of 4, and passed the right change in 4 of 4 (hopper, `bench/judge/results.md`). The owner then set the slice to `ready` again. The rest of the slice is as it was approved.
+- **Built.** `review.py` now has 249 lines of 250, so the next change to it has next to no room. Still open from the spec: hopper's `bench/judge` runs again. It was not run here.

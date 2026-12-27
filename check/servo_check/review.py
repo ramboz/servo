@@ -93,7 +93,7 @@ def unclaimed(args) -> int:
 
 
 def main(number: int, as_json: bool) -> int:
-    out = {"verdict": "unknown", "why": "", "blockers": [], "cost_usd": 0, "round": 0, "stuck": False, "commit": None}
+    out = {"verdict": "unknown", "why": "", "blockers": [], "remarks": [], "cost_usd": 0, "round": 0, "stuck": False, "commit": None}
     folder = Path(tempfile.mkdtemp(prefix="servo-")).resolve()
     try:
         _review(number, folder, out)
@@ -101,7 +101,8 @@ def main(number: int, as_json: bool) -> int:
         out.update(verdict="unknown", why=str(e) if isinstance(e, Unknown) else f"servo itself failed: {type(e).__name__}: {e}")
     finally:
         shutil.rmtree(folder, ignore_errors=True)
-    lines = [f"servo-review: {out['verdict']}. {out['why']}", *(f"  - {b}" for b in out["blockers"]), f"cost: ${out['cost_usd']:.2f}"]
+    lines = [f"servo-review: {out['verdict']}. {out['why']}", *(f"  - {b}" for b in out["blockers"]),
+             *(f"  remark, doesn't count: {r}" for r in out["remarks"]), f"cost: ${out['cost_usd']:.2f}"]
     print(json.dumps(out) if as_json else "\n".join(map(plain, lines)))
     return {"pass": 0, "fail": 1}.get(out["verdict"], 2)
 
@@ -154,12 +155,12 @@ def _review(number: int, folder: Path, out: dict) -> None:
             prompt = lay_out(change, folder / "work", pull, _before(change, failed, answers) if fails else "")
             for _ in range(2):
                 if not verdict:
-                    verdict, blockers, cost, why = ask(folder, prompt, change.settings["review"])
+                    verdict, found, cost, why = ask(folder, prompt, change.settings["review"])
                     out["cost_usd"] += cost
         if not verdict:
             set_status(repo, sha, "error", "not known: there is no verdict. The reason is shown where the review ran")
             raise Unknown(f"no verdict: {why}")
-        record = {"commit": sha, "round": out["round"], "verdict": verdict, "blockers": blockers}
+        record = {"commit": sha, "round": out["round"], "verdict": verdict, **found}
         comment = gh(f"repos/{repo}/issues/{number}/comments", {"body": _comment(record, rounds)})
         fails += [(comment, record)] * (verdict == "fail")
 
@@ -177,18 +178,27 @@ def _record(body: str) -> dict | None:
     with contextlib.suppress(ValueError, TypeError, KeyError):
         r = json.loads(re.match(r"<!-- servo-review (.*?) -->", body)[1])
         known = re.fullmatch("[0-9a-f]{40,64}", r["commit"]) and r["round"] in ROUNDS and r["verdict"] in ("pass", "fail")
+        r["remarks"] = [x for x in v if isinstance(x, str)] if isinstance(v := r.get("remarks"), list) else []  # an older servo: none
         return r if known and all(isinstance(b, str) for b in r["blockers"]) else None
 
 
 def _comment(record: dict, rounds: int) -> str:
-    """The record, for servo and for people. It cuts long blockers in both, as GitHub takes 65,536 characters."""
+    """The record, for servo and for people. It cuts what is long in both, as GitHub takes 65,536 characters: remarks go first."""
+    every = record["remarks"]
     for size in (1000, 300, 90):
         record["blockers"] = [b[:size] for b in record["blockers"][:30]]
-        hidden, shown = json.dumps(record).replace(">", "\\u003e"), "\n".join(f"- {plain(b)}" for b in record["blockers"])
-        said = f"servo: **{record['verdict']}** for {record['commit'][:12]}, round {record['round']} of {rounds}"
-        text = f"<!-- servo-review {hidden} -->\n{said}"
-        if len(text + shown) < 65000 or size == 90:
-            return text + f"\n\n```\n{shown}\n```" * bool(shown)
+        for left in range(len(every), -1, -1):
+            record["remarks"] = every[:left]
+            hidden = json.dumps(record).replace(">", "\\u003e")
+            said = f"servo: **{record['verdict']}** for {record['commit'][:12]}, round {record['round']} of {rounds}"
+            aside = "\n\nRemarks, which don't count for the verdict:" * bool(left) + _block(record["remarks"])
+            text = f"<!-- servo-review {hidden} -->\n{said}{_block(record['blockers'])}{aside}"
+            if len(text) < 65000 or size == 90 and not left:
+                return text
+
+
+def _block(items: list[str]) -> str:
+    return ("\n\n```\n" + "\n".join(f"- {plain(x)}" for x in items) + "\n```") * bool(items)
 
 
 def _before(change: Change, failed: list, answers: list[str]) -> str:
@@ -238,13 +248,13 @@ def lay_out(change: Change, work: Path, pull: dict, before: str) -> str:
     return Path(__file__).with_suffix(".md").read_text(encoding="utf-8").replace("{decisions}", "\n".join(listed) or "None.")
 
 
-def ask(folder: Path, prompt: str, review: dict) -> tuple[str | None, list[str], float, str]:
-    """One reviewer: the verdict or None, the blockers, what it cost, and why there is no verdict.
+def ask(folder: Path, prompt: str, review: dict) -> tuple[str | None, dict, float, str]:
+    """One reviewer: the verdict or None, its `blockers` and `remarks`, what it cost, and why there is no verdict.
 
     It has no tool that runs or writes anything. hopper's bench/walls has the proof for the options that keep it in."""
     claude, owner, work, home = shutil.which("claude"), pwd.getpwuid(os.getuid()), folder / "work", folder / "home"
     if not claude:
-        return None, [], 0, "claude is not installed"
+        return None, {}, 0, "claude is not installed"
     with contextlib.suppress(FileExistsError):  # its own, so that nothing of the owner's is loaded. To log in it needs the Keychain
         (home / "Library").mkdir(parents=True)
         (home / "Library/Keychains").symlink_to(Path(owner.pw_dir, "Library/Keychains"))
@@ -265,11 +275,13 @@ def ask(folder: Path, prompt: str, review: dict) -> tuple[str | None, list[str],
     said, cost = str(end.get("result") or said).strip(), end.get("total_cost_usd")
     cost = cost if type(cost) in (int, float) and 0 <= cost < 1e6 else review["max_usd"]
     if code or end.get("is_error") or end.get("subtype") != "success":
-        return None, [], cost, f"Claude Code ended with {end.get('subtype')}, exit code {code}: {said[-300:]}"
+        return None, {}, cost, f"Claude Code ended with {end.get('subtype')}, exit code {code}: {said[-300:]}"
     with contextlib.suppress(ValueError, KeyError, IndexError, TypeError, AttributeError):
         last = json.loads(said.splitlines()[-1])
-        blockers = [re.sub("^project/", "", b.replace(f"{work}/", "")) for b in last["blockers"]]
+        given, at = last.pop("remarks", []), r"[^\n:]+:\d+"
+        both = last["blockers"], [r for r in given if isinstance(r, str)] if isinstance(given, list) else []
+        blockers, remarks = ([re.sub("^project/", "", x.replace(f"{work}/", "")) for x in items] for items in both)
         if (set(last) == {"verdict", "read", "blockers"} and last["read"] == (work / "change.diff").read_text(encoding="utf-8").split()[-1]
-                and last["verdict"] == ("fail" if blockers else "pass") and all(re.match(r"[^\n:]+:\d+", b) for b in blockers)):
-            return last["verdict"], blockers, cost, ""
-    return None, [], cost, f"there is no pass or fail in its last line, in the form asked for: {said[-300:]}"
+                and last["verdict"] == ("fail" if blockers else "pass") and all(re.match(at, b) for b in blockers)):
+            return last["verdict"], {"blockers": blockers, "remarks": [r[:500] for r in remarks if re.match(at, r)][:5]}, cost, ""
+    return None, {}, cost, f"there is no pass or fail in its last line, in the form asked for: {said[-300:]}"

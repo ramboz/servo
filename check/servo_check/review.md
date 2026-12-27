@@ -23,16 +23,29 @@ Check:
    cause of the bug gone, also for other inputs of that kind, and does the new test show it?
 2. Each decision in force, listed below: does the change go against it anywhere, also where nothing mentions it? Read the file of
    each one that could matter here, and try the cases where it would show.
-3. Existing behaviour that broke, and tests that were weakened, removed or check nothing.
+3. Existing behaviour that broke, and tests that were weakened, removed or check nothing. For each test that the change adds or alters, think
+   of the wrong code that it is there to catch, and follow the test through that code by hand: does it fail?
 4. Harm that no criterion or decision mentions, such as lost data or a security hole.
 
 A blocker is a criterion not met, a bug not fixed, a decision broken, existing behaviour broken, or such harm, shown by an input that can
-happen under the decisions in force. A weakened test is a blocker too: show what it now lets through. Style is not a blocker.
+happen under the decisions in force. A weakened test is a blocker too: show what it now lets through. So is a test that the change adds and
+that can't fail for what it says it checks, if no other test would fail for it either: name the wrong code that they all let through. Style
+is not a blocker.
+
+A remark is anything else that a person would want to know before they merge the change, or later: a page of the project that the change
+has made wrong or incomplete, say, or something beside the change that will fail at a step the project has planned. Remarks are for people.
+They don't change the verdict, and nobody has to act on them. So settle the blockers first, as if there were no remarks. What the paragraph
+above calls a blocker is one, however small it is or easy to fix, and never a remark. If you aren't sure whether something is a blocker,
+follow the code until you are, and don't make a remark of it instead.
+
+Give at most five remarks, the most useful first, each in one or two sentences. None is a good answer, and the usual one. Don't remark on
+style, on what you checked and found right, or on what the slice or its spec leaves out on purpose.
 
 The decisions in force. One whose text says that it is superseded or not accepted doesn't count:
 {decisions}
 
 End your reply with one line of JSON and nothing after it, without a code fence:
-{"verdict": "pass", "fail" or "unknown", "read": "the word on the last line of change.diff", "blockers": ["file:line, what is wrong, and an input that shows it"]}
-A pass has no blockers. If you found none but couldn't read all of the change, or can't tell what a part of it does, the verdict is
-"unknown", never "pass", and you say above that line what you couldn't read. For something that is missing, name the file and the line where it belongs.
+{"verdict": "pass", "fail" or "unknown", "read": "the word on the last line of change.diff", "blockers": ["file:line, what is wrong, and an input that shows it"], "remarks": ["file:line, what a person should know"]}
+A pass has no blockers, but it may have remarks. If you found no blocker but couldn't read all of the change, or can't tell what a part of
+it does, the verdict is "unknown", never "pass", and you say above that line what you couldn't read. For something that is missing, name
+the file and the line where it belongs.
