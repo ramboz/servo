@@ -12,3 +12,7 @@
 Not stopped: the commands run as the same user in the same job. Code written to deceive can fake a report from inside the test runner, leave
 a process outside the group behind, or read what this user can read. A person or a policy still decides to merge.
 """
+from pathlib import Path
+
+# read on import: before anything of a project runs
+__version__ = Path(__file__).resolve().parent.parent.joinpath("VERSION").read_text(encoding="utf-8").strip()

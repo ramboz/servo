@@ -194,6 +194,12 @@ tokens from the environment, but nothing walls them in.
 | `--static` | Only what can be told without running anything of the project. Not a pass |
 | `--json` | The result as data on stdout: `verdict` (`pass`, `fail`, `unknown`), `static`, `claims`, `stopped`, `reasons`, `not_checked` |
 
+`servo --version` prints which servo you have, in any folder:
+
+```
+servo 1.0.0-rc.1
+```
+
 It exits with 0 for a pass, 1 for a failure, 2 when something is not known, and 3 when `--static` found nothing to refuse.
 
 ## Secrets

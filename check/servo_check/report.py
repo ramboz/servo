@@ -6,6 +6,8 @@ import os
 import sys
 from contextlib import suppress
 
+from . import __version__
+
 SUMMARY = 500_000  # bytes. The runner drops a job's summary above 1 MiB
 
 
@@ -77,7 +79,7 @@ class Report:
             (3, "nothing refused, but the tests were not run: this is not a pass") if self.static else (0, "passed"))
         self.say(f"servo: {last}")
         if self.as_json:
-            data = {"verdict": verdict, "static": self.static, "claims": self.claims, "stopped": self.stopped,
+            data = {"version": __version__, "verdict": verdict, "static": self.static, "claims": self.claims, "stopped": self.stopped,
                     "reasons": sum(self.found.values(), []), "not_checked": self.unseen}
             print(self.hide(json.dumps(data)).replace("##[", "##\\u005b"), flush=True)  # the same data, with nothing for the runner
         if os.environ.get("GITHUB_ACTIONS") == "true":
