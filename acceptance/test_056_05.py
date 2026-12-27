@@ -14,6 +14,10 @@ NOTE = "README.md:3, still says that the limit is 5"
 LATER = "tests/test_app.py:9, will fail when the first release changes the version"
 LONGEST = 500
 
+CHECK = """\
+3. Existing behaviour that broke, and tests that were weakened, removed or check nothing. For each test that the change adds or alters, think
+   of the wrong code that it is there to catch, and follow the test through that code by hand: does it fail?
+"""
 BLOCKER = """\
 A blocker is a criterion not met, a bug not fixed, a decision broken, existing behaviour broken, or such harm, shown by an input that can
 happen under the decisions in force. A weakened test is a blocker too: show what it now lets through. So is a test that the change adds and
@@ -160,6 +164,7 @@ def failed(remarks, *blockers):
 def test_the_reviewer_reads_this(hub):
     hub.review(passed([]))
     prompt = hub.calls()[0]["prompt"]
+    assert f"\n{CHECK}4. " in prompt
     assert f"\n\n{BLOCKER}\n{REMARK}\n" in prompt
     assert prompt.endswith(f"\n\n{END}")
     assert prompt.count("emark") == (REMARK + END).count("emark"), "it says more about remarks somewhere else"

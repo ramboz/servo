@@ -12,11 +12,18 @@ review passes.
 The reviewer may now add remarks. servo shows them on the pull request, and they count for nothing.
 
 The same text gets one more rule. In a trial with 20 planted faults the reviewer missed two, and both were a new test that can't fail for what it is named after. Its text called only a *weakened* test a blocker. Now such a new test is one too, but only
-if no other test covers for it.
+if no other test covers for it, and the reviewer is told to try each new or altered test on wrong code.
 
 ## Acceptance Criteria
 
-1. **What the reviewer is told.** In `check/servo_check/review.md`, the paragraph that starts with "A blocker is" becomes this, word for word. It is new that a test which checks nothing is a blocker:
+1. **What the reviewer is told.** In `check/servo_check/review.md`, point 3 of what to check becomes this, word for word:
+
+   ```
+   3. Existing behaviour that broke, and tests that were weakened, removed or check nothing. For each test that the change adds or alters, think
+      of the wrong code that it is there to catch, and follow the test through that code by hand: does it fail?
+   ```
+
+   The paragraph that starts with "A blocker is" becomes this, word for word. It is new that a test which checks nothing is a blocker:
 
    ```
    A blocker is a criterion not met, a bug not fixed, a decision broken, existing behaviour broken, or such harm, shown by an input that can
@@ -91,4 +98,4 @@ What doesn't count is in the [spec](spec.md#where-it-ends).
 
 ## Notes
 
-- **Back to `draft` on 27 December 2026.** The sentence about new tests that check nothing was tried on two known changes, and the reviewer found the weak test in none of 4 reviews (hopper, `bench/judge/results.md`). It needs another wording, or has to go. The rest of the slice is as it was approved.
+- **Back to `draft` on 27 December 2026.** A sentence about new tests that check nothing was tried on two known changes, and the reviewer found the weak test in none of 4 reviews. With point 3 as it is now it found it in 4 of 4, and passed the right change in 4 of 4 (hopper, `bench/judge/results.md`). The owner has to say `ready` again. The rest of the slice is as it was approved.
