@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 tests: acceptance/test_056_04.py
 needs: 056-02
 ---
@@ -36,3 +36,6 @@ count, and neither do other actions, `ramboz/servo/check/unclaimed` among them, 
 What doesn't count is in the [spec](spec.md#where-it-ends).
 
 ## Notes
+
+- The versions are compared once main and the merge are read. If servo stops before that, such as at a conflict, nothing is said.
+- Only a commit of 40 characters counts as a full one. A shorter one is shown as it stands, and its comment doesn't count.
