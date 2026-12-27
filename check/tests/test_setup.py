@@ -34,8 +34,9 @@ def test_the_workflow_on_the_set_up_page():
     assert re.search(r"^   permissions: \{\}", flow, re.M)
     servo, status = re.search(r"\n     servo:\n(.*?)\n     unclaimed:[^\n]*\n(.*)", flow, re.S).groups()
     assert re.search(r"permissions:\n\s+contents: read\n\s+steps:", servo)
-    pin = re.search(r"- uses: ramboz/servo/check@(.*)", servo).group(1)
+    pin, version = re.search(r"- uses: ramboz/servo/check@(\S*)(.*)", servo).groups()
     assert re.fullmatch(r"[0-9a-f]{40}", pin), "a commit, as a branch could change how a project is judged"
+    assert version == "  # v" + (CHECK / "VERSION").read_text().strip(), "the guide asks for it, so that another servo is noticed"
     assert re.search(r"permissions:\n\s+contents: read\n\s+statuses: write\n\s+steps:", status)
     assert re.findall(r"- (?:uses|run): (.*)", status) == [f"ramboz/servo/check/unclaimed@{pin}"]
 
