@@ -25,6 +25,7 @@ servo judges pull requests, hopper runs workers, gauge reports.
 | [ADR-0055](docs/decisions/adr-0055-one-check-on-the-pull-request.md) | Why it works this way |
 | [docs/lean/decisions.md](docs/lean/decisions.md) | Which earlier decisions still hold |
 | [Spec 055](docs/specs/055-one-check/spec.md) | The exact rules, slice by slice |
+| [Spec 056](docs/specs/056-release-candidate/spec.md) | What is being built now, towards a release candidate |
 
 These, the [README](README.md) and the [vision](docs/product-vision.md) are current. **All other pages in `docs/`, `CONTRIBUTING.md` and `CHANGELOG.md` describe
 servo 0.x or the v1 beta.** Don't follow them, and don't correct them. The decisions that decisions.md calls kept are the exception.
@@ -34,7 +35,8 @@ servo 0.x or the v1 beta.** Don't follow them, and don't correct them. The decis
 | Folder | What | May you change it? |
 |---|---|---|
 | `check/` | the lean servo | yes, this is the work |
-| `docs/specs/055-one-check/` | the spec | yes: `status:`, and `## Notes` for what you had to choose |
+| `docs/specs/055-one-check/`, `docs/specs/056-release-candidate/` | the specs | yes: `status:`, and `## Notes` for what you had to choose |
+| `acceptance/` | the acceptance tests of the slices from spec 056 on | no, they are the owner's. They come with a plan |
 | `docs/decisions/` | decisions | add new ones from 0056 on; don't edit old ones |
 | `skills/`, `hooks/`, `templates/`, `scripts/`, `bench/` | the old servo and the judge | no, not before slice 055-06, which waits for the owner |
 | `hosts/` | packages of the old servo | only through the script below, never by hand |
@@ -48,7 +50,7 @@ The plan replaces the old jig workflow on this branch.
 3. Run the tests and ruff. A result that you haven't seen is not a pass, and what can't be determined is reported as unknown.
 4. A fresh agent that hasn't seen your reasoning reviews the change against the slice, at most twice.
 5. Set the slice to `done`. If the slice was wrong or silent somewhere, say what you chose under `## Notes`. Never weaken a criterion quietly.
-6. Commit in small steps, in conventional form with a scope, such as `feat(check): …`, and push to `v1-lean`.
+6. Commit in small steps, in conventional form with a scope, such as `feat(check): …`, and push to `v1-lean`. A worker of hopper doesn't push.
 
 If the work goes against a decision that is kept, stop, and write the replacement you propose with `status: proposed`. Only the owner accepts it, or the coordinator within the plan.
 
@@ -70,10 +72,16 @@ After a change to `check/` that projects should get, the pin moves here and in t
 ## Tests
 
 ```bash
-python3 -m pytest -q check/tests       # the lean servo; over 10 minutes. With pytest-xdist, `-n 6` takes 3
-uvx ruff@0.15.17 check .               # style
+python3 -I -m venv .venv && .venv/bin/python -I -m pip install -q pytest==8.4.2 pytest-xdist==3.8.0 ruff==0.15.17    # once; a worker of hopper has it
+.venv/bin/pytest -q -n 4 check/tests/test_setup.py    # one file of the lean servo's tests: what you need while you build
+.venv/bin/pytest -q -n 4 check/tests --ignore=check/tests/test_review.py    # all of them, in two parts
+.venv/bin/pytest -q -n 4 check/tests/test_review.py
+.venv/bin/pytest -q -n 3 acceptance/test_056_01.py    # the acceptance tests of one slice
+.venv/bin/ruff check --no-respect-gitignore . --extend-exclude acceptance    # style. It names files that git ignores too
 python3 scripts/run_tests.py           # the old servo; takes many minutes, and doesn't include check/
 ```
+
+While you build, run single files. Run the two parts and the rest once, at the end. Each part takes several minutes, so give every command of pytest a timeout of 10 minutes: the usual 2 stop it halfway, and a run that was stopped is not a pass.
 
 Python 3.9 has to work, with only the standard library. Pushing to this branch runs nothing on GitHub, so run the tests yourself. The README is
 part of the packages in `hosts/`: after a change to it, run `python3 scripts/build_host_packages.py`. Its links have to be full addresses for the same reason.
