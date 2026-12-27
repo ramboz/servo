@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 tests: acceptance/test_056_03.py
 ---
 
@@ -22,3 +22,7 @@ Without `gh`, `servo review 7` says `servo itself failed: FileNotFoundError: [Er
 What doesn't count is in the [spec](spec.md#where-it-ends), and so is how to raise the limits on lines. No page has to change.
 
 ## Notes
+
+- "Not installed" is said only if the system finds no such file and the command isn't found in `PATH`. A `gh` that is there, but whose interpreter is missing, is still `servo itself failed`.
+- With `SERVO_GH`, the message names what that variable says, such as a path.
+- `review.py` now has 239 of its 240 lines, so no limit was changed.
