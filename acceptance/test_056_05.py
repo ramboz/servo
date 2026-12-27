@@ -15,7 +15,8 @@ LATER = "tests/test_app.py:9, will fail when the first release changes the versi
 LONGEST = 500
 
 CHECK = """\
-3. Existing behaviour that broke, and tests that were weakened, removed or check nothing. For each test that the change adds or alters, think
+3. Existing behaviour that broke, and tests that were weakened, removed or check nothing. For each test that the change \
+adds or alters, think
    of the wrong code that it is there to catch, and follow the test through that code by hand: does it fail?
 """
 BLOCKER = """\
