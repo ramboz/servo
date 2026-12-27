@@ -11,6 +11,7 @@ import tempfile
 from . import __version__, review
 from .git import Git, Unknown
 from .leaks import scan
+from .project import WORKFLOW, other_servo
 from .report import Report
 from .run import Proof
 from .settle import Change, settle
@@ -60,6 +61,9 @@ def _check(args, folder: str, report: Report) -> None:
     git.objects = os.path.abspath(here.line("rev-parse", "--git-path", "objects"))
     change = Change(git, args.base, args.head)
     report.say(f"servo {__version__}, judged by the rules of {args.base}, {change.base[:12]}")
+    if os.environ.get("GITHUB_ACTIONS") != "true":  # there the workflow's own servo runs
+        for line in other_servo(git.texts(change.main, filter(WORKFLOW.fullmatch, change.main)), __version__):
+            report.later(line)
     scan(git, change.base, change.head, change.main, report)
     for line in change.wrong:
         report.fail(line)

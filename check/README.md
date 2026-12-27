@@ -202,6 +202,11 @@ servo 1.0.0-rc.1
 
 It exits with 0 for a pass, 1 for a failure, 2 when something is not known, and 3 when `--static` found nothing to refuse.
 
+The servo on your computer and the one that your workflow names can be of different versions, and then one can refuse what the other lets
+pass. So put the version behind the commit in the workflow, with `uses: ramboz/servo/check@<commit>  # v1.0.0-rc.1`. `servo check` reads
+the workflows of main, and says among the lines `not checked here` when GitHub uses another version, or when a line names none. It doesn't
+ask GitHub whether the comment is true, and it changes no verdict.
+
 ## Secrets
 
 servo looks at every line that a commit of the pull request adds, at the names of new files and at the commit messages, also when a later
