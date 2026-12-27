@@ -1,5 +1,5 @@
 ---
-status: draft
+status: ready
 tests: acceptance/test_056_05.py
 needs: 056-03
 ---
@@ -98,4 +98,4 @@ What doesn't count is in the [spec](spec.md#where-it-ends).
 
 ## Notes
 
-- **Back to `draft` on 27 December 2026.** A sentence about new tests that check nothing was tried on two known changes, and the reviewer found the weak test in none of 4 reviews. With point 3 as it is now it found it in 4 of 4, and passed the right change in 4 of 4 (hopper, `bench/judge/results.md`). The owner has to say `ready` again. The rest of the slice is as it was approved.
+- **One more rule, approved by the owner on 27 December 2026.** A sentence about new tests that check nothing was tried on two known changes, and the reviewer found the weak test in none of 4 reviews. With point 3 as it is now it found it in 4 of 4, and passed the right change in 4 of 4 (hopper, `bench/judge/results.md`). The owner then set the slice to `ready` again. The rest of the slice is as it was approved.
