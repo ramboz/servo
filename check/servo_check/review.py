@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
-from .git import Git, Unknown, over
+from .git import Git, Unknown, installed, over
 from .project import CONFIG, DECISION, RULES, frontmatter, matcher
 from .report import Report, plain
 from .settle import Change, settle
@@ -34,7 +34,8 @@ RULES["review"] = (
 
 def call(argv: list[str], seconds: int, **more) -> str:
     try:
-        return subprocess.run(argv, check=True, capture_output=True, encoding="utf-8", errors="replace", timeout=seconds, **more).stdout
+        with installed(argv[0], more.get("env", os.environ)):
+            return subprocess.run(argv, check=True, capture_output=True, encoding="utf-8", errors="replace", timeout=seconds, **more).stdout
     except subprocess.SubprocessError as e:  # it says what failed, or that the time was over
         raise Unknown(f"{str(e)[:300]} {str(e.stderr or '').strip()[-300:]}") from e
 
