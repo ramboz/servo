@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 tests: acceptance/test_056_01.py
 ---
 
@@ -66,3 +66,7 @@ owner thought of every name. servo knows the names, so it says so.
 What doesn't count is in the [spec](spec.md#where-it-ends), and so is how to raise the limit on lines. `README.md` is part of the packages: run `python3 scripts/build_host_packages.py`.
 
 ## Notes
+
+- The new text is the first part of the report's notice (`_steering` in `check/servo_check/settle.py`). So the status, also the one after `servo: accept`, has it with no change to `review.py`.
+- Besides what criterion 6 names, `check/README.md` says in a short paragraph that servo refuses or warns, as nothing else there did, and "Two things pass" above the table is now "Three".
+- The review is left to `servo review`.
