@@ -857,9 +857,9 @@ def test_055_07_ac8_the_pages_name_the_setting():
 
 
 def test_size():
-    """Spec 055: `servo review` has 240 lines of its own, without the empty ones."""
+    """Spec 056: `servo review` has 250 lines of its own, without the empty ones."""
     lines = (SERVO.parent / "servo_check/review.py").read_text().splitlines()
-    assert sum(bool(x.strip()) for x in lines) <= 240
+    assert sum(bool(x.strip()) for x in lines) <= 250
 
 
 # Spec 055, slice 08: what nobody has checked is said where you merge.
