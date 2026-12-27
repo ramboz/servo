@@ -41,10 +41,11 @@ None of this works yet. It is what [spec 055](https://github.com/ramboz/servo/bl
    ```json
    {
      "setup": "python3 -I -m venv .venv && .venv/bin/python -I -m pip install -q -e . pytest ruff",
-     "checks": {"unit": ".venv/bin/pytest -q tests", "lint": ".venv/bin/ruff check ."},
+     "checks": {"unit": ".venv/bin/pytest -q tests", "lint": ".venv/bin/ruff check --no-respect-gitignore ."},
      "run_tests": ".venv/bin/pytest -q --junitxml={report} {files}",
      "owner_files": ["servo.json", "acceptance/**", ".github/**", "**/conftest.py", "**/pytest.ini", "**/pyproject.toml",
-                     "**/ruff.toml", "setup.py", ".venv",
+                     "**/.pytest.ini", "**/pytest.toml", "**/.pytest.toml", "**/tox.ini", "**/setup.cfg", "**/pyvenv.cfg",
+                     "**/ruff.toml", "**/.ruff.toml", "**/.ignore", "setup.py", ".venv",
                      "**/sitecustomize.py", "**/*.dist-info/**", "**/*.egg-info/**"],
      "docs": ["docs/**"],
      "tests": ["tests/**"],

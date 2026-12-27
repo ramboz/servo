@@ -7,6 +7,15 @@ from .git import REGULAR, Git
 from .project import ALWAYS_OWNED, CONFIG, DECISION, HOLDS_SLICES, LIKE_SLICE, SLICE, Slice, config, frontmatter, matcher, number
 from .report import Report
 
+# Files that steer the tests or the linter, by the word in a command that says that the tool is used. `*` is any text in the name.
+STEERING = {
+    "pytest": "pytest.ini .pytest.ini pytest.toml .pytest.toml tox.ini setup.cfg pyproject.toml conftest.py pyvenv.cfg",
+    "ruff": "ruff.toml .ruff.toml pyproject.toml .ignore",
+    "jest": "jest.config.* babel.config.* .babelrc*",
+    "vitest": "vitest.config.* vitest.workspace.* vitest.projects.* vite.config.*",
+    "eslint": "eslint.config.* .eslintrc*",
+}
+
 
 class Change:
     """A pull request, and what main says. The other parts of the check read this."""
@@ -91,6 +100,7 @@ def settle(change: Change, title: str | None, branch: str | None, report: Report
     if change.claimed or fix:
         report.later("the review (servo-review)")
     _unchecked(change, fix, report)
+    _steering(change, worker, report)
 
 
 def _unchecked(change: Change, fix: bool | None, report: Report) -> None:
@@ -105,6 +115,29 @@ def _unchecked(change: Change, fix: bool | None, report: Report) -> None:
             what = f"{len(gone)} acceptance test{'s' * (len(gone) > 1)} changed or removed"
             report.notice = f"{what}, the first is {gone[0]}"
             report.warn(what, gone)
+
+
+def _steering(change: Change, worker: bool, report: Report) -> None:
+    """The settings nearest to a test win, so a new file can take a failing test out. `owner_files` needs every name (056-01)."""
+    commands = [*change.settings["checks"].values(), change.settings["run_tests"]]
+    names = dict.fromkeys(name for word, row in STEERING.items() if any(re.search(rf"(?<![\w-]){word}(?![\w-])", c) for c in commands)
+                          for name in row.split())  # each once, in the order of the table
+    like = {name: re.compile(re.escape(name).replace(r"\*", ".*"), re.I | re.S) for name in names}
+    hits = {p: found for p in change.changed
+            if not change.is_owned(p) and (found := [n for n, r in like.items() if r.fullmatch(p.rsplit("/", 1)[-1])])}
+    if not hits:
+        return
+    if worker:
+        report.fail("a worker may not change settings that steer the tests or the linter",
+                    "\n".join(f"{change.verb(p)} {p}" for p in hits))
+        return
+    one = len(hits) == 1
+    what = f"{len(hits)} file{'' if one else 's'} that steer{'s' if one else ''} the tests or the linter changed"
+    report.notice = "; ".join(filter(None, [what, report.notice]))
+    report.warn(what, list(hits))
+    patterns = [f'"**/{n}"' for n in names if any(n in found for found in hits.values())]
+    report.say(f"to keep workers from {'it' if one else 'them'}, put {'this' if len(patterns) == 1 else 'these'} into "
+               f"`owner_files` of servo.json: {', '.join(patterns)}")
 
 
 def _owner_files(change: Change, worker: bool, report: Report) -> None:

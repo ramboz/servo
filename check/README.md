@@ -10,10 +10,11 @@ finished slice, and the proof that a slice or a bug fix is done. What it can't f
    ```json
    {
      "setup": "python3 -I -m venv .venv && .venv/bin/python -I -m pip install -q -e . pytest ruff",
-     "checks": {"unit": ".venv/bin/pytest -q tests", "lint": ".venv/bin/ruff check ."},
+     "checks": {"unit": ".venv/bin/pytest -q tests", "lint": ".venv/bin/ruff check --no-respect-gitignore ."},
      "run_tests": ".venv/bin/pytest -q --junitxml={report} {files}",
      "owner_files": ["servo.json", "acceptance/**", ".github/**", "**/conftest.py", "**/pytest.ini", "**/pyproject.toml",
-                     "**/ruff.toml", "setup.py", ".venv",
+                     "**/.pytest.ini", "**/pytest.toml", "**/.pytest.toml", "**/tox.ini", "**/setup.cfg", "**/pyvenv.cfg",
+                     "**/ruff.toml", "**/.ruff.toml", "**/.ignore", "setup.py", ".venv",
                      "**/sitecustomize.py", "**/*.dist-info/**", "**/*.egg-info/**"],
      "docs": ["docs/**", "*.md"],
      "tests": ["tests/**"],
@@ -101,8 +102,16 @@ install the project: take `-e .` out of `setup` and set `pythonpath = ["."]` und
 **Put in `owner_files` all that can change how your test runner works.** For pytest that is `pyproject.toml`, which holds `pythonpath`;
 `sitecustomize.py`, `*.dist-info` and `*.egg-info` in any folder, as Python and pytest load them from a folder that is on the path, which an installed
 project's is; and also `setup.cfg`, `tox.ini`, `pytest.toml`, `.pytest.toml`, `.pytest.ini`, `pytest.py` and `pytest/**`, even if you have none of
-them. **Put `**/` before the settings of the test runner and the linter:** those nearest to a test win over those at the top, so a new `tests/pytest.ini`
-could leave out a test that fails. `servo.json`, `.jig/secret-allow` and `.github/workflows/**` always count.
+them. `pyvenv.cfg` and `.ignore` hold no settings, but work like one: pytest leaves out a folder that has a `pyvenv.cfg`, and ruff leaves out what
+`.ignore` names. ruff also leaves out what a `.gitignore` names, in any folder. Workers change that file for good reasons, so call ruff with
+`--no-respect-gitignore` instead of making it an owner file. The cost: ruff then also reads Python files that git ignores, such as those in `build/`
+or generated ones, if they are there. `.venv`, `venv`, `dist` and `node_modules` it leaves out anyway, and other folders can go into `extend-exclude`
+of ruff's settings, which are yours. **Put `**/` before the settings of the test runner and the linter:** those nearest to a test win over those at
+the top, so a new `tests/pytest.ini` could leave out a test that fails. `servo.json`, `.jig/secret-allow` and `.github/workflows/**` always count.
+
+If your commands name `pytest`, `ruff`, `jest`, `vitest` or `eslint`, servo knows the settings files of that tool. When a pull request changes one
+that `owner_files` doesn't cover, it refuses a worker's and warns about any other. It reads names only: not `package.json`, nor a tool that a script
+calls.
 
 Acceptance tests that a slice names in `tests:` are the owner's too, wherever they are.
 
@@ -156,15 +165,16 @@ it. Leave the job `unclaimed` out if you don't use the review.
 
 ## What to read before you merge
 
-Two things pass, as only you can judge them. GitHub shows the text of `servo-review` right above the merge button:
+Three things pass, as only you can judge them. GitHub shows the text of `servo-review` right above the merge button:
 
 | The status says | It means |
 |---|---|
 | `nothing claimed: 3 code files changed without proof or review` | Nobody proved or read this change, such as a bug fix titled `chore: …` |
 | `nothing claimed: 1 acceptance test changed or removed, the first is …` | A plan changes what finished or ready slices are measured by |
+| `nothing claimed: 1 file that steers the tests or the linter changed` | A settings file that `owner_files` doesn't cover can leave out a test or a file. The log of `servo` names the pattern to add |
 
-The job `servo` also puts each as a warning on the pull request's page, with up to 10 file names. Neither fails anything. A new acceptance test
-alone says nothing. A plan that also claims a slice is reviewed, and the text stands behind the verdict. A changed workflow is not said here, as
+The job `servo` also puts each as a warning on the pull request's page, with up to 10 file names. None of them fails anything, but on a worker's branch
+the job refuses the third. A new acceptance test alone says nothing. A plan that also claims a slice is reviewed, and the text stands behind the verdict. A changed workflow is not said here, as
 the pull request's own workflow would have to say it.
 
 ## Before you push
