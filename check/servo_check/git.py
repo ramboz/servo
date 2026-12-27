@@ -1,7 +1,9 @@
 """Reading commits, and laying files out for the project's commands. All with git's plumbing, from objects."""
 from __future__ import annotations
 
+import contextlib
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -12,14 +14,26 @@ class Unknown(Exception):
     """servo could not find out."""
 
 
+@contextlib.contextmanager
+def installed(command: str, env):
+    """Says in plain words that a command isn't there."""
+    try:
+        yield
+    except FileNotFoundError as e:
+        if shutil.which(command, path=env.get("PATH")):  # it is there: what is missing is something else
+            raise
+        raise Unknown(f"the command {command} is not installed") from e
+
+
 class Git:
     def __init__(self, folder: str, **env: str):
         self.folder = folder
         self.env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "GIT_NO_REPLACE_OBJECTS": "1", **env}
 
     def __call__(self, *args: str, given: bytes = b"") -> bytes:
-        done = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", *args],
-                              cwd=self.folder, env=self.env, input=given, capture_output=True)
+        with installed("git", self.env):
+            done = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", *args],
+                                  cwd=self.folder, env=self.env, input=given, capture_output=True)
         if done.returncode:
             raise Unknown(f"git {' '.join(args)[:80]}: {done.stderr.decode(errors='replace').strip() or done.returncode}")
         return done.stdout
