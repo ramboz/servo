@@ -1,5 +1,4 @@
-"""Slice 056-05: the reviewer may add remarks. servo shows them on the pull request, and they count for nothing. A new test that checks nothing
-is a blocker."""
+"""Slice 056-05: the reviewer may add remarks. servo shows them on the pull request, and they count for nothing."""
 
 import importlib.util
 import json
@@ -157,7 +156,7 @@ def failed(remarks, *blockers):
     return {"verdict": "fail", "blockers": [*blockers] or [WRONG], "remarks": remarks}
 
 
-# 1. What the reviewer is told.
+# 1. What the reviewer is told, also about new tests that check nothing.
 def test_the_reviewer_reads_this(hub):
     hub.review(passed([]))
     prompt = hub.calls()[0]["prompt"]
