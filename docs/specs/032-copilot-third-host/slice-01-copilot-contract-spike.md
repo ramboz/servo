@@ -19,7 +19,7 @@ own facts (corpus, drivers, target-side hook).
 ### Findings (grounded)
 
 **Environment:** `copilot` CLI **1.0.86-2** (also probed 1.0.84-8), `claude` 2.1.x.
-jig's shipped package read at `/Users/ramboz/Projects/misc/jig` (`main`).
+jig's shipped package read in a checkout of jig's `main`.
 
 1. **Contract (confirmed against jig's shipped `hosts/copilot/` + live CLI).**
    - **Layout:** `hosts/copilot/.plugin/plugin.json` (legacy manifest) + components

@@ -108,7 +108,7 @@ Load-bearing fields for spec 003:
 
 ### Session storage on disk
 
-Sessions are persisted under `~/.claude/projects/<project-slug>/<session-id>.jsonl`. The project slug is the absolute path with `/` replaced by `-` (e.g., `/Users/ramboz/Projects/misc/servo` → `-Users-ramboz-Projects-misc-servo`). Each session is a JSONL file (one event per line). Existence verified.
+Sessions are persisted under `~/.claude/projects/<project-slug>/<session-id>.jsonl`. The project slug is the absolute path with `/` replaced by `-` (e.g., `/code/servo` → `-code-servo`). Each session is a JSONL file (one event per line). Existence verified.
 
 ### Hooks: `Stop` event with `additionalContext`
 

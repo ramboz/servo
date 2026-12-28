@@ -4,7 +4,7 @@ pass: arch
 verdict: pass
 reviewer: codex-main arch-review skill (subagent cap)
 reviewed_at: 2026-07-12T22:51:34Z
-prompt_source: review.py arch-review docs/specs/021-headless-agent-investigation/spec.md 021-02 ...; /Users/ramboz/Projects/misc/dotfiles/claude/skills/arch-review/SKILL.md + review-discipline.md + llm-systems.md
+prompt_source: review.py arch-review docs/specs/021-headless-agent-investigation/spec.md 021-02 ...; the skill arch-review + review-discipline.md + llm-systems.md
 ---
 
 VERDICT: pass

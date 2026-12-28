@@ -16,10 +16,11 @@ class PublicInstallDocsTests(unittest.TestCase):
     def setUp(self) -> None:
         self.readme = README.read_text(encoding="utf-8")
 
-    def test_readme_says_that_this_branch_is_not_released(self) -> None:
-        self.assertIn("It is not released", self.readme)
-        for released in ("main", "v1-poc"):
-            self.assertIn(f"](https://github.com/ramboz/servo/tree/{released})", self.readme)
+    def test_readme_says_that_this_is_a_beta_and_which_one(self) -> None:
+        """The lean servo has a version of its own, in check/VERSION. `main` has the old one."""
+        version = (ROOT / "check" / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertIn(f"This is a beta, `v{version}`, from the branch `v1-lean`.", self.readme)
+        self.assertIn("](https://github.com/ramboz/servo/tree/main)", self.readme)
 
     def test_clone_commands_name_the_released_tag(self) -> None:
         """GH-100: a clone of a moving branch reports a version it does not match."""

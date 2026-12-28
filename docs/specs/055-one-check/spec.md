@@ -8,7 +8,7 @@ status: ready
 
 servo v1 works, but it is mostly plumbing around a judgement that ordinary tests and a fresh review make as well
 ([ADR-0055](../../decisions/adr-0055-one-check-on-the-pull-request.md) has the evidence and its limits). This spec replaces it with one
-check on the pull request that the worker can't loosen from its own branch. jig spec 160, on jig's `v3-lean` branch, is the other half: it takes the
+check on the pull request that the worker can't loosen from its own branch. The lean jig, on its `v3-lean` branch, is the other half (its old spec 160, which is only in git's history now): it takes the
 gate out of jig.
 
 ## What a project has
@@ -45,7 +45,7 @@ the project in place of a part of it. [The set-up page](../../../check/README.md
 ## Words used here
 
 - **main:** the branch that the pull request goes to, whatever its name.
-- **Docs:** the files that `docs` matches. A project with its specs elsewhere, as in jig ADR-0088, lists those folders too.
+- **Docs:** the files that `docs` matches. A project with its specs elsewhere, as jig's `.jig/projects` allows, lists those folders too.
 - **Plan:** a pull request that changes owner files and docs, and nothing else.
 - **Code:** everything that is not an owner file, docs or one of the project's `tests`.
 - **Not known:** servo could not find out. It fails the check and says why, apart from what did fail.

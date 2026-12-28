@@ -100,4 +100,4 @@ times. It works today only with the old servo around it ([how](skills/judge/SKIL
 | [ADR-0055](https://github.com/ramboz/servo/blob/v1-lean/docs/decisions/adr-0055-one-check-on-the-pull-request.md) | Why one check instead of the older servo |
 | [AGENTS.md](https://github.com/ramboz/servo/blob/v1-lean/AGENTS.md) | How to work on servo |
 
-Other pages in `docs/` and `CONTRIBUTING.md` describe older versions. License: [MIT](https://github.com/ramboz/servo/blob/v1-lean/LICENSE).
+Most other pages in `docs/` describe older versions. License: [MIT](https://github.com/ramboz/servo/blob/v1-lean/LICENSE).
