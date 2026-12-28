@@ -1,0 +1,25 @@
+---
+status: ready
+tests: acceptance/test_058_01.py
+---
+
+# 058-01: The plugin, and a check before the push
+
+## Acceptance Criteria
+
+1. **`check/` is a plugin for Claude Code with the name `servo`.** The version in `check/.claude-plugin/plugin.json` is the one in `check/VERSION`.
+2. **`check/.claude-plugin/marketplace.json` has the name `servo` and offers this one plugin:** from `https://github.com/ramboz/servo.git`, the folder `check`, at the tag `v` and the version.
+3. **A copy of the folder alone is enough.** `bin/servo` in it does what `servo` beside it does, from any folder, also if there is a space in its path. `bin/servo --version` prints the version.
+4. **It has no hook, no agent and no server,** and no skill but `check`, and `review` from slice 02.
+5. **The skill `check` says how to judge the work before a push:**
+   - It is for when the person asks to check their work with servo, or before they push. The agent doesn't run it by itself on each push.
+   - It first fetches the branch that the pull request goes to. That is the branch of an open pull request, or what the project's `AGENTS.md` or the person says, or else the default branch on GitHub. It isn't always `main`. The answer names the branch.
+   - It runs the plugin's own `servo check` with `--base` and `--title`. The title is the one of the pull request, or the one that it will have, as `fix: …` asks for more.
+   - It has the time it needs: the command runs in the background, or with a time limit of its own.
+   - It is for the person's own work. The project's commands run as the person, with no wall around them. So it doesn't run on a stranger's pull request.
+6. **The skill says what each result means:** exit code 0 is a pass, 1 a failure with its reasons, 2 not known, 3 nothing refused but nothing run. Only 0 is a pass. The lines `not checked here` are passed on, among them what isn't committed and another version on GitHub. The check on GitHub decides.
+7. **A secret that it finds is not to be pushed.** The skill says so, and that a new commit which deletes it isn't enough, as the old one would go along.
+8. What must not change: `check/servo`, the two actions for GitHub, and what `servo check` and `servo review` do.
+
+`check/README.md` gets a short part on the skill. The commands for installing the plugin come with the release, not with this slice.
+`docs/architecture.md` says that `check/` is a plugin too.

@@ -13,7 +13,7 @@ Rewritten on 2026-12-26, after a look at what is there. It stays a draft until t
   a project calls the judge as one of its checks. That holds only for the part without a model, so a new decision is needed: part 1.
 - **"Its own tests pass" isn't true as it stands.** Some of the judge's tests use `init`, `gate.py` and `oracle_overlay.py`, which go.
 - **The threshold is applied by the old gate.** `score.py` prints the score and exits with 0, also far below the threshold.
-- **A skill for the check in a servo plugin** isn't needed: hopper's skill `setup` writes the files, and the check is a command and two actions.
+- **A skill for the check in a servo plugin** wasn't planned. [ADR-0058](../../decisions/adr-0058-a-small-plugin-that-starts-the-program.md) has two, in `check/`, and [spec 058](../058-a-small-plugin/spec.md) builds them. They stay.
 - **"Checked by the check at the branch's tip"** was replaced: this repo names servo by a commit, so that a change to servo can't change how it is judged.
 - **"No new tag"** and the limit of 700 lines are out of date.
 
