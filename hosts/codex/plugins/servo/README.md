@@ -7,11 +7,10 @@
 servo is a check on your GitHub pull requests for work that AI agents did. It judges a pull request by the rules and tests on your main branch, which the agent
 can't change from its own branch, and has a fresh agent review it.
 
-**This is the `v1-lean` branch. It is not released and still being built: you can't use it on a project yet.**
-[status.md](https://github.com/ramboz/jig/blob/v3-lean/docs/lean/status.md) says what works today. The released versions are on
-[`main`](https://github.com/ramboz/servo/tree/main) and [`v1-poc`](https://github.com/ramboz/servo/tree/v1-poc), and they work differently.
+**This is a beta, `v1.0.0-beta.6`, from the branch `v1-lean`.** [Try it](https://github.com/ramboz/jig/blob/v3-lean/docs/lean/try-it.md) on a project where a wrong merge does no harm. The versions up to
+`v1.0.0-beta.5` and those on [`main`](https://github.com/ramboz/servo/tree/main) work differently.
 
-## What you will get
+## What you get
 
 - **`servo`, a required check** that runs in GitHub Actions, without AI and without a key. It refuses a pull request that
   - breaks a check, or an acceptance test of a slice that is done;
@@ -34,7 +33,7 @@ which has them built. It needs neither: without slices it still runs your checks
 
 ## Setting up a project
 
-None of this works yet. It is what [spec 055](https://github.com/ramboz/servo/blob/v1-lean/docs/specs/055-one-check/spec.md) asks for.
+[Try it](https://github.com/ramboz/jig/blob/v3-lean/docs/lean/try-it.md) has hopper do these steps for you. By hand they are:
 
 1. Merge a `servo.json` into your main branch:
 
@@ -77,7 +76,7 @@ Your approval of a plan, a test or a rule is your merge.
 
 ## Honest limits
 
-- **It isn't finished.** See above.
+- **It is a beta.** It was tried on six repositories, all of the same owner.
 - **It stops shortcuts and mistakes, not an attacker.** Your tests run in the same job as the code they test, so code that is written to deceive can fake a result.
 - **The workflow file comes from the pull request.** servo refuses a change to it when it still runs. The branch rules and your own look at `.github/` have to do the rest.
 - **Whoever can write to the repo can set `servo-review`.** It means something only while the agent has no GitHub login. hopper sees to that.

@@ -1,6 +1,6 @@
 # servo: guide for agents
 
-You are on `v1-lean`, the branch where a leaner servo is built. It is not released.
+You are on `v1-lean`, the branch where a leaner servo is built. Its betas are released from here, `v1.0.0-beta.6` is the first.
 
 ## What servo does
 
