@@ -172,9 +172,9 @@ it. Leave the job `unclaimed` out if you don't use the review.
 | `servo` | `servo-tests-and-rules` | the job: the tests pass, there is no secret, and the change keeps the rules on main |
 | `servo-review` | `servo-code-review` | the status: what a fresh agent found, or "not reviewed" |
 
-Both pairs work. The workflow says which one counts: with a job that GitHub shows as `servo-tests-and-rules`, by its `name:` or else its
-id, it is the new pair. The branch rules have to ask for the same pair. This page uses the old names until the next release, as the servo that
-the workflow above names knows only those. How to change a project over is in
+Both pairs work from `v1.0.0-beta.7` on. The workflow says which one counts: with a job that GitHub shows as `servo-tests-and-rules`, by its `name:` or else its
+id, it is the new pair. The branch rules have to ask for the same pair. This page uses the old names until hopper
+and gauge are released with the new ones too, as an older hopper or gauge looks only for the old. How to change a project over is in
 [the plan](../docs/specs/057-names-of-the-checks/spec.md#the-change-to-the-new-names).
 
 ## What to read before you merge
@@ -211,13 +211,13 @@ tokens from the environment, but nothing walls them in.
 `servo --version` prints which servo you have, in any folder:
 
 ```
-servo 1.0.0-beta.6
+servo 1.0.0-beta.7
 ```
 
 It exits with 0 for a pass, 1 for a failure, 2 when something is not known, and 3 when `--static` found nothing to refuse.
 
 The servo on your computer and the one that your workflow names can be of different versions, and then one can refuse what the other lets
-pass. So put the version behind the commit in the workflow, with `uses: ramboz/servo/check@<commit>  # v1.0.0-beta.6`. `servo check` reads
+pass. So put the version behind the commit in the workflow, with `uses: ramboz/servo/check@<commit>  # v1.0.0-beta.7`. `servo check` reads
 the workflows of main, and says among the lines `not checked here` when GitHub uses another version, or when a line names none. It doesn't
 ask GitHub whether the comment is true, and it changes no verdict.
 
