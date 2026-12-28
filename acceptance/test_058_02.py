@@ -32,7 +32,7 @@ def test_only_when_servo_is_named(words):
 
 # 3.
 def test_the_project_has_servo(words):
-    assert "servo.json" in " ".join(words)
+    assert re.search(r"servo\.json`?[^`]*(not set up|n't set up|\bstop)", words[1])
 
 
 # 4.

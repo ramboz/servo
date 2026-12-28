@@ -28,7 +28,8 @@ hopper finds the program in the plugin with [its spec 010](https://github.com/ra
 | Case | Example | What happens |
 |---|---|---|
 | Codex and Copilot CLI | | The plugin has no manifest for them. Later, and only after a try there. The program works beside any agent |
-| Somebody who has servo 0.x | the marketplace `servo` from `main` | Claude Code refuses a second marketplace of that name. The old one has to be removed first. `main` doesn't change |
+| Somebody who has servo 0.x | the marketplace `servo` from `main` | Claude Code refuses a second marketplace of that name. The old one has to be removed first, which takes servo 0.x out of all their projects. `main` doesn't change |
+| `servo` in a terminal | `servo review 12` outside a session | The plugin's command is there only in a session of Claude Code. A clone goes on working for this |
 | Skill text that says the right thing in other words | | The tests look for the commands and a few words. Whether an agent does the right thing shows only in a real session |
 | The plugin and GitHub have different versions | | `servo check` says so already, and the skill passes it on. A review runs only on the computer, so there is nothing to compare |
 | A pull request into another repo | from a fork | `check` compares with the branch of the remote that the person or the project names |
@@ -39,6 +40,7 @@ These are the owner's steps, after both slices are merged:
 
 1. **A try in a real session,** as no test can show it. `check` costs only the session. `review` may cost up to twice `max_usd`, which is $1.20 in this repo, so the owner says yes to it first. A request to "review this pull request" without the word servo must not start it.
 2. The release raises `check/VERSION`, and with it the plugin's version and the tag in its marketplace. The tests hold the three together.
-3. The branch `v1-beta` gets the commit of the release. People add this marketplace: `https://raw.githubusercontent.com/ramboz/servo/v1-beta/check/.claude-plugin/marketplace.json`. From then on the branch moves only from release to release, and is
+3. The new branch `beta` starts at the commit of the release. People add this marketplace: `https://raw.githubusercontent.com/ramboz/servo/beta/check/.claude-plugin/marketplace.json`. From then on the branch moves only from release to release, and is
    protected.
-4. The README, `check/README.md` and jig's page "try it" name the plugin first and the clone second. The steps for changing over say that the line for the `PATH` goes, as hopper takes a command in the `PATH` before the plugin.
+4. The README and `check/README.md` name the plugin first and the clone second. jig's page "try it", and the steps for changing over, come later and all at once: they are in
+   [jig's spec 002](https://github.com/ramboz/jig/tree/v3-lean/docs/specs/002-plain-name/spec.md).

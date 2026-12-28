@@ -87,6 +87,12 @@ def test_the_command():
     assert "`fix: " in text
 
 
+def test_what_can_go_wrong_first():
+    _, text = skill("check")
+    assert "not set up" in text
+    assert re.search(r"fetch[^.]*(fail|can't|doesn't work)|(fail|can't|doesn't work)[^.]*fetch", text) and "out of date" in text
+
+
 def test_it_is_for_your_own_work():
     _, text = skill("check")
     assert re.search(r"stranger|somebody else|someone else", text)

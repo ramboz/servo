@@ -15,6 +15,9 @@ tests: acceptance/test_058_01.py
    - It is for when the person asks to check their work with servo, or before they push. The agent doesn't run it by itself on each push.
    - It first fetches the branch that the pull request goes to. That is the branch of an open pull request, or what the project's `AGENTS.md` or the person says, or else the default branch on GitHub. It isn't always `main`. The answer names the branch.
    - It runs the plugin's own `servo check` with `--base` and `--title`. The title is the one of the pull request, or the one that it will have, as `fix: …` asks for more.
+   - If the fetch fails, it says that the branch may be out of date, and still runs the check.
+   - If the project isn't set up for servo, which the program calls "not set up", the skill says that. It isn't a failure of the person's work.
+   - If something isn't committed, it says so before the result: only commits are judged.
    - It has the time it needs: the command runs in the background, or with a time limit of its own.
    - It is for the person's own work. The project's commands run as the person, with no wall around them. So it doesn't run on a stranger's pull request.
 6. **The skill says what each result means:** exit code 0 is a pass, 1 a failure with its reasons, 2 not known, 3 nothing refused but nothing run. Only 0 is a pass. The lines `not checked here` are passed on, among them what isn't committed and another version on GitHub. The check on GitHub decides.
