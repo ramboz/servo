@@ -33,15 +33,15 @@ still here. Don't follow them, and don't correct them. The decisions that decisi
 | Folder | What | May you change it? |
 |---|---|---|
 | `check/` | the lean servo | yes, this is the work |
-| `docs/specs/055-one-check/`, `docs/specs/056-release-candidate/` | the specs of the lean servo. The next one is 057 | yes: `status:`, and `## Notes` for what you had to choose |
+| `docs/specs/055-one-check/`, `docs/specs/056-release-candidate/`, `docs/specs/057-names-of-the-checks/` | the specs of the lean servo. The next one is 058 | yes: `status:`, and `## Notes` for what you had to choose |
 | `acceptance/` | the acceptance tests of the slices from spec 056 on | no, they are the owner's. They come with a plan |
-| `docs/decisions/` | decisions | add new ones from 0057 on; don't edit old ones |
+| `docs/decisions/` | decisions | add new ones from 0058 on; don't edit old ones |
 | `skills/`, `hooks/`, `templates/`, `scripts/`, `bench/` | the old servo and the judge | no, not before slice 055-06, which waits for the owner |
 | `hosts/` | packages of the old servo | only through the script below, never by hand |
 
 ## How to work here
 
-There is nothing to build in this repo now. [055-05](docs/specs/055-one-check/slice-05-pilot.md) still says `ready`, but it is a pilot on other repos and not code. [055-06](docs/specs/055-one-check/slice-06-remove-the-old.md)
+[057-01](docs/specs/057-names-of-the-checks/slice-01-both-names.md) is ready to build. [055-05](docs/specs/055-one-check/slice-05-pilot.md) still says `ready`, but it is a pilot on other repos and not code. [055-06](docs/specs/055-one-check/slice-06-remove-the-old.md)
 takes the old servo out. It is a draft and waits for the owner.
 
 A small request is built directly. Large work, or what the owner wants planned, gets a plan first.

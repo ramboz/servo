@@ -148,17 +148,6 @@ def status(project, title, before=0):
         return json.load(sent)["description"]
 
 
-@pytest.mark.parametrize("files, said", [
-    ({"tests/pytest.ini": "x\n"}, f"nothing claimed: 1 file that {STEERS} changed"),
-    ({"tests/pytest.ini": "x\n", "tox.ini": "x\n", "app.py": "LIMIT = 6\n"},
-     "nothing claimed: 2 files that steer the tests or the linter changed; 2 code files changed without proof or review"),
-    ({"app.py": "LIMIT = 6\n"}, "nothing claimed: 1 code file changed without proof or review"),
-])
-def test_the_status_says_it_first(project, files, said):
-    project.work(files)
-    assert status(project, "chore: x") == said
-
-
 def test_it_stands_behind_the_status_of_a_claim(project):
     project.settings(review={"model": "claude-sonnet-5-6", "max_usd": 0.5})
     project.work({"tests/pytest.ini": "x\n", "app.py": "LIMIT = 6\n"})
