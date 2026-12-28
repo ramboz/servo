@@ -22,6 +22,12 @@ STEPS = "    steps:\n      - run: |\n          name: servo-tests-and-rules\n"
     ("jobs:\n  a:\n    env:\n      name: servo-tests-and-rules\n", OLD),
     ("jobs:\n  a:\n    runs-on: x\nenv:\n  servo-tests-and-rules:\n", OLD),
     ("jobs:\n  servo-tests-and-rules-2:\n    runs-on: x\n", OLD),
+    ("jobs:\n  a:\n    name:\tservo-tests-and-rules\n", NEW), ("jobs:\n  a:\n    \"name\" : servo-tests-and-rules\n", NEW),
+    ("jobs:\n  servo-tests-and-rules :\n    runs-on: x\n", NEW),
+    ("jobs:\n  servo-tests-and-rules:\n    'name': Rules\n", OLD), ("jobs:\n  servo-tests-and-rules:\n    name:\n      Rules\n", OLD),
+    ("jobs:\n  servo-tests-and-rules:\n    uses: ./.github/workflows/c.yml\n", OLD),
+    ("on:\n  workflow_call:\njobs:\n  servo-tests-and-rules:\n    runs-on: x\n", OLD),
+    ("on:\n  workflow_call:\n  pull_request:\njobs:\n  servo-tests-and-rules:\n    runs-on: x\n", NEW),
     ("on:\n  workflow_call:\n    inputs:\n      servo-tests-and-rules:\njobs:\n  a:\n    runs-on: x\n", OLD),
 ])
 def test_the_job_as_github_shows_it(text, names):

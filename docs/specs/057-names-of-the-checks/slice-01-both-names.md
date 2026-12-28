@@ -34,5 +34,5 @@ tests: acceptance/test_057_01.py
 
 ## Notes
 
-- `servo_check/review.py` has 250 lines and the rest 898, of 250 and 900 that are allowed.
+- `servo_check/review.py` has 250 lines and the rest 899, of 250 and 900 that are allowed.
 - Tests of 055-04, 055-08 and 056-01 in `check/tests` that had the bare "nothing claimed" now have the new text.

@@ -161,7 +161,7 @@ network and no login. Settings, hooks, MCP servers and `CLAUDE.md` files are not
 **What `statuses: write` means.** A job with it may set a status on any commit of the repository, `servo-review` too, and nothing more: it
 can't change code or merge. GitHub gives a right to a whole job, and code that runs in a job can take its token. So the job `servo`, which runs
 your project's code, doesn't have it, and the job `unclaimed`, which has it, runs none of that code. Don't put the two together, and don't call
-a job `servo-review`: GitHub would take that job's green check for the status. On a pull request from a fork GitHub doesn't give the right.
+a job `servo-review` or `servo-code-review`: GitHub would take that job's green check for the status. On a pull request from a fork GitHub doesn't give the right.
 Run `servo review` yourself there: it sets the status if nothing is claimed. A slice or a fix from a fork is not reviewed, but you can accept
 it. Leave the job `unclaimed` out if you don't use the review.
 
