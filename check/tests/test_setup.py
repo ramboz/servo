@@ -32,7 +32,7 @@ def test_the_workflow_on_the_set_up_page():
     flow = re.search(r"```yaml\n(.*?)```", guide, re.S).group(1)
     assert "types: [opened, synchronize, reopened, edited]" in flow and "pull_request_target" not in flow
     assert re.search(r"^   permissions: \{\}", flow, re.M)
-    servo, status = re.search(r"\n     servo:\n(.*?)\n     unclaimed:[^\n]*\n(.*)", flow, re.S).groups()
+    servo, status = re.search(r"\n     servo-tests-and-rules:\n(.*?)\n     unclaimed:[^\n]*\n(.*)", flow, re.S).groups()
     assert re.search(r"permissions:\n\s+contents: read\n\s+steps:", servo)
     pin, version = re.search(r"- uses: ramboz/servo/check@(\S*)(.*)", servo).groups()
     assert re.fullmatch(r"[0-9a-f]{40}", pin), "a commit, as a branch could change how a project is judged"

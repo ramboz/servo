@@ -12,13 +12,13 @@ can't change from its own branch, and has a fresh agent review it.
 
 ## What you get
 
-- **`servo`, a required check** that runs in GitHub Actions, without AI and without a key. It refuses a pull request that
+- **`servo-tests-and-rules`, a required check** that runs in GitHub Actions, without AI and without a key. It refuses a pull request that
   - breaks a check, or an acceptance test of a slice that is done;
   - says that a slice is done while its acceptance tests don't pass;
   - says that it fixes a bug without a test that failed before;
   - changes your acceptance tests, your rules or an earlier decision along with the code;
   - adds a secret.
-- **`servo-review`, a second required status.** A fresh agent reads the change, the slice and the decisions in force, and names what is wrong. After two failed
+- **`servo-code-review`, a second required status.** A fresh agent reads the change, the slice and the decisions in force, and names what is wrong. After two failed
   reviews, or as many as `review.rounds` on main says (1 to 6), you decide. It runs on your computer, with your Claude login.
 - **`servo check` in your checkout**, which gives the same answer before you push.
 - **A judge for looks and text**, if you want one, for what a test can't settle.
@@ -63,13 +63,14 @@ which has them built. It needs neither: without slices it still runs your checks
    | `docs`, `tests` | which files are documents and which are ordinary tests |
    | `owners` | who may accept a pull request in place of the review |
    | `workers` | the branches of unattended workers. There, a change has to claim a slice or a fix |
-   | `review` | the reviewer's model and what one review may cost. Without it nothing is reviewed, and the job `unclaimed` sets the status `servo-review` and says so |
+   | `review` | the reviewer's model and what one review may cost. Without it nothing is reviewed, and the job `unclaimed` sets the status `servo-code-review` and says so |
 
    The tests have to find your code without `python3 -m pytest`, which would let a file of the project stand in for a part of pytest:
    [the guide](https://github.com/ramboz/servo/blob/v1-lean/check/README.md) says how.
 
 2. Add the workflow with its two jobs, as in [the guide](https://github.com/ramboz/servo/blob/v1-lean/check/README.md).
-3. On GitHub, protect the main branch: a pull request is needed, `servo` and `servo-review` are required, branches have to be up to date, no force-pushes, and nobody may bypass this.
+3. On GitHub, protect the main branch: a pull request is needed, `servo-tests-and-rules` and `servo-code-review` are required, branches have to be up to date, no force-pushes, and nobody may bypass this. A project from before `v1.0.0-beta.7` has
+   them as `servo` and `servo-review`: [both work](https://github.com/ramboz/servo/blob/v1-lean/check/README.md#the-names-of-the-two-results).
 4. Turn on GitHub's push protection. servo sees a secret only after it was pushed.
 
 Your approval of a plan, a test or a rule is your merge.
@@ -79,8 +80,8 @@ Your approval of a plan, a test or a rule is your merge.
 - **It is a beta.** It was tried on six repositories, all of the same owner.
 - **It stops shortcuts and mistakes, not an attacker.** Your tests run in the same job as the code they test, so code that is written to deceive can fake a result.
 - **The workflow file comes from the pull request.** servo refuses a change to it when it still runs. The branch rules and your own look at `.github/` have to do the rest.
-- **Whoever can write to the repo can set `servo-review`.** It means something only while the agent has no GitHub login. hopper sees to that.
-- **A change can hide what it is.** A bug fix titled `chore: …` gets no proof and no review. Right above the merge button, `servo-review` then says
+- **Whoever can write to the repo can set `servo-code-review`.** It means something only while the agent has no GitHub login. hopper sees to that.
+- **A change can hide what it is.** A bug fix titled `chore: …` gets no proof and no review. Right above the merge button, `servo-code-review` then says
   "not reviewed, nothing claimed" and that code changed without proof or review. It says so too when a plan changes an acceptance test of a slice. Read it before you merge.
 - **Good tests are up to you.** What neither your tests nor the review notices gets through.
 - **Only GitHub.**
