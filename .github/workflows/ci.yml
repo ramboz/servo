@@ -1,4 +1,4 @@
-name: CI
+name: Tests, style and packages
 
 "on":
   pull_request:
@@ -7,6 +7,7 @@ name: CI
 
 jobs:
   test:
+    name: on Python ${{ matrix.python-version }}
     # Pinned, not ubuntu-latest: the latest image (26.04) dropped the prebuilt
     # Python 3.9 (EOL Oct 2025). 24.04 still ships both our macOS-compatible 3.9
     # floor (ADR-0020) and 3.12. Do not revert to ubuntu-latest without a 3.9
