@@ -36,7 +36,7 @@ finished slice, and the proof that a slice or a bug fix is done. What it can't f
      group: servo-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
      cancel-in-progress: true
    jobs:
-     servo:
+     servo-tests-and-rules:
        runs-on: ubuntu-latest
        permissions:
          contents: read
@@ -55,8 +55,8 @@ finished slice, and the proof that a slice or a bug fix is done. What it can't f
    ```
 
    Keep `edited`: a title that becomes `fix: …` has to be judged again. The steps before servo's install languages. servo checks out the
-   project itself. Never use `pull_request_target`. Give the job `servo` no secret and no other right, and add no step to the job `unclaimed`.
-3. Protect main: require a pull request, make the job `servo` a required check, turn on **"Require branches to be up to date before
+   project itself. Never use `pull_request_target`. Give the job `servo-tests-and-rules` no secret and no other right, and add no step to the job `unclaimed`.
+3. Protect main: require a pull request, make the job `servo-tests-and-rules` a required check, turn on **"Require branches to be up to date before
    merging"**, and let nobody bypass this. Without the rule it is only advice. Without "up to date" a pass still counts after main has moved
    on, with other rules or code that it was never judged with. servo doesn't take a pass back.
 
@@ -119,7 +119,7 @@ None of this stops code that is written to deceive, such as in the module that a
 
 ## The review
 
-A fresh agent reads each slice and each bug fix once the job `servo` has passed. It runs on your computer, with your Claude Code and
+A fresh agent reads each slice and each bug fix once the job `servo-tests-and-rules` has passed. It runs on your computer, with your Claude Code and
 GitHub logins, never in GitHub Actions. hopper starts it for its own work. For any other pull request, run this in a checkout whose
 `origin` is the project:
 
@@ -127,7 +127,7 @@ GitHub logins, never in GitHub Actions. hopper starts it for its own work. For a
 /path/to/servo/check/servo review 12
 ```
 
-To turn it on, add this to `servo.json`, with your GitHub login in `owners`. Then make the status `servo-review` required too, beside `servo`.
+To turn it on, add this to `servo.json`, with your GitHub login in `owners`. Then make the status `servo-code-review` required too, beside `servo-tests-and-rules`.
 
 ```json
 "review": {"model": "claude-sonnet-5-6", "max_usd": 0.5, "rounds": 2}
@@ -146,10 +146,10 @@ To turn it on, add this to `servo.json`, with your GitHub login in `owners`. The
 - **After the last round there is no further review.** The pull request gets the label `stuck`, and you decide. If main lowers `rounds`,
   a pull request that has had as many failed reviews or more is stuck.
 - **To accept it anyway**, comment `servo: accept` and your reason, after the last push, and run the review again. It has to be someone in
-  `owners`. The job `servo` still has to pass.
+  `owners`. The job `servo-tests-and-rules` still has to pass.
 - **What nobody read** gets a status that starts with "not reviewed". It is a pass, so that it doesn't block your direct work. The job
   `unclaimed` sets it when the pull request claims nothing, or when `servo.json` has no `review`. It never replaces a verdict of the review: if the title changes after one, run the review again.
-- **A pass with "not reviewed" says nothing about the job `servo`.** It only says that nobody read the change. Look at both.
+- **A pass with "not reviewed" says nothing about the job `servo-tests-and-rules`.** It only says that nobody read the change. Look at both.
 
 servo counts the reviews from its comments on the pull request, so don't delete them. It needs macOS, Claude Code and the `gh` command. It exits with
 0 for a pass, 1 for a failure and 2 when there is no verdict. `--json` prints `verdict` (`pass`, `fail`, `unknown`), `why`, `blockers`, `remarks`, `cost_usd`,
@@ -158,8 +158,8 @@ servo counts the reviews from its comments on the pull request, so don't delete 
 **What the reviewer can reach.** It can read a copy of the project with the change in it, and nothing else in your home folder. It has no shell, no
 network and no login. Settings, hooks, MCP servers and `CLAUDE.md` files are not loaded, neither yours nor those of the pull request.
 
-**What `statuses: write` means.** A job with it may set a status on any commit of the repository, `servo-review` too, and nothing more: it
-can't change code or merge. GitHub gives a right to a whole job, and code that runs in a job can take its token. So the job `servo`, which runs
+**What `statuses: write` means.** A job with it may set a status on any commit of the repository, `servo-code-review` too, and nothing more: it
+can't change code or merge. GitHub gives a right to a whole job, and code that runs in a job can take its token. So the job `servo-tests-and-rules`, which runs
 your project's code, doesn't have it, and the job `unclaimed`, which has it, runs none of that code. Don't put the two together, and don't call
 a job `servo-review` or `servo-code-review`: GitHub would take that job's green check for the status. On a pull request from a fork GitHub doesn't give the right.
 Run `servo review` yourself there: it sets the status if nothing is claimed. A slice or a fix from a fork is not reviewed, but you can accept
@@ -172,22 +172,23 @@ it. Leave the job `unclaimed` out if you don't use the review.
 | `servo` | `servo-tests-and-rules` | the job: the tests pass, there is no secret, and the change keeps the rules on main |
 | `servo-review` | `servo-code-review` | the status: what a fresh agent found, or "not reviewed" |
 
-Both pairs work from `v1.0.0-beta.7` on. The workflow says which one counts: with a job that GitHub shows as `servo-tests-and-rules`, by its `name:` or else its
-id, it is the new pair. The branch rules have to ask for the same pair. This page uses the old names until hopper
-and gauge are released with the new ones too, as an older hopper or gauge looks only for the old. How to change a project over is in
+This page uses the new names, which servo has from `v1.0.0-beta.7` on. A project that was set up before has the old ones, and they go on working: read them here in place of the new.
+The workflow says which pair counts: with a job that GitHub shows as `servo-tests-and-rules`, by its `name:` or else its id, it is the new one. The branch rules have to ask for the same pair.
+
+With hopper or gauge, the new names need hopper `v0.2.0-beta.2` and gauge `v1.0.0-beta.6`, or later. How to change a project over is in
 [the plan](../docs/specs/057-names-of-the-checks/spec.md#the-change-to-the-new-names).
 
 ## What to read before you merge
 
-Three things pass, as only you can judge them. GitHub shows the text of `servo-review` right above the merge button:
+Three things pass, as only you can judge them. GitHub shows the text of `servo-code-review` right above the merge button:
 
 | The status says | It means |
 |---|---|
 | `not reviewed, nothing claimed: 3 code files changed without proof or review` | Nobody proved or read this change, such as a bug fix titled `chore: …` |
 | `not reviewed, nothing claimed: 1 acceptance test changed or removed, the first is …` | A plan changes what finished or ready slices are measured by |
-| `not reviewed, nothing claimed: 1 file that steers the tests or the linter changed` | A settings file that `owner_files` doesn't cover can leave out a test or a file. The log of `servo` names the pattern to add |
+| `not reviewed, nothing claimed: 1 file that steers the tests or the linter changed` | A settings file that `owner_files` doesn't cover can leave out a test or a file. The log of `servo-tests-and-rules` names the pattern to add |
 
-The job `servo` also puts each as a warning on the pull request's page, with up to 10 file names. None of them fails anything, but on a worker's branch
+The job `servo-tests-and-rules` also puts each as a warning on the pull request's page, with up to 10 file names. None of them fails anything, but on a worker's branch
 the job refuses the third. A new acceptance test alone says nothing. A plan that also claims a slice is reviewed, and the text stands behind the verdict. A changed workflow is not said here, as
 the pull request's own workflow would have to say it.
 
@@ -241,7 +242,7 @@ there are.
 
 ## What it can't do
 
-- Anyone who may push to the repository can also set the status `servo-review`. It counts only as long as your workers have no GitHub login.
+- Anyone who may push to the repository can also set the status `servo-code-review`. It counts only as long as your workers have no GitHub login.
 - The workflow file comes from the pull request. servo refuses a change to it only while it still runs. The rest needs branch rules.
 - Code that is written to deceive runs in the same job as the tests. The check is against mistakes and shortcuts.
 - Someone who runs an old job again on GitHub gets the title of that time. Look at the title before you merge.

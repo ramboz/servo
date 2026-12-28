@@ -2,8 +2,8 @@
 
 ## What servo does
 
-It judges pull requests on GitHub. `servo` is a required check without AI: it runs the project's checks and acceptance tests by the rules on main, and wants proof for
-what a pull request claims. `servo-review` is a review by a fresh agent. A judge for looks and text is optional. servo is one of four tools: jig guides,
+It judges pull requests on GitHub. `servo-tests-and-rules` is a required check without AI: it runs the project's checks and acceptance tests by the rules on main, and wants proof for
+what a pull request claims. `servo-code-review` is a review by a fresh agent. A judge for looks and text is optional. servo is one of four tools: jig guides,
 servo judges pull requests, hopper runs workers, gauge reports.
 
 ## What servo never does

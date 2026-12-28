@@ -8,8 +8,8 @@ has the picture of all four. This page describes the design. What was shown to w
 
 | Part | Where it runs | AI | Result |
 |---|---|---|---|
-| The check, `servo check` | GitHub Actions, on each pull request. By hand in a checkout too | no | the required check `servo` |
-| The review, `servo review <pull request>` | the owner's computer, started by hopper or by hand | yes, with the owner's Claude login | the required status `servo-review` |
+| The check, `servo check` | GitHub Actions, on each pull request. By hand in a checkout too | no | the required check `servo-tests-and-rules` |
+| The review, `servo review <pull request>` | the owner's computer, started by hopper or by hand | yes, with the owner's Claude login | the required status `servo-code-review` |
 | The judge, optional | where a project calls it in its `checks` | yes | passed, failed or no verdict |
 
 ## How the check comes to a verdict
@@ -39,10 +39,10 @@ It starts when the check has passed, and only for a slice or a fix. The reviewer
 copy of the project and nothing else, and runs no code. Its verdict counts for one commit. After two failed reviews, or as many as `review.rounds` on main says (1 to 6), the pull request is labelled `stuck` and the owner decides. An owner can
 accept it with a comment, `servo: accept <reason>`. That stands in for the review, never for a test.
 
-For pull requests that claim nothing, a second job sets `servo-review` with a text that starts with "not reviewed", so that the rule on GitHub is met. That job may write statuses, so it runs no code of the project.
+For pull requests that claim nothing, a second job sets `servo-code-review` with a text that starts with "not reviewed", so that the rule on GitHub is met. That job may write statuses, so it runs no code of the project.
 
 Two things pass by design, and only the owner can judge them: code that claims nothing, and a plan that changes or removes an acceptance test that a slice on main
-names. The status `servo-review` says so, and the `servo` job puts a warning with up to 10 file names on the pull request's page. A changed workflow isn't
+names. The status `servo-code-review` says so, and the `servo-tests-and-rules` job puts a warning with up to 10 file names on the pull request's page. A changed workflow isn't
 among them: the workflow that would say it comes from the pull request.
 
 ## Who is trusted
@@ -52,7 +52,7 @@ among them: the workflow that would say it comes from the pull request.
 | Main | trusted: rules, tests, slices and decisions are read from there |
 | The pull request | not trusted: it is compared, and its code runs without tokens |
 | The workflow file | comes from the pull request, so servo can't defend it. The branch rules and the owner's review of `.github/` have to |
-| Who sets `servo-review` | anyone with write access can. So a worker must not have a login, which hopper sees to |
+| Who sets `servo-code-review` | anyone with write access can. So a worker must not have a login, which hopper sees to |
 
 servo stops shortcuts and mistakes. Code that is written to deceive runs in the same job as the tests, so a person or a rule of the project still decides to merge.
 
