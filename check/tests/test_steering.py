@@ -69,7 +69,7 @@ def test_the_status_says_it_first(tools):
     tools.work({"tests/pytest.ini": "x\n", "app.py": BUILT})
     change = Change(Git(str(tools.repo)), "main", "HEAD")
     assert claims(change, "chore: x", "work")[0] == (
-        f"nothing claimed: 1 file that {WHAT}; 1 code file changed without proof or review")
+        f"not reviewed, nothing claimed: 1 file that {WHAT}; 1 code file changed without proof or review")
 
 
 @pytest.mark.parametrize("page", ["README.md", "check/README.md"])

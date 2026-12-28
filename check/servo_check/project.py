@@ -79,6 +79,19 @@ def other_servo(workflows: dict[str, str], mine: str) -> list[str]:
     return said
 
 
+def result_names(workflows: dict[str, str]) -> tuple[str, str]:
+    """The names of the check and of the review's status that goes with it (ADR-0057). GitHub shows a job's `name:`, or else its id."""
+    for text in workflows.values():
+        lines = [x.rstrip() for x in (re.sub(r"(^|\s)#.*", "", line) for line in text.split("\n")) if x.strip()]
+        jobs = re.match(r"(?:\n( +).*(?:\n +.*)*)?", "\n" + "\n".join(lines[lines.index("jobs:") + 1:] if "jobs:" in lines else []))
+        for job in re.split(rf"\n{jobs[1]}(?! )", jobs[0])[1:]:
+            deep = re.search(r"\n( +)", job)
+            name = deep and re.search(rf"""\n{deep[1]}name: +(["']?)(.*)\1(?=\n|\Z)""", job)
+            if (name[2] if name else job.partition(":")[0]) == "servo-tests-and-rules":
+                return "servo-tests-and-rules", "servo-code-review"
+    return "servo", "servo-review"
+
+
 def frontmatter(text: str) -> dict[str, str]:
     """As jig reads it. A key given twice has both values, so that neither hides the other."""
     first, *rest = (x.strip() for x in text.split("\n"))

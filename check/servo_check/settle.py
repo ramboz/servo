@@ -4,7 +4,8 @@ from __future__ import annotations
 import re
 
 from .git import REGULAR, Git
-from .project import ALWAYS_OWNED, CONFIG, DECISION, HOLDS_SLICES, LIKE_SLICE, SLICE, Slice, config, frontmatter, matcher, number
+from .project import ALWAYS_OWNED, CONFIG, DECISION, HOLDS_SLICES, LIKE_SLICE, SLICE, WORKFLOW, Slice, config, frontmatter, matcher, number
+from .project import result_names as names_in
 from .report import Report
 
 # Files that steer the tests or the linter, by the word in a command that says that the tool is used. `*` is any text in the name.
@@ -27,6 +28,7 @@ class Change:
         self.settings, self.wrong = config(git.texts(self.main, [CONFIG]).get(CONFIG))
         if self.wrong:
             return
+        self.names = names_in(git.texts(self.after, filter(WORKFLOW.fullmatch, self.after)))
         docs, self.is_test = matcher(self.settings["docs"]), matcher(self.settings["tests"])
         (self.slices, self.unread), (self.slices_after, self.unread_after) = (
             _read_slices(git, {p: v for p, v in files.items() if docs(p)}) for files in (self.main, self.after))
@@ -98,7 +100,7 @@ def settle(change: Change, title: str | None, branch: str | None, report: Report
         if worker and fix is False:
             report.fail(f"{who} and has to claim a slice or a bug fix, or to stop with a proposed decision and no change of code or tests")
     if change.claimed or fix:
-        report.later("the review (servo-review)")
+        report.later(f"the review ({change.names[1]})")
     _unchecked(change, fix, report)
     _steering(change, worker, report)
 

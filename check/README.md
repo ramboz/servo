@@ -147,9 +147,9 @@ To turn it on, add this to `servo.json`, with your GitHub login in `owners`. The
   a pull request that has had as many failed reviews or more is stuck.
 - **To accept it anyway**, comment `servo: accept` and your reason, after the last push, and run the review again. It has to be someone in
   `owners`. The job `servo` still has to pass.
-- **What claims nothing** isn't reviewed. The job `unclaimed` sets `servo-review` then, and says "nothing claimed". Without `review` in
-  `servo.json` a slice or a fix gets "not reviewed". It never replaces a verdict of the review: if the title changes after one, run the review again.
-- **A pass with "nothing claimed" says nothing about the job `servo`.** It only says that there is nothing to review. Look at both.
+- **What nobody read** gets a status that starts with "not reviewed". It is a pass, so that it doesn't block your direct work. The job
+  `unclaimed` sets it when the pull request claims nothing, or when `servo.json` has no `review`. It never replaces a verdict of the review: if the title changes after one, run the review again.
+- **A pass with "not reviewed" says nothing about the job `servo`.** It only says that nobody read the change. Look at both.
 
 servo counts the reviews from its comments on the pull request, so don't delete them. It needs macOS, Claude Code and the `gh` command. It exits with
 0 for a pass, 1 for a failure and 2 when there is no verdict. `--json` prints `verdict` (`pass`, `fail`, `unknown`), `why`, `blockers`, `remarks`, `cost_usd`,
@@ -165,15 +165,27 @@ a job `servo-review`: GitHub would take that job's green check for the status. O
 Run `servo review` yourself there: it sets the status if nothing is claimed. A slice or a fix from a fork is not reviewed, but you can accept
 it. Leave the job `unclaimed` out if you don't use the review.
 
+## The names of the two results
+
+| Old name | New name | What it says |
+|---|---|---|
+| `servo` | `servo-tests-and-rules` | the job: the tests pass, there is no secret, and the change keeps the rules on main |
+| `servo-review` | `servo-code-review` | the status: what a fresh agent found, or "not reviewed" |
+
+Both pairs work. The workflow says which one counts: with a job that GitHub shows as `servo-tests-and-rules`, by its `name:` or else its
+id, it is the new pair. The branch rules have to ask for the same pair. This page uses the old names until the next release, as the servo that
+the workflow above names knows only those. How to change a project over is in
+[the plan](../docs/specs/057-names-of-the-checks/spec.md#the-change-to-the-new-names).
+
 ## What to read before you merge
 
 Three things pass, as only you can judge them. GitHub shows the text of `servo-review` right above the merge button:
 
 | The status says | It means |
 |---|---|
-| `nothing claimed: 3 code files changed without proof or review` | Nobody proved or read this change, such as a bug fix titled `chore: …` |
-| `nothing claimed: 1 acceptance test changed or removed, the first is …` | A plan changes what finished or ready slices are measured by |
-| `nothing claimed: 1 file that steers the tests or the linter changed` | A settings file that `owner_files` doesn't cover can leave out a test or a file. The log of `servo` names the pattern to add |
+| `not reviewed, nothing claimed: 3 code files changed without proof or review` | Nobody proved or read this change, such as a bug fix titled `chore: …` |
+| `not reviewed, nothing claimed: 1 acceptance test changed or removed, the first is …` | A plan changes what finished or ready slices are measured by |
+| `not reviewed, nothing claimed: 1 file that steers the tests or the linter changed` | A settings file that `owner_files` doesn't cover can leave out a test or a file. The log of `servo` names the pattern to add |
 
 The job `servo` also puts each as a warning on the pull request's page, with up to 10 file names. None of them fails anything, but on a worker's branch
 the job refuses the third. A new acceptance test alone says nothing. A plan that also claims a slice is reviewed, and the text stands behind the verdict. A changed workflow is not said here, as
