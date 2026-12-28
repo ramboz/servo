@@ -864,7 +864,7 @@ def test_size():
 
 # Spec 055, slice 08: what nobody has checked is said where you merge.
 
-BARE = "nothing claimed: 1 code file changed without proof or review"
+BARE = "not reviewed, nothing claimed: 1 code file changed without proof or review"
 TEST = accept("001-01")
 LOOSER = {TEST: "def test_ac1():\n    pass\n"}
 CHANGED = "1 acceptance test changed or removed, the first is " + TEST
@@ -891,20 +891,20 @@ def test_055_08_ac1_code_that_claims_nothing_says_how_many_files(hub):
     hub.push({"app.py": BUILT}, title="chore: a limit")
     both_say(hub, "chore: a limit", BARE)
     hub.push({"more.py": "more = 1\n", "docs/a.md": "a\n"}, title="chore: a limit")
-    both_say(hub, "chore: a limit", "nothing claimed: 2 code files changed without proof or review")
+    both_say(hub, "chore: a limit", "not reviewed, nothing claimed: 2 code files changed without proof or review")
 
 
 @pytest.mark.parametrize("files", [LOOSER, {TEST: None}])
 def test_055_08_ac2_a_plan_that_changes_or_removes_an_acceptance_test(hub, files):
     hub.push(files, title="docs: the plan")
-    both_say(hub, "docs: the plan", "nothing claimed: " + CHANGED)
+    both_say(hub, "docs: the plan", "not reviewed, nothing claimed: " + CHANGED)
 
 
 def test_055_08_ac2_it_counts_them_and_names_the_first(hub):
     second = accept("002-01")
     hub.project.main({second: "def test_ac1():\n    pass\n", slice_path("002-01"): slice_text("ready", second, sid="002-01")})
     hub.push({**LOOSER, second: None}, title="docs: the plan")
-    both_say(hub, "docs: the plan", "nothing claimed: 2 acceptance tests changed or removed, the first is " + TEST)
+    both_say(hub, "docs: the plan", "not reviewed, nothing claimed: 2 acceptance tests changed or removed, the first is " + TEST)
 
 
 def test_055_08_ac2_also_when_the_plan_claims_a_slice(hub, built):
@@ -928,7 +928,7 @@ def test_055_08_ac2_also_when_the_plan_claims_a_slice(hub, built):
 ])
 def test_055_08_ac4_nothing_to_say(hub, files):
     hub.push(files, title="docs: a plan")
-    both_say(hub, "docs: a plan", "nothing claimed")
+    both_say(hub, "docs: a plan", "not reviewed, nothing claimed")
     hub.project.git("switch", "-q", "work")
     r = on_github(hub, "--static", title="docs: a plan")
     assert r.code == 3 and "WARNING" not in r.text and not warnings(r), r.text
@@ -969,7 +969,7 @@ def test_055_08_ac6_names_can_not_forge_a_message_or_a_line(hub):
     [warning] = warnings(r)
     assert "%250A" in warning and "##[" not in r.text and "\x1b" not in r.text, r.text
     assert not [x for x in r.text.splitlines() if x.lstrip().startswith("::") and x != warning], r.text
-    both_say(hub, "chore: a limit", "nothing claimed: 2 code files changed without proof or review")
+    both_say(hub, "chore: a limit", "not reviewed, nothing claimed: 2 code files changed without proof or review")
 
 
 def test_055_08_ac6_a_long_name_is_cut_and_the_number_is_not(hub):
@@ -978,7 +978,8 @@ def test_055_08_ac6_a_long_name_is_cut_and_the_number_is_not(hub):
     hub.push({name: None}, title="docs: the plan")
     job(hub, "docs: the plan")
     said = hub.status()[1]
-    assert len(said) == 140 and said.startswith("nothing claimed: 1 acceptance test changed or removed, the first is acceptance/xxx")
+    assert len(said) == 140
+    assert said.startswith("not reviewed, nothing claimed: 1 acceptance test changed or removed, the first is acceptance/x")
     r = hub.review()
     assert r["code"] == 0 and hub.status()[1] == said
 
@@ -992,7 +993,7 @@ def test_055_08_ac7_a_verdict_is_still_never_replaced(hub):
 
 def test_055_08_ac7_the_text_comes_and_goes_with_the_title(hub):
     hub.push(FIX, title="chore: a limit")
-    said = "nothing claimed: 1 code file changed without proof or review"
+    said = "not reviewed, nothing claimed: 1 code file changed without proof or review"
     job(hub, "chore: a limit")
     assert hub.status() == ("success", said)
     job(hub, "fix: a limit")
@@ -1021,7 +1022,7 @@ def test_055_08_a_repeated_review_that_found_nothing_claimed_stays_when_the_numb
     hub.data["pull"]["title"] = "chore: a limit"
     hub.save()
     hub.review()
-    assert hub.status() == ("success", "nothing claimed: 2 code files changed without proof or review")
+    assert hub.status() == ("success", "not reviewed, nothing claimed: 2 code files changed without proof or review")
     hub.project.settings(docs=["docs/**", "gen/**"])
     job(hub, "chore: a limit")
     assert hub.status() == ("success", BARE)
@@ -1035,7 +1036,7 @@ def test_055_08_ac7_a_verdict_that_comes_as_an_older_one_is_put_back_stays(hub, 
     hub.data["pull"]["title"] = "chore: a limit"
     hub.save()
     hub.review()
-    assert hub.status()[1].startswith("nothing claimed")
+    assert hub.status()[1].startswith("not reviewed, nothing claimed")
     said = {"pass": ("success", "pass in round 2 of 2"), "fail": ("failure", "failed twice, the owner decides")}[late]
     hub.data["meanwhile"] = [{"state": said[0], "description": said[1], "target_url": "https://github.example/2"}]
     hub.save()

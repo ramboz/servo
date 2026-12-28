@@ -22,6 +22,7 @@ from .report import Report, plain
 from .settle import Change, settle
 
 IDLE, WAITS = ("nothing claimed", "not reviewed"), "waits for `servo review`"  # how a status starts that is no verdict
+BEFORE = ", take in main if it still has the job servo"  # for a pull request from before the names changed
 ACCEPT = re.compile(r"servo: accept[ \t]+(\S.*)")
 ROUNDS = range(1, 7)  # how many failed reviews main may allow (ADR-0056). Without `rounds`, 2
 RULES["review"] = (
@@ -45,8 +46,8 @@ def gh(path: str, send: dict | None = None, *flags: str):
                            input=json.dumps(send) if send else None))
 
 
-def set_status(repo: str, sha: str, state: str, text: str, url: str = "") -> None:
-    gh(f"repos/{repo}/statuses/{sha}", {"state": state, "context": "servo-review", "target_url": url, "description": plain(text)[:140]})
+def set_status(repo: str, sha: str, name: str, state: str, text: str, url: str = "") -> None:
+    gh(f"repos/{repo}/statuses/{sha}", {"state": state, "context": name, "target_url": url, "description": plain(text)[:140]})
 
 
 def claims(change: Change, title: str, branch: str) -> tuple[str, Report]:
@@ -56,7 +57,7 @@ def claims(change: Change, title: str, branch: str) -> tuple[str, Report]:
         settle(change, title, branch, report)
     if not report.claims["slices"] and not report.claims["fix"]:
         why = f"the worker stopped, {report.stopped} is proposed" if report.stopped else report.notice
-        return IDLE[0] + f": {why}" * bool(why), report
+        return f"{IDLE[1]}, {IDLE[0]}" + f": {why}" * bool(why), report
     return "" if "review" in change.settings else _also(f"{IDLE[1]}: {CONFIG} on main has no `review`", report), report
 
 
@@ -75,7 +76,7 @@ def unclaimed(args) -> int:
         idle, report = claims(change, args.title, args.branch)
         mine = ["success" if idle else "pending", plain(idle or _also(WAITS, report))[:140], ""]
         for _ in range(2):  # the second time for a verdict that came just before what this wrote: it is put back
-            found = [[s["state"], s["description"] or "", s["target_url"] or ""] for s in gh(path) if s["context"] == "servo-review"]
+            found = [[s["state"], s["description"] or "", s["target_url"] or ""] for s in gh(path) if s["context"] == change.names[1]]
             verdicts = [s for s in found if not s[1].startswith((*IDLE, WAITS))]  # the newest is first
             if not wrote:  # verdicts from before `servo review` said that nothing is claimed don't count any more
                 old = len(verdicts) if found[:1] == [mine] or idle and found and found[0][1].startswith(IDLE) else 0
@@ -83,7 +84,7 @@ def unclaimed(args) -> int:
                 verdicts.remove(wrote)
             want = verdicts[0] if len(verdicts) > old else mine
             if (found or idle) and want not in found[:1]:
-                set_status("{owner}/{repo}", args.commit, *want)
+                set_status("{owner}/{repo}", args.commit, change.names[1], *want)
                 wrote = want
         print(plain(f"servo-review: {want[1]}"))
     except Exception as e:  # without the status, nothing passes. But one that isn't true any more may still stand
@@ -119,14 +120,14 @@ def _review(number: int, folder: Path, out: dict) -> None:
         raise Unknown("; ".join(change.wrong) or "the pull request is not open")
     idle, report = claims(change, pull["title"], head["ref"])
     if idle:
-        set_status(repo, sha, "success", idle)
+        set_status(repo, sha, change.names[1], "success", idle)
         return out.update(verdict="pass", why=idle)
-    runs = [(r["id"], r["conclusion"]) for r in gh(f"repos/{repo}/commits/{sha}/check-runs?check_name=servo&per_page=100")["check_runs"]
-            if r["app"]["slug"] == "github-actions"]
+    runs = [(r["id"], r["conclusion"]) for r in gh(f"repos/{repo}/commits/{sha}/check-runs?check_name={change.names[0]}&per_page=100")[
+            "check_runs"] if r["app"]["slug"] == "github-actions"]
     if not runs or max(runs)[1] != "success":
-        raise Unknown(f"the `servo` check has not passed for {sha[:12]}")
+        raise Unknown(f"the `{change.names[0]}` check has not passed for {sha[:12]}{BEFORE * (change.names[0] != 'servo')}")
     if found := sum(report.found.values(), []):
-        raise Unknown(f"the `servo` check would not pass with main as it is now: {found[0]}")
+        raise Unknown(f"the `{change.names[0]}` check would not pass with main as it is now: {found[0]}")
     owners, me = [x.lower() for x in change.settings.get("owners", [])], gh("user")["login"]
     if me.lower() not in owners:  # rounds are counted from the comments of owners, which nobody else can write
         raise Unknown(f"{me} is not one of the `owners` in {CONFIG} on main")
@@ -138,7 +139,7 @@ def _review(number: int, folder: Path, out: dict) -> None:
         if pushed and pushed[0]["after"] == sha and accepts[-1]["created_at"] > pushed[0]["timestamp"]:
             why = f"accepted by {accepts[-1]['user']['login']}: {ACCEPT.match(accepts[-1]['body'])[1].strip()}"
             number = f"; {report.notice.partition(', ')[0]}" * bool(report.notice)  # without the name, so that both fit
-            set_status(repo, sha, "success", plain(why)[:140 - len(number)] + number, accepts[-1]["html_url"])
+            set_status(repo, sha, change.names[1], "success", plain(why)[:140 - len(number)] + number, accepts[-1]["html_url"])
             return out.update(verdict="pass", why=why)
 
     records = [(c, r) for c in comments if (r := _record(c["body"]))]
@@ -158,7 +159,7 @@ def _review(number: int, folder: Path, out: dict) -> None:
                     verdict, found, cost, why = ask(folder, prompt, change.settings["review"])
                     out["cost_usd"] += cost
         if not verdict:
-            set_status(repo, sha, "error", "not known: there is no verdict. The reason is shown where the review ran")
+            set_status(repo, sha, change.names[1], "error", "not known: there is no verdict. The reason is shown where the review ran")
             raise Unknown(f"no verdict: {why}")
         record = {"commit": sha, "round": out["round"], "verdict": verdict, **found}
         comment = gh(f"repos/{repo}/issues/{number}/comments", {"body": _comment(record, rounds)})
@@ -168,7 +169,7 @@ def _review(number: int, folder: Path, out: dict) -> None:
     times = {1: "once", 2: "twice"}.get(len(fails), f"{len(fails)} times")
     why = f"failed {times}, the owner decides" if out["stuck"] else f"{record['verdict']} in round {record['round']} of {rounds}"
     out["why"] = _also(why, report)
-    set_status(repo, sha, {"pass": "success", "fail": "failure"}[record["verdict"]], out["why"], comment["html_url"])
+    set_status(repo, sha, change.names[1], {"pass": "success", "fail": "failure"}[record["verdict"]], out["why"], comment["html_url"])
     if out["stuck"]:
         gh(f"repos/{repo}/issues/{number}/labels", {"labels": ["stuck"]})
 

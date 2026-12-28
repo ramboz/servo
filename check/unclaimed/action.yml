@@ -1,5 +1,5 @@
 name: servo, unclaimed
-description: Sets the status `servo-review` on a pull request that has nothing to review.
+description: Sets the status of the review, `servo-review` or `servo-code-review`, on a pull request that has nothing to review.
 runs:
   using: composite
   steps:

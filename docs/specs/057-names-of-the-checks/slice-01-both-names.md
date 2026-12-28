@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 tests: acceptance/test_057_01.py
 ---
 
@@ -31,3 +31,8 @@ tests: acceptance/test_057_01.py
 8. `servo check` names the status that counts among the lines `not checked here`.
 
 `check/README.md` says which names there are, and what "not reviewed" means. Its example keeps the old names until the release that has this slice.
+
+## Notes
+
+- `servo_check/review.py` has 250 lines and the rest 899, of 250 and 900 that are allowed.
+- Tests of 055-04, 055-08 and 056-01 in `check/tests` that had the bare "nothing claimed" now have the new text.

@@ -41,7 +41,7 @@ still here. Don't follow them, and don't correct them. The decisions that decisi
 
 ## How to work here
 
-[057-01](docs/specs/057-names-of-the-checks/slice-01-both-names.md) is ready to build. [055-05](docs/specs/055-one-check/slice-05-pilot.md) still says `ready`, but it is a pilot on other repos and not code. [055-06](docs/specs/055-one-check/slice-06-remove-the-old.md)
+There is nothing to build in this repo now. [055-05](docs/specs/055-one-check/slice-05-pilot.md) still says `ready`, but it is a pilot on other repos and not code. [055-06](docs/specs/055-one-check/slice-06-remove-the-old.md)
 takes the old servo out. It is a draft and waits for the owner.
 
 A small request is built directly. Large work, or what the owner wants planned, gets a plan first.
