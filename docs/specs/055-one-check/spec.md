@@ -8,7 +8,7 @@ status: ready
 
 servo v1 works, but it is mostly plumbing around a judgement that ordinary tests and a fresh review make as well
 ([ADR-0055](../../decisions/adr-0055-one-check-on-the-pull-request.md) has the evidence and its limits). This spec replaces it with one
-check on the pull request that the worker can't loosen from its own branch. The lean jig, on its `v3-lean` branch, is the other half: it takes the
+check on the pull request that the worker can't loosen from its own branch. The lean jig, on its `v3-lean` branch, is the other half (its old spec 160, which is only in git's history now): it takes the
 gate out of jig.
 
 ## What a project has

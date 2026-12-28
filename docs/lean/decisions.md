@@ -1,6 +1,6 @@
 # Decisions, and which of them hold
 
-Every decision, one line each. The files are in [docs/decisions/](../decisions/) and are not edited. Where a file's
+Every decision, one line each. The files are in [docs/decisions/](../decisions/) and keep their text. Where a file's
 status says something else, this list counts for the lean version on this branch. The old code in `skills/` still follows the old decisions until
 slice 055-06 removes it.
 

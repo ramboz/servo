@@ -51,7 +51,7 @@ A small request is built directly. Large work, or what the owner wants planned, 
 3. Run the tests and ruff. A result that you haven't seen is not a pass, and what can't be determined is reported as unknown.
 4. A fresh agent that hasn't seen your reasoning reviews the change against the slice, at most twice.
 5. Set the slice to `done`. If the slice was wrong or silent somewhere, say what you chose under `## Notes`. Never weaken a criterion quietly.
-6. Commit in small steps, in conventional form with a scope, such as `feat(check): …`.
+6. Commit in small steps, in conventional form with a scope, such as `feat(check): …`. Branch from `v1-lean` and open the pull request to it: `main` has the old servo.
 
 If the work goes against a decision that is kept, stop, and write the replacement you propose with `status: proposed`. Only the owner accepts it.
 
