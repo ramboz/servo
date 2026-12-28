@@ -8,7 +8,7 @@ slice 055-06 removes it.
 - **Replaced**: another decision took its place.
 - **No longer relevant**: it is about a part that the lean version doesn't have.
 
-New decisions continue the numbering from 0058.
+New decisions continue the numbering from 0059.
 
 ## Kept
 
@@ -17,6 +17,7 @@ New decisions continue the numbering from 0058.
 | 0044 A required check can't be averaged away | By construction: the lean servo has no scores (0055) |
 | 0055 One check on the pull request | The decision that the lean version is built on. 0056 replaces how often a review may be tried, and 0057 the names of the two results |
 | 0057 Names that say what is checked | Holds. The old names go on working |
+| 0058 A small plugin that starts the program | `check/` is the plugin `servo`, with the skills `check` and `review` |
 | 0056 As many reviews as main says | `review.rounds` in `servo.json`, 1 to 6, and 2 without it |
 | 0020 Python 3.9 | The oldest version that has to work |
 | 0007 Releases as in jig | For the versions on `main`: release-please and conventional titles. The betas of the lean version are tagged by hand |
