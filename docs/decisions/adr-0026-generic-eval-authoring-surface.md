@@ -211,4 +211,4 @@ Implemented by spec 008 (slices 008-01..06). Obligations:
 - [ADR-0022](adr-0022-freeze-against-parsed-acs.md) / [ADR-0023](adr-0023-colocate-durable-spec-oracle-artifacts.md) — the compile/freeze boundary this hands off to.
 - [ADR-0027](adr-0027-goal-to-eval-assisted-authoring.md) — the goal→eval front-end grown on this surface.
 - [Spec 006 — spec-oracle](../specs/006-spec-oracle/spec.md), [Spec 008 — eval-authoring](../specs/008-eval-authoring/spec.md), [Spec 012 — design-eval](../specs/012-design-eval/spec.md), [Spec 020 — content-fidelity-eval](../specs/020-content-fidelity-eval/spec.md), [Spec 015 — edd-suitability](../specs/015-edd-suitability/spec.md).
-- Mystique (`/Users/ramboz/Projects/spacecat/mystique`) — external inspiration only; not vendored, not a dependency. Its template-first authoring UX is borrowed; its Langfuse/blackboard-coupled infra is not.
+- Mystique — external inspiration only; not vendored, not a dependency. Its template-first authoring UX is borrowed; its Langfuse/blackboard-coupled infra is not.

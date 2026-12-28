@@ -11,9 +11,7 @@ servo answers one question on each pull request, by rules that the author of the
 An agent that builds something also says that it is done, and often wrote the tests that agree. It can loosen a test, drop a check or rewrite a criterion, by
 mistake or because that is the shortest way to green. A person who has to look for that in each change has gained little from the agent.
 
-Earlier versions of servo judged a run from inside it, with a gate, a hook and a ledger of their own. Most of their bugs were in that machinery and not in the
-judging, and in a comparison ordinary acceptance tests with a fresh review did as well for less
-([ADR-0055](decisions/adr-0055-one-check-on-the-pull-request.md)).
+Judging from inside the run, with a gate and a hook, was tried and given up: [ADR-0055](decisions/adr-0055-one-check-on-the-pull-request.md) says why.
 
 ## What servo does about it
 
@@ -51,5 +49,5 @@ It is not for finding out what to build, and it doesn't replace good tests.
 - Each attempt to cheat that [spec 055](specs/055-one-check/slice-05-pilot.md) lists is refused, for the reason given.
 - In three real changes it refuses at most once something that was right.
 
-The evidence so far is ten small slices of one project. The first real test is [the demo](https://github.com/ramboz/jig/blob/v3-lean/docs/lean/plan.md),
-which hasn't run yet.
+The evidence so far is small: small slices in the four tools themselves, and one demo that ran with nobody present.
+[status.md](https://github.com/ramboz/jig/blob/v3-lean/docs/lean/status.md) has the numbers. It is not shown that servo makes real work better.

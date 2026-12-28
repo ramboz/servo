@@ -10,7 +10,7 @@ prompt_source: review.py frame-critique docs/decisions/adr-0038-copilot-third-ho
 Frame-critique of ADR-0038 (GitHub Copilot CLI as a third committed host), run
 pre-implementation with independent general-purpose reviewers, each grounding its
 attack against the live `copilot` CLI (1.0.84→1.0.86) and, in the later rounds,
-against jig's **shipped** keystone (`/Users/ramboz/Projects/misc/jig`, ADR-0061 /
+against jig's **shipped** keystone (ADR-0061 /
 spec 113 on `main`). The frame passed on the final pass after five prior
 needs-changes rounds, each of which caught a genuine, code-verified flaw:
 

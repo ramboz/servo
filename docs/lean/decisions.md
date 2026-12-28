@@ -1,6 +1,6 @@
-# Earlier decisions, and what became of them
+# Decisions, and which of them hold
 
-Every decision made before the lean version, one line each. The files are in [docs/decisions/](../decisions/) and are not edited. Where a file's
+Every decision, one line each. The files are in [docs/decisions/](../decisions/) and are not edited. Where a file's
 status says something else, this list counts for the lean version on this branch. The old code in `skills/` still follows the old decisions until
 slice 055-06 removes it.
 
@@ -8,16 +8,17 @@ slice 055-06 removes it.
 - **Replaced**: another decision took its place.
 - **No longer relevant**: it is about a part that the lean version doesn't have.
 
-New decisions continue the numbering from 0056.
+New decisions continue the numbering from 0057.
 
 ## Kept
 
 | Decision | What holds |
 |---|---|
 | 0044 A required check can't be averaged away | By construction: the lean servo has no scores (0055) |
-| 0055 One check on the pull request | The decision that the lean version is built on |
+| 0055 One check on the pull request | The decision that the lean version is built on. 0056 replaces how often a review may be tried |
+| 0056 As many reviews as main says | `review.rounds` in `servo.json`, 1 to 6, and 2 without it |
 | 0020 Python 3.9 | The oldest version that has to work |
-| 0007 Releases as in jig | For released versions: release-please and conventional titles. Nothing is released from this branch |
+| 0007 Releases as in jig | For the versions on `main`: release-please and conventional titles. The betas of the lean version are tagged by hand |
 | 0028 Packages in the repo, generated for each host | For the skills of the judge and of the old servo |
 | 0038 Copilot CLI is a third host | As 0028 |
 
