@@ -44,14 +44,14 @@ finished slice, and the proof that a slice or a bug fix is done. What it can't f
          - uses: actions/setup-python@v6
            with:
              python-version: "3.12"
-         - uses: ramboz/servo/check@70a8c0fbb59748cd69a77f5cce33bd833d4af9ff  # v1.0.0-beta.6
+         - uses: ramboz/servo/check@9d8a55b1257279151ab3dc376bb0b13bc10ebcec  # v1.0.0-beta.7
      unclaimed:  # only for the review, see below
        runs-on: ubuntu-latest
        permissions:
          contents: read
          statuses: write
        steps:
-         - uses: ramboz/servo/check/unclaimed@70a8c0fbb59748cd69a77f5cce33bd833d4af9ff
+         - uses: ramboz/servo/check/unclaimed@9d8a55b1257279151ab3dc376bb0b13bc10ebcec
    ```
 
    Keep `edited`: a title that becomes `fix: …` has to be judged again. The steps before servo's install languages. servo checks out the
