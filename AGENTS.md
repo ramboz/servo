@@ -3,7 +3,7 @@
 ## What servo does
 
 It judges pull requests on GitHub. `servo-tests-and-rules` is a required check without AI: it runs the project's checks and acceptance tests by the rules on main, and wants proof for
-what a pull request claims. `servo-code-review` is a review by a fresh agent. A judge for looks and text is optional. servo is one of four tools: jig guides,
+what a pull request claims. `servo-code-review` is a review by a fresh agent. servo is one of four tools: jig guides,
 servo judges pull requests, hopper runs workers, gauge reports.
 
 ## What servo never does
@@ -26,7 +26,7 @@ servo judges pull requests, hopper runs workers, gauge reports.
 | [Spec 056](docs/specs/056-release-candidate/spec.md) | What was added since, and where it ends |
 
 These, the [README](README.md) and the [vision](docs/product-vision.md) say what is true now. **All other pages in `docs/`, the specs up to 054 and `CHANGELOG.md` describe the old servo,** whose code is
-still here. Don't follow them, and don't correct them. The decisions that decisions.md calls kept are the exception.
+on the branch `v1-poc`. Don't follow them, and don't correct them. The decisions that decisions.md calls kept are the exception.
 
 ## Where you may work
 
@@ -36,13 +36,12 @@ still here. Don't follow them, and don't correct them. The decisions that decisi
 | `docs/specs/055-one-check/`, `docs/specs/056-release-candidate/`, `docs/specs/057-names-of-the-checks/`, `docs/specs/058-a-small-plugin/` | the specs of the lean servo. The next one is 059 | yes: `status:`, and `## Notes` for what you had to choose |
 | `acceptance/` | the acceptance tests of the slices from spec 056 on | no, they are the owner's. They come with a plan |
 | `docs/decisions/` | decisions | add new ones from 0060 on; don't edit old ones |
-| `skills/`, `hooks/`, `templates/`, `scripts/`, `bench/` | the old servo and the judge | no. They go with slice 055-06, in pull requests of the owner |
-| `hosts/` | packages of the old servo | only through the script below, never by hand |
+| `bench/review/` | measures the reviewer | no, it is the owner's |
 
 ## How to work here
 
-The two slices of [spec 058](docs/specs/058-a-small-plugin/spec.md) are ready to build. [055-05](docs/specs/055-one-check/slice-05-pilot.md) still says `ready`, but it is a pilot on other repos and not code. [055-06](docs/specs/055-one-check/slice-06-remove-the-old.md)
-takes the old servo out, after spec 058, in three pull requests of the owner. A worker can't build it.
+There is nothing for a worker to build now. [055-05](docs/specs/055-one-check/slice-05-pilot.md) still says `ready`, but it is a pilot on other repos and not code. [055-06](docs/specs/055-one-check/slice-06-remove-the-old.md)
+takes the old servo out in three pull requests of the owner. Its code is gone; the third takes the old records out.
 
 A small request is built directly. Large work, or what the owner wants planned, gets a plan first.
 
@@ -55,7 +54,7 @@ A small request is built directly. Large work, or what the owner wants planned, 
 
 If the work goes against a decision that is kept, stop, and write the replacement you propose with `status: proposed`. Only the owner accepts it.
 
-Don't use `oracle.sh` or `ready` for work on servo itself. `.claude/settings.json` still turns on an older jig, the
+`.claude/settings.json` still turns on an older jig, the
 `jig-v3` plugin. Where its messages ask for trailers, `jig check` or `jig teeth`, this file counts. If a hook refuses something, don't work around it: tell the owner.
 
 **Not allowed:** changing another branch, tagging, releasing, force-pushing, getting past a failed check or a branch rule, and putting a real secret or a path
@@ -66,7 +65,7 @@ from your computer in a file. Tests that need something like a token put it toge
 `servo.json` and `hopper.json` on `v1-lean` hold the rules, and `.github/workflows/servo.yml` runs servo, pinned to one commit, on each pull request to this branch.
 `HOPPER_BRANCH=v1-lean hopper run` builds the first slice that is `ready` and names its tests in `acceptance/`. The owner merges.
 A worker of hopper has no network, so it uses the programs in `.venv/bin/` that `servo.json` names, not `uvx`. It doesn't push: hopper does.
-The files under `owner_files` are the owner's: a worker's pull request may not change them. The old servo is among them, as servo's check doesn't run its tests.
+The files under `owner_files` are the owner's: a worker's pull request may not change them.
 After a change to `check/` that projects should get, the pin moves here and in the other projects: the workflow in one pull request, and `check/README.md` in another, as the workflow is an owner file.
 
 The betas are released from the branch `v1-lean`.
@@ -80,10 +79,8 @@ python3 -I -m venv .venv && .venv/bin/python -I -m pip install -q pytest==8.4.2 
 .venv/bin/pytest -q -n 4 check/tests/test_review.py
 .venv/bin/pytest -q -n 3 acceptance/test_056_01.py    # the acceptance tests of one slice
 .venv/bin/ruff check --no-respect-gitignore . --extend-exclude acceptance    # style. It names files that git ignores too
-python3 scripts/run_tests.py           # the old servo; takes many minutes, and doesn't include check/
 ```
 
 While you build, run single files. Run the two parts and the rest once, at the end. Each part takes several minutes, so give every command of pytest a timeout of 10 minutes: the usual 2 stop it halfway, and a run that was stopped is not a pass.
 
-Python 3.9 has to work, with only the standard library. Pushing to this branch runs nothing on GitHub, so run the tests yourself. The README is
-part of the packages in `hosts/`: after a change to it, run `python3 scripts/build_host_packages.py`. Its links have to be full addresses for the same reason.
+Python 3.9 has to work, with only the standard library. Pushing to this branch runs nothing on GitHub, so run the tests yourself.
