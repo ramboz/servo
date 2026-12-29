@@ -8,37 +8,20 @@ slice 055-06 removes it.
 - **Replaced**: another decision took its place.
 - **No longer relevant**: it is about a part that the lean version doesn't have.
 
-New decisions continue the numbering from 0059.
+New decisions continue the numbering from 0060.
 
 ## Kept
 
 | Decision | What holds |
 |---|---|
 | 0044 A required check can't be averaged away | By construction: the lean servo has no scores (0055) |
-| 0055 One check on the pull request | The decision that the lean version is built on. 0056 replaces how often a review may be tried, and 0057 the names of the two results |
+| 0055 One check on the pull request | The decision that the lean version is built on. 0056 replaces how often a review may be tried, 0057 the names of the two results, and 0059 its point 6, on the judge |
 | 0057 Names that say what is checked | Holds. The old names go on working |
 | 0058 A small plugin that starts the program | `check/` is the plugin `servo`, with the skills `check` and `review` |
+| 0059 The judge goes too | There is no judge, and nothing gives a score |
 | 0056 As many reviews as main says | `review.rounds` in `servo.json`, 1 to 6, and 2 without it |
 | 0020 Python 3.9 | The oldest version that has to work |
 | 0007 Releases as in jig | For the versions on `main`: release-please and conventional titles. The betas of the lean version are tagged by hand |
-| 0028 Packages in the repo, generated for each host | For the skills of the judge and of the old servo |
-| 0038 Copilot CLI is a third host | As 0028 |
-
-These are kept for the judge. How it judges doesn't change. That it is a part of `oracle.sh` ends with slice 055-06.
-
-| Decision | What holds |
-|---|---|
-| 0005 A judged case is frozen | It is approved, hashed and scored several times; a failure to judge is not a zero |
-| 0009 Comparing a screen with its design | One of the judge's three kinds |
-| 0019 servo owns how cases are written | Not jig |
-| 0024 One shared base for freezing cases | `skills/_common/` |
-| 0026 One way to write all kinds of cases | The skill `judge` |
-| 0031 Which browser takes the screenshots | Found before the run, and named in the log |
-| 0032 Different ways to take a picture of an app | Web and `command`. Those for Android and iOS were dropped in v1 |
-| 0033 Scores for named aspects, and a list of what to ignore | In place of free text |
-| 0040 Copilot as a judge uses the settings it comes with | Agreed to in the case, for one exact version |
-| 0042 Copilot as a judge reads named files | |
-| 0046 Comparing styles with an approved list | Without a model, and not tied to one component |
 
 ## Replaced
 
@@ -58,6 +41,19 @@ These are kept for the judge. How it judges doesn't change. That it is a part of
 | 0036 A frozen case counts as a signal | 0055 |
 | 0041 No run with a limit in dollars when a cost is unknown | 0055: servo limits no run. hopper counts a run without a cost as its whole cap |
 | 0050 A judged case doesn't make work evaluable | 0055 |
+| 0005 A judged case is frozen | 0059: the judge goes |
+| 0009 Comparing a screen with its design | 0059: the judge goes |
+| 0019 servo owns how cases are written | 0059: the judge goes |
+| 0024 One shared base for freezing cases | 0059: the judge goes |
+| 0026 One way to write all kinds of cases | 0059: the judge goes |
+| 0031 Which browser takes the screenshots | 0059: the judge goes |
+| 0032 Different ways to take a picture of an app | 0059: the judge goes |
+| 0033 Scores for named aspects, and a list of what to ignore | 0059: the judge goes |
+| 0040 Copilot as a judge uses the settings it comes with | 0059: the judge goes |
+| 0042 Copilot as a judge reads named files | 0059: the judge goes |
+| 0046 Comparing styles with an approved list | 0059: the judge goes |
+| 0028 Packages in the repo, generated for each host | 0059, and 0058: the plugin is the folder `check/` |
+| 0038 Copilot CLI is a third host | 0059. The lean plugin is for Claude Code only so far |
 | 0051 Stop after the same failure twice | 0055 and 0056: main says how often a failed review may be followed by another, twice by default, and hopper starts at most two workers, or four with a stronger model for the last two |
 
 ## No longer relevant

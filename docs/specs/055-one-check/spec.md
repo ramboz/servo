@@ -59,7 +59,7 @@ the project in place of a part of it. [The set-up page](../../../check/README.md
 | 03 | [No secret goes in](slice-03-secrets.md) | 01 |
 | 04 | [A fresh review, at most twice](slice-04-review.md) | 02 |
 | 05 | [Pilot on a demo repo, then hopper](slice-05-pilot.md) | 02, 03, 04, jig 160-01 to 160-03 |
-| 06 | [The old machinery goes](slice-06-remove-the-old.md) | 05 |
+| 06 | [The old servo goes](slice-06-remove-the-old.md) | 058-01, 058-02 |
 | 07 | [As many reviews as main says](slice-07-rounds.md) | 04 |
 | 08 | [What nobody has checked is said where you merge](slice-08-say-it.md) | 04 |
 | 09 | [Secrets in JSON, in code and in addresses](slice-09-more-secrets.md) | 03 |
@@ -85,7 +85,7 @@ On 26 December 2026 the owner raised that to 900 and 250, for [spec 056](../056-
 - Unattended runs, keeping the worker away from logins, a cap per run and a limit per day: hopper.
 - Merging by risk, hidden scenarios: later, step 7 of the plan.
 - Moving a servo 0.x or 1 beta project to this: step 7 of the plan.
-- Changing how the judge judges. Slice 06 only lets it run without the machinery around it.
+- The judge for looks and text. [ADR-0059](../../decisions/adr-0059-the-judge-goes-too.md) takes it out, with slice 06.
 - Other forges than GitHub.
 - Looking for tests that were removed or weakened outside `acceptance/`. The review looks at that (055-04).
 
@@ -111,3 +111,5 @@ takes its idea over (hopper spec 004).
 the demo.
 
 2026-12-26: 07 follows from "I'd do 2 Sonnet runs and escalate to 2 Opus ones if it fails". 08 and 09 are from the coordinator, for "I'd also spend some time working on the gaps you identified so we improve the demo overall".
+
+2026-12-29: "Remove the judge too". Slice 06 is rewritten for that ([ADR-0059](../../decisions/adr-0059-the-judge-goes-too.md)) and comes after spec 058.
