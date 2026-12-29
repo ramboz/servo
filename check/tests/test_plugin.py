@@ -43,3 +43,14 @@ def test_the_review_skill_reads_the_settings_that_count():
     """main's `max_usd` is the one that is spent, not that of the branch that is checked out."""
     text = (CHECK / "skills/review/SKILL.md").read_text(encoding="utf-8")
     assert "git show origin/<branch>:servo.json" in text
+
+
+def test_the_descriptions_name_the_review_and_its_cost():
+    about, (offered,) = load("plugin.json"), load("marketplace.json")["plugins"]
+    assert about["description"] == offered["description"] and "review" in about["description"] and "allowance" in about["description"]
+
+
+def test_the_review_skill_says_that_a_status_is_written_also_without_a_review():
+    text = " ".join((CHECK / "skills/review/SKILL.md").read_text(encoding="utf-8").split())
+    said, = [x for x in text.split(". ") if "has no `review`" in x]
+    assert "nobody will read the change" in said and "status" in said

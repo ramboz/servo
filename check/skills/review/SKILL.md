@@ -35,7 +35,8 @@ Before you start it, tell the person:
 - It uses their allowance, up to twice `max_usd` of `servo.json`. Give both numbers from the file that you just read.
 - It writes its result on the pull request, where others can read it.
 
-The person has asked for it, so don't ask again. Go on. If `servo.json` has no `review`, say instead that nobody will read the change.
+The person has asked for it, so don't ask again. Go on. If `servo.json` has no `review`, say instead that nobody
+will read the change, that it costs nothing, and that servo still writes a green status on the pull request.
 
 ## 4. Run it
 
