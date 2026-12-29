@@ -1,4 +1,4 @@
-"""Slice 058-01: `check/` is the plugin `servo`, with a skill for the check before a push."""
+"""Slice 058-01: `check/` is the plugin `servo`, with the skills `check` (058-01) and `review` (058-02)."""
 
 import json
 import shutil
@@ -28,7 +28,18 @@ def test_the_program_in_bin_runs_from_a_copy_through_the_path(project, tmp_path)
     assert (done.returncode, done.stdout) == (0, f"servo {VERSION}\n")
 
 
-def test_the_one_skill_starts_the_program_of_its_own_plugin():
-    assert [x.name for x in (CHECK / "skills").iterdir()] in (["check"], ["check", "review"], ["review", "check"])
+def test_the_check_skill_starts_the_program_of_its_own_plugin():
+    assert sorted(x.name for x in (CHECK / "skills").iterdir()) == ["check", "review"]
     text = (CHECK / "skills/check/SKILL.md").read_text(encoding="utf-8")
     assert '"${CLAUDE_PLUGIN_ROOT}/bin/servo" check --base' in text
+
+
+def test_the_review_skill_starts_the_program_of_its_own_plugin():
+    text = (CHECK / "skills/review/SKILL.md").read_text(encoding="utf-8")
+    assert '"${CLAUDE_PLUGIN_ROOT}/bin/servo" review <number>' in text
+
+
+def test_the_review_skill_reads_the_settings_that_count():
+    """main's `max_usd` is the one that is spent, not that of the branch that is checked out."""
+    text = (CHECK / "skills/review/SKILL.md").read_text(encoding="utf-8")
+    assert "git show origin/<branch>:servo.json" in text
