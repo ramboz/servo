@@ -1,0 +1,11 @@
+{
+  "name": "servo",
+  "owner": {"name": "ramboz"},
+  "plugins": [
+    {
+      "name": "servo",
+      "description": "Judge a pull request by the rules on main: check your work with servo before you push.",
+      "source": {"source": "git-subdir", "url": "https://github.com/ramboz/servo.git", "path": "check", "ref": "v1.0.0-beta.7"}
+    }
+  ]
+}

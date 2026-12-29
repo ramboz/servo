@@ -222,6 +222,12 @@ pass. So put the version behind the commit in the workflow, with `uses: ramboz/s
 the workflows of main, and says among the lines `not checked here` when GitHub uses another version, or when a line names none. It doesn't
 ask GitHub whether the comment is true, and it changes no verdict.
 
+### From a session of Claude Code
+
+The folder `check/` is also a plugin for Claude Code, `servo`. Its skill `check` does the above when you ask, such as "check my work with servo". It
+fetches the branch that your pull request goes to, runs the plugin's own `servo check` and says what came of it. It isn't run by itself on each push,
+and it is for your own work only, as your project's commands run as you. In a session, the plugin also puts `servo` in the `PATH`.
+
 ## Secrets
 
 servo looks at every line that a commit of the pull request adds, at the names of new files and at the commit messages, also when a later
