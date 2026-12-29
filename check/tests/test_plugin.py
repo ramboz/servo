@@ -65,3 +65,10 @@ def test_a_branch_name_runs_nothing_in_the_shell(name):
     commands = [x for block in re.findall(r"^```\n(.*?)^```", text, re.S | re.M) for x in block.splitlines() if "<branch>" in x]
     assert len(commands) == 2 and not [x for x in commands if "<branch>" in re.sub(r"'[^']*'", "", x)]
     assert "`'\\''`" in text  # how a quote in the name is written
+
+
+def test_the_review_names_its_cost_in_the_description_of_the_command():
+    """Claude Code shows that text when it asks for permission. A message alone was left out in every try (058-02)."""
+    text = " ".join((CHECK / "skills/review/SKILL.md").read_text(encoding="utf-8").split())
+    run = text.partition("## 4. Run it")[2].partition("## 5.")[0]
+    assert "description" in run and "up to $<twice max_usd> of your allowance, writes on the pull request`" in run

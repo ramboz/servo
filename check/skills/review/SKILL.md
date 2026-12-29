@@ -32,13 +32,14 @@ If that branch has no `servo.json`, say that the project isn't set up for servo,
 
 ## 3. Say what it means, then start
 
-Before you start it, tell the person:
-
-- It uses their allowance, up to twice `max_usd` of `servo.json`. Give both numbers from the file that you just read.
+- It uses the person's allowance, up to twice `max_usd` of the `servo.json` that you just read.
 - It writes its result on the pull request, where others can read it.
 
-The person has asked for it, so don't ask again. Go on. If `servo.json` has no `review`, say instead that nobody
-will read the change, that it costs nothing, and that servo still writes a green status on the pull request.
+The person has to see both before it starts. So say them in a message, and again in the description of the command in step 4: Claude Code shows
+that one when it asks for permission. The person has asked for the review, so don't ask again. Go on.
+
+If `servo.json` has no `review`, say instead, in both places, that nobody will read the change, that it costs nothing, and that servo still
+writes a green status on the pull request.
 
 ## 4. Run it
 
@@ -47,6 +48,9 @@ In the project's folder, with the program of this plugin and no other `servo`:
 ```
 "${CLAUDE_PLUGIN_ROOT}/bin/servo" review <number>
 ```
+
+Give the command this description, with the values filled in:
+`servo's review of pull request <number>: up to $<twice max_usd> of your allowance, writes on the pull request`
 
 It can take many minutes. Run it in the background, or with a timeout of its own that is long enough.
 
