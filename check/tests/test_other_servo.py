@@ -61,4 +61,4 @@ def test_it_is_said_when_the_settings_are_wrong(project):
 def test_the_guide_shows_the_comment():
     guide = (SERVO.parent / "README.md").read_text(encoding="utf-8")
     section = re.search(r"^## Before you push\n(.*?)^## ", guide, re.M | re.S)[1]
-    assert "uses: ramboz/servo/check@<commit>  # v1.0.0-beta.7" in section
+    assert "uses: ramboz/servo/check@<commit>  # v1.0.0-beta.8" in section

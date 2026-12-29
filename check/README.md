@@ -212,19 +212,28 @@ tokens from the environment, but nothing walls them in.
 `servo --version` prints which servo you have, in any folder:
 
 ```
-servo 1.0.0-beta.7
+servo 1.0.0-beta.8
 ```
 
 It exits with 0 for a pass, 1 for a failure, 2 when something is not known, and 3 when `--static` found nothing to refuse.
 
 The servo on your computer and the one that your workflow names can be of different versions, and then one can refuse what the other lets
-pass. So put the version behind the commit in the workflow, with `uses: ramboz/servo/check@<commit>  # v1.0.0-beta.7`. `servo check` reads
+pass. So put the version behind the commit in the workflow, with `uses: ramboz/servo/check@<commit>  # v1.0.0-beta.8`. `servo check` reads
 the workflows of main, and says among the lines `not checked here` when GitHub uses another version, or when a line names none. It doesn't
 ask GitHub whether the comment is true, and it changes no verdict.
 
 ### From a session of Claude Code
 
-The folder `check/` is also a plugin for Claude Code, `servo`. Its skill `check` does the above when you ask, such as "check my work with servo". It
+The folder `check/` is also a plugin for Claude Code, `servo`. Install it in your project's folder:
+
+```sh
+claude plugin marketplace add https://raw.githubusercontent.com/ramboz/servo/beta/check/.claude-plugin/marketplace.json
+claude plugin install servo@servo --scope local
+```
+
+The branch `beta` moves only from release to release. Whoever has servo 0.x has to [remove that one first](../README.md#installing-it).
+
+Its skill `check` does the above when you ask, such as "check my work with servo". It
 fetches the branch that your pull request goes to, runs the plugin's own `servo check` and says what came of it. It isn't run by itself on each push,
 and it is for your own work only, as your project's commands run as you. In a session, the plugin also puts `servo` in the `PATH`.
 

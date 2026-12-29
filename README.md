@@ -7,7 +7,7 @@
 servo is a check on your GitHub pull requests for work that AI agents did. It judges a pull request by the rules and tests on your main branch, which the agent
 can't change from its own branch, and has a fresh agent review it.
 
-**This is a beta, `v1.0.0-beta.7`, from the branch `v1-lean`.** [Try it](https://github.com/ramboz/jig/blob/v3-lean/docs/lean/try-it.md) on a project where a wrong merge does no harm. The versions up to
+**This is a beta, `v1.0.0-beta.8`, from the branch `v1-lean`.** [Try it](https://github.com/ramboz/jig/blob/v3-lean/docs/lean/try-it.md) on a project where a wrong merge does no harm. The versions up to
 `v1.0.0-beta.5` and those on [`main`](https://github.com/ramboz/servo/tree/main) work differently.
 
 ## What you get
@@ -30,6 +30,23 @@ What servo can't find out, it reports as "not known", and that fails the check.
 For developers who let agents write code on a project with tests, on GitHub, and don't want the agent to decide whether the work is right. servo goes with
 [jig](https://github.com/ramboz/jig/tree/v3-lean), which helps to write the slices and decisions, and [hopper](https://github.com/ramboz/hopper),
 which has them built. It needs neither: without slices it still runs your checks.
+
+## Installing it
+
+On GitHub nothing has to be installed: the workflow names servo. For your own computer, to check before you push and to have a pull request reviewed, install the plugin for Claude Code in your project's folder:
+
+```sh
+claude plugin marketplace add https://raw.githubusercontent.com/ramboz/servo/beta/check/.claude-plugin/marketplace.json
+claude plugin install servo@servo --scope local
+```
+
+Then say "check my work with servo", or `/servo:review 12` for pull request 12. For a terminal, or without Claude Code, clone the release and call `check/servo` in it:
+
+```sh
+git clone --branch v1.0.0-beta.8 https://github.com/ramboz/servo.git
+```
+
+**If you have servo 0.x,** its marketplace is called `servo` too, and Claude Code refuses a second one of that name. `claude plugin marketplace remove servo` takes the old one out, and servo 0.x with it, in all your projects.
 
 ## Setting up a project
 
