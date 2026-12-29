@@ -1,36 +1,38 @@
 ---
-status: draft
+status: ready
+needs: [058-01, 058-02]
 ---
 
-# 055-06: The old machinery goes
+# 055-06: The old servo goes
 
-Rewritten on 2026-12-26, after a look at what is there. It stays a draft until the owner has decided that the old servo goes. Each part below becomes a slice, or a pull request of the owner, in a later wave of
-[spec 056](../056-release-candidate/spec.md).
+Rewritten on 2026-12-29, after [ADR-0059](../../decisions/adr-0059-the-judge-goes-too.md): the judge goes too, so nothing has to be made to run alone first.
 
-## What was wrong in the first version
+It is done in three pull requests of the owner, in this order. No worker can build it, as nearly all of it is owner files, so it has no `tests:`, and hopper leaves it alone.
 
-- **A judge that asks a model can't be one of the `checks`.** servo gives those commands no key and an empty home folder, and that has to stay. It also shows exit 2 of a check as failed, not as "not known". ADR-0055, point 6, says that
-  a project calls the judge as one of its checks. That holds only for the part without a model, so a new decision is needed: part 1.
-- **"Its own tests pass" isn't true as it stands.** Some of the judge's tests use `init`, `gate.py` and `oracle_overlay.py`, which go.
-- **The threshold is applied by the old gate.** `score.py` prints the score and exits with 0, also far below the threshold.
-- **A skill for the check in a servo plugin** wasn't planned. [ADR-0058](../../decisions/adr-0058-a-small-plugin-that-starts-the-program.md) has two, in `check/`, and [spec 058](../058-a-small-plugin/spec.md) builds them. They stay.
-- **"Checked by the check at the branch's tip"** was replaced: this repo names servo by a commit, so that a change to servo can't change how it is judged.
-- **"No new tag"** and the limit of 700 lines are out of date.
+## Acceptance Criteria
 
-## Acceptance Criteria, as parts in this order
+1. **First the rules of this repo.** In `servo.json` the check `packages` goes, and `hosts/**`, `.claude-plugin/**`, `.codex-plugin/**` and `.agents/**` at the top become owner files. Without that, the second pull request is refused,
+   as owner files changed together with code. In `.github/workflows/ci.yml` the tests on Python 3.9 and 3.12 are those of `check/` and ruff, and no longer the scripts of the old servo.
+2. **Then the old servo and the judge.** These go:
+   - `skills/`, `hooks/`, `templates/`, `scripts/` and `hosts/`;
+   - `bench/`, but for `bench/review/`, which measures the reviewer and which an acceptance test uses;
+   - the manifests at the top: `.claude-plugin/`, `.codex-plugin/`, `.agents/` and `.github/plugin/`;
+   - in `.github/`: `release.yml`, `bench-evidence.yml`, `jig-check.yml` and the two settings of release-please. None of them runs for this branch.
 
-1. **The decision on the judge.** A new decision, with `status: proposed`, says who runs a judge that asks a model, when, with whose login and at whose cost, and what its verdict counts for on a pull request. It replaces point 6 of ADR-0055 for such a
-   judge. Only the owner accepts it, and no other part starts before that.
-2. **The judge runs alone.** `judge.py run <target>` exits with 0 at or above the threshold, 1 below it, and 2 without a verdict. Made-up scores never exit with 0. `install`, `uninstall` and `oracle.sh` are no longer needed. How it judges is unchanged. It
-   changes `skills/`, which are owner files, so no worker can build it.
-3. **The rules of this repo.** `hosts/**` and the plugin manifests become owner files, and the check `packages` goes. Without that, taking the old servo out is refused as owner files changed together with code. A pull request of the owner.
-4. **The old servo goes:** the skills `quality-gate`, `ready`, `spec-oracle` and `init`, `hooks/`, `templates/`, `hosts/`, the plugin manifests, `bench/`, and the scripts and tests that serve them. A pull request of the owner.
-5. **The release** stays as [ADR-0007](../../decisions/adr-0007-align-release-with-jig.md) has it, which [decisions.md](../../lean/decisions.md) keeps: release-please makes the version, the changelog, the tag and the GitHub release from the titles of merged
-   pull requests. What changes in `release.yml` and its settings: the number is that of `check/VERSION`; a release needs green tests of `check/` on Python 3.9 and 3.12, on Ubuntu and macOS; and the packages of the old servo are no longer built. `.github/` is the
-   owner's. ADR-0007 leaves the step to 1.0 to a decision of its own, so that comes first. If release-please can't do one of these, the same decision replaces ADR-0007.
-6. **The pages** describe what is left, what v1 no longer does, and what somebody with servo 0.x or the 1.0 beta has to do.
+   `servo.json`, `CODEOWNERS`, `pyproject.toml` and `ruff.toml` no longer name what is gone. The README, `AGENTS.md`, `CONTRIBUTING.md`, `docs/architecture.md` and `docs/product-vision.md` describe what is left, without the judge.
+3. **Last the old records.** These go: the specs up to 054, `docs/bugs/`, `docs/research/`, `ROADMAP.md`, `refinement-todo.md`, `v1-field-trial.md`, and the decisions that no longer hold, with their reviews and experiments.
+   The decisions 0007, 0020, 0044 and 0055 to 0059 stay, unchanged. `docs/lean/decisions.md` lists these, and says that the others are on `v1-poc` and that their numbers aren't used again.
+4. **No link on a page that is left leads nowhere,** but for those in ADR-0007, an old record that isn't rewritten.
+5. **What must not change:** `check/`, `acceptance/`, and what `servo check` and `servo review` do. All of their tests pass after each of the three.
+6. **`main` and `v1-poc` don't change.** Whoever uses servo 0.x from `main` or `servo-v1` from `v1-poc` sees no difference.
 
-## What must hold at the end
+## What was tried
 
-- `v1-poc` and `main` don't change until the owner says so. The plugin `servo` 0.x is read from `main` without a version, and stops loading if `main` offers no plugin of that name.
-- The check and the judge have no old part of servo to run.
+On 2026-12-29, in a copy: after the first two, all tests of `check/` and the acceptance tests of 056 and 057 pass, and `servo check` refuses none of the three. About 1,140 files become about 110. All records that go are on `v1-poc`, a few of
+them with small differences in wording.
+
+## What doesn't count
+
+- **How servo 1.0 is released.** The betas are tagged by hand, and ADR-0007 holds for the versions on `main`. That is a decision of its own, before 1.0.
+- **`CHANGELOG.md`.** It stays, as the history of the versions.
+- **The older jig in `.claude/settings.json`.** The owner changes that apart from this.

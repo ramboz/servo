@@ -35,14 +35,14 @@ still here. Don't follow them, and don't correct them. The decisions that decisi
 | `check/` | the lean servo | yes, this is the work |
 | `docs/specs/055-one-check/`, `docs/specs/056-release-candidate/`, `docs/specs/057-names-of-the-checks/`, `docs/specs/058-a-small-plugin/` | the specs of the lean servo. The next one is 059 | yes: `status:`, and `## Notes` for what you had to choose |
 | `acceptance/` | the acceptance tests of the slices from spec 056 on | no, they are the owner's. They come with a plan |
-| `docs/decisions/` | decisions | add new ones from 0059 on; don't edit old ones |
-| `skills/`, `hooks/`, `templates/`, `scripts/`, `bench/` | the old servo and the judge | no, not before slice 055-06, which waits for the owner |
+| `docs/decisions/` | decisions | add new ones from 0060 on; don't edit old ones |
+| `skills/`, `hooks/`, `templates/`, `scripts/`, `bench/` | the old servo and the judge | no. They go with slice 055-06, in pull requests of the owner |
 | `hosts/` | packages of the old servo | only through the script below, never by hand |
 
 ## How to work here
 
 The two slices of [spec 058](docs/specs/058-a-small-plugin/spec.md) are ready to build. [055-05](docs/specs/055-one-check/slice-05-pilot.md) still says `ready`, but it is a pilot on other repos and not code. [055-06](docs/specs/055-one-check/slice-06-remove-the-old.md)
-takes the old servo out. It is a draft and waits for the owner.
+takes the old servo out, after spec 058, in three pull requests of the owner. A worker can't build it.
 
 A small request is built directly. Large work, or what the owner wants planned, gets a plan first.
 
