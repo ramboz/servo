@@ -229,11 +229,12 @@ ask GitHub whether the comment is true, and it changes no verdict.
 The folder `check/` is also a plugin for Claude Code, `servo`. Install it in your project's folder:
 
 ```sh
-claude plugin marketplace add https://raw.githubusercontent.com/ramboz/servo/beta/check/.claude-plugin/marketplace.json
-claude plugin install servo@servo --scope local
+claude plugin marketplace add ramboz/ai-pegboard#beta
+claude plugin install servo@ai-pegboard-beta --scope local
 ```
 
-The branch `beta` moves only from release to release. Whoever has servo 0.x has to [remove that one first](../README.md#installing-it).
+That is the [pegboard for the betas](https://github.com/ramboz/ai-pegboard/tree/beta). It follows this repo's branch `beta`, which moves only from release to release. Whoever has servo 0.x
+[turns that one off](../README.md#installing-it) in the project.
 
 Its skill `check` does the above when you ask, such as "check my work with servo". It
 fetches the branch that your pull request goes to, runs the plugin's own `servo check` and says what came of it. It isn't run by itself on each push,
