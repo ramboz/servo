@@ -1,8 +1,7 @@
 # Decisions, and which of them hold
 
 Every decision, one line each. The files are in [docs/decisions/](../decisions/) and keep their text. Where a file's
-status says something else, this list counts for the lean version on this branch. The old code in `skills/` still follows the old decisions until
-slice 055-06 removes it.
+status says something else, this list counts for the lean version on this branch.
 
 - **Kept**: holds for the lean version, under the same number.
 - **Replaced**: another decision took its place.

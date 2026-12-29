@@ -6,7 +6,7 @@
     "lint": ".venv/bin/ruff check --no-respect-gitignore . --extend-exclude acceptance"
   },
   "run_tests": ".venv/bin/pytest -q -n 3 --junitxml={report} {files}",
-  "owner_files": ["servo.json", "hopper.json", "acceptance/**", ".github/**", "**/pyproject.toml", "**/conftest.py", "**/pyvenv.cfg", "**/pytest.ini", "**/.pytest.ini", "**/pytest.toml", "**/.pytest.toml", "**/setup.cfg", "setup.py", ".venv", "**/tox.ini", "**/ruff.toml", "**/.ruff.toml", "**/.ignore", "**/sitecustomize.py", "**/*.dist-info/**", "**/*.egg-info/**", "pytest.py", "pytest/**", "skills/**", "hooks/**", "templates/**", "scripts/**", "bench/**", "hosts/**", ".claude-plugin/**", ".codex-plugin/**", ".agents/**"],
+  "owner_files": ["servo.json", "hopper.json", "acceptance/**", ".github/**", "**/pyproject.toml", "**/conftest.py", "**/pyvenv.cfg", "**/pytest.ini", "**/.pytest.ini", "**/pytest.toml", "**/.pytest.toml", "**/setup.cfg", "setup.py", ".venv", "**/tox.ini", "**/ruff.toml", "**/.ruff.toml", "**/.ignore", "**/sitecustomize.py", "**/*.dist-info/**", "**/*.egg-info/**", "pytest.py", "pytest/**", "bench/**"],
   "docs": ["docs/**", "*.md"],
   "tests": ["check/tests/**"],
   "owners": ["ramboz"],

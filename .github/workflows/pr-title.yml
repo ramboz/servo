@@ -1,10 +1,8 @@
 name: Title of the pull request
 
-# Spec 010-01 (conventional-commit-gate). Validates that every PR title is a
-# conventional commit so that — with squash-merge — the squashed commit subject
-# on main is machine-readable by release-please (spec 010-02). Mirrors jig's
-# pr-title.yml ruleset (ADR-0007). The `on:` key is quoted to dodge the YAML 1.1
-# truthy-`on` coercion (servo house style, see ci.yml).
+# Every title of a pull request is a conventional commit, as a squash-merge makes it the subject of the commit.
+# servo reads it too: a title that starts with `fix` claims a bug fix. The `on:` key is quoted, as YAML 1.1 reads a
+# bare `on` as true.
 
 "on":
   pull_request:

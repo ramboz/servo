@@ -21,7 +21,6 @@ can't change from its own branch, and has a fresh agent review it.
 - **`servo-code-review`, a second required status.** A fresh agent reads the change, the slice and the decisions in force, and names what is wrong. After two failed
   reviews, or as many as `review.rounds` on main says (1 to 6), you decide. It runs on your computer, with your Claude login.
 - **`servo check` in your checkout**, which gives the same answer before you push.
-- **A judge for looks and text**, if you want one, for what a test can't settle.
 
 What servo can't find out, it reports as "not known", and that fails the check.
 
@@ -102,12 +101,6 @@ Your approval of a plan, a test or a rule is your merge.
   "not reviewed, nothing claimed" and that code changed without proof or review. It says so too when a plan changes an acceptance test of a slice. Read it before you merge.
 - **Good tests are up to you.** What neither your tests nor the review notices gets through.
 - **Only GitHub.**
-
-## The judge
-
-The judge compares a screen with its design, or a text with a reference or a set of rules. You approve the case, it is frozen, and a named model scores it several
-times. It works today only with the old servo around it ([how](skills/judge/SKILL.md)). Later it runs alone, as one of your `checks`. One part of it needs no model:
-[comparing styles with an approved list](skills/judge/examples/static-source-contract.md).
 
 ## Read more
 
