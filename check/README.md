@@ -120,11 +120,11 @@ None of this stops code that is written to deceive, such as in the module that a
 ## The review
 
 A fresh agent reads each slice and each bug fix once the job `servo-tests-and-rules` has passed. It runs on your computer, with your Claude Code and
-GitHub logins, never in GitHub Actions. hopper starts it for its own work. For any other pull request, run this in a checkout whose
-`origin` is the project:
+GitHub logins, never in GitHub Actions. hopper starts it for its own work. For any other pull request, ask Claude to "have servo review pull request 12", with
+[the plugin](#from-a-session-of-claude-code), or run this [in a terminal](#in-a-terminal), in a checkout whose `origin` is the project:
 
 ```
-/path/to/servo/check/servo review 12
+servo review 12
 ```
 
 To turn it on, add this to `servo.json`, with your GitHub login in `owners`. Then make the status `servo-code-review` required too, beside `servo-tests-and-rules`.
@@ -194,8 +194,10 @@ the pull request's own workflow would have to say it.
 
 ## Before you push
 
+Ask Claude to "check my work with servo", with [the plugin](#from-a-session-of-claude-code), or run this [in a terminal](#in-a-terminal):
+
 ```
-/path/to/servo/check/servo check --base origin/main --title "fix: the total"
+servo check --base origin/main --title "fix: the total"
 ```
 
 This judges your last commit, merged into `origin/main` as you last fetched it, and lists what it could not look at. It needs git 2.41 and
@@ -241,6 +243,17 @@ Its skill `review` starts [the review](#the-review) when you ask for servo's, su
 A request to review a pull request that doesn't name servo is not for it. Without a number it takes the open pull request of your branch. Before
 it starts, it says what that means: it uses your allowance, up to twice `max_usd`, and writes its result on the pull request. It doesn't ask
 again, and runs once. The review sets the status `servo-code-review`, as always. Claude itself never sets one, and never writes `servo: accept` for you.
+
+### In a terminal
+
+The plugin's command is there only in a session of Claude Code. To type `servo` yourself, take a clone of the release. This one is in a hidden folder, but any place will do:
+
+```sh
+git clone -b v1.0.0-beta.8 https://github.com/ramboz/servo ~/.ai-pegboard/servo
+export PATH="$HOME/.ai-pegboard/servo/check:$PATH"
+```
+
+The second line counts for this terminal only, unless you add it to the settings of your shell. hopper takes the servo that `HOPPER_SERVO` names, else a `servo` in the `PATH`, else the plugin's.
 
 ## Secrets
 
