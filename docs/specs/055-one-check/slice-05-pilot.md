@@ -34,8 +34,9 @@ Everything is tried first on a new public demo repo, whose `main` has the branch
 
 - Branch rules on the demo's `main` and on `lean-pilot`: a pull request is needed, `servo` and `servo-review` are required, and force-pushes are off.
   Nobody may bypass them.
-- **What is left, as of 2026-12-26:** only criterion 6. The owner has seen the demo and asked for a release candidate, but hasn't said yet whether [slice 06](slice-06-remove-the-old.md) and jig 160-04 go ahead. There is nothing to build
-  here, and it names no tests, so hopper doesn't start it.
+- **Criterion 6 is met, as of 2026-12-29.** The owner had seen the demo, and has gone ahead with both. [Slice 06](slice-06-remove-the-old.md) is done: the old servo went in #168, #169 and #171. jig took out its old gate, which was the aim of
+  160-04, together with its earlier versions in [ramboz/jig#379](https://github.com/ramboz/jig/pull/379) on 2026-12-28. That slice went with jig's old specs, and what is left of it, such as the plugin's name, is planned there anew. Nothing is left to do here.
+- **Why it still says `ready`:** servo sets a slice to `done` only if it names acceptance tests, and a pilot on other repos has none. hopper doesn't start it, for the same reason.
 
 ## Report, 2026-12-25
 

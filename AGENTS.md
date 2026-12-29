@@ -40,7 +40,7 @@ and ADR-0044 also describe the old servo, which is on the branch `v1-poc` with i
 
 ## How to work here
 
-There is nothing for a worker to build now. [055-05](docs/specs/055-one-check/slice-05-pilot.md) still says `ready`, but it is a pilot on other repos and not code.
+There is nothing for a worker to build now. The pilot [055-05](docs/specs/055-one-check/slice-05-pilot.md) is finished too. It still says `ready` only because it names no tests, and servo wants them for `done`.
 
 A small request is built directly. Large work, or what the owner wants planned, gets a plan first.
 
