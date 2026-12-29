@@ -1,9 +1,11 @@
 """Slice 058-01: `check/` is the plugin `servo`, with the skills `check` (058-01) and `review` (058-02)."""
 
 import json
+import re
 import shutil
 import subprocess
 
+import pytest
 from servo_helper import SERVO
 
 CHECK = SERVO.parent
@@ -42,7 +44,7 @@ def test_the_review_skill_starts_the_program_of_its_own_plugin():
 def test_the_review_skill_reads_the_settings_that_count():
     """main's `max_usd` is the one that is spent, not that of the branch that is checked out."""
     text = (CHECK / "skills/review/SKILL.md").read_text(encoding="utf-8")
-    assert "git show origin/<branch>:servo.json" in text
+    assert "git show 'origin/<branch>:servo.json'" in text
 
 
 def test_the_descriptions_name_the_review_and_its_cost():
@@ -54,3 +56,12 @@ def test_the_review_skill_says_that_a_status_is_written_also_without_a_review():
     text = " ".join((CHECK / "skills/review/SKILL.md").read_text(encoding="utf-8").split())
     said, = [x for x in text.split(". ") if "has no `review`" in x]
     assert "nobody will read the change" in said and "status" in said
+
+
+@pytest.mark.parametrize("name", ["check", "review"])
+def test_a_branch_name_runs_nothing_in_the_shell(name):
+    """Git allows `;`, `$(…)` and `'` in the name of a branch."""
+    text = (CHECK / f"skills/{name}/SKILL.md").read_text(encoding="utf-8")
+    commands = [x for block in re.findall(r"^```\n(.*?)^```", text, re.S | re.M) for x in block.splitlines() if "<branch>" in x]
+    assert len(commands) == 2 and not [x for x in commands if "<branch>" in re.sub(r"'[^']*'", "", x)]
+    assert "`'\\''`" in text  # how a quote in the name is written

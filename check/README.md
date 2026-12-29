@@ -231,7 +231,7 @@ and it is for your own work only, as your project's commands run as you. In a se
 Its skill `review` starts [the review](#the-review) when you ask for servo's, such as "have servo review pull request 12" or `/servo:review 12`.
 A request to review a pull request that doesn't name servo is not for it. Without a number it takes the open pull request of your branch. Before
 it starts, it says what that means: it uses your allowance, up to twice `max_usd`, and writes its result on the pull request. It doesn't ask
-again, runs once, and never accepts a pull request or sets a status for you.
+again, and runs once. The review sets the status `servo-code-review`, as always. Claude itself never sets one, and never writes `servo: accept` for you.
 
 ## Secrets
 

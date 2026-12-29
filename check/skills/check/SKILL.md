@@ -28,8 +28,10 @@ asks for more, such as a changed test.
 ## 2. Fetch that branch
 
 ```
-git fetch origin +refs/heads/<branch>:refs/remotes/origin/<branch>
+git fetch origin '+refs/heads/<branch>:refs/remotes/origin/<branch>'
 ```
+
+Keep the single quotes here and below, and write a `'` in the name as `'\''`, so that the shell runs nothing that is in it.
 
 If the fetch fails, say that the branch may be out of date, and still run the check.
 
@@ -38,10 +40,10 @@ If the fetch fails, say that the branch may be out of date, and still run the ch
 In the project's folder, with the program of this plugin and no other `servo`:
 
 ```
-"${CLAUDE_PLUGIN_ROOT}/bin/servo" check --base origin/<branch> --title='<title>'
+"${CLAUDE_PLUGIN_ROOT}/bin/servo" check --base 'origin/<branch>' --title='<title>'
 ```
 
-Keep the single quotes, and write a `'` in the title as `'\''`, so that the shell runs nothing that is in it.
+The same goes for the title: keep the quotes, and write a `'` in it as `'\''`.
 
 It takes as long as the project's tests. Run it in the background, or with a timeout of its own that is long enough. A run that was stopped is not a pass.
 

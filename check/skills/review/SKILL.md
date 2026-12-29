@@ -21,9 +21,11 @@ The rules are those of the branch that the pull request goes to, not of the bran
 `gh pr view <number> --json baseRefName,state`, then:
 
 ```
-git fetch origin +refs/heads/<branch>:refs/remotes/origin/<branch>
-git show origin/<branch>:servo.json
+git fetch origin '+refs/heads/<branch>:refs/remotes/origin/<branch>'
+git show 'origin/<branch>:servo.json'
 ```
+
+Keep the single quotes, and write a `'` in the name as `'\''`, so that the shell runs nothing that is in it.
 
 If that branch has no `servo.json`, say that the project isn't set up for servo, and stop. How to set it up is in
 `${CLAUDE_PLUGIN_ROOT}/README.md`. If `gh` or the fetch fails, say what failed and stop, as you don't know the rules or the price.
