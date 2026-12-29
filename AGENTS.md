@@ -53,8 +53,7 @@ A small request is built directly. Large work, or what the owner wants planned, 
 
 If the work goes against a decision that holds, stop, and write the replacement you propose with `status: proposed`. Only the owner accepts it.
 
-`.claude/settings.json` still turns on an older jig, the
-`jig-v3` plugin. Where its messages ask for trailers, `jig check` or `jig teeth`, this file counts. If a hook refuses something, don't work around it: tell the owner.
+If a hook refuses something, don't work around it: tell the owner.
 
 **Not allowed:** changing another branch, tagging, releasing, force-pushing, getting past a failed check or a branch rule, and putting a real secret or a path
 from your computer in a file. Tests that need something like a token put it together when they run.
