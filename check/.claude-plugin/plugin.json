@@ -1,0 +1,9 @@
+{
+  "name": "servo",
+  "version": "1.0.0-beta.7",
+  "description": "Judge a pull request by the rules on main: check your work with servo before you push.",
+  "author": {"name": "ramboz"},
+  "homepage": "https://github.com/ramboz/servo",
+  "repository": "https://github.com/ramboz/servo",
+  "license": "MIT"
+}

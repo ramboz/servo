@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 tests: acceptance/test_058_01.py
 ---
 
@@ -26,3 +26,11 @@ tests: acceptance/test_058_01.py
 
 `check/README.md` gets a short part on the skill. The commands for installing the plugin come with the release, not with this slice.
 `docs/architecture.md` says that `check/` is a plugin too.
+
+## Notes
+
+- `check/bin/servo` is a symlink to `../servo`, so there is one program.
+- The skill fetches with a full refspec, so that `origin/<branch>` moves also in a clone of one branch.
+- The agent may start the skill when the person asks in words. Its description and text say not to do so by itself. It is not set to "by command only", as "check my work with servo" has to work.
+- Not tried in a session of Claude Code: that `${CLAUDE_PLUGIN_ROOT}` in the skill's text is filled in. It is for the try before the release.
+- The marketplace names the tag `v1.0.0-beta.7`, which doesn't have the plugin. It works only from the release that raises the version.
