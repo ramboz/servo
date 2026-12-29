@@ -25,5 +25,4 @@ needs: 058-01
 - "A project with a `servo.json`" is read from the branch that the pull request goes to, not from the files that are checked out, as that file's `max_usd` is what a review costs. If `gh` or the fetch fails, the skill stops.
 - Without `review` in that file, the skill says that nobody will read the change, and still runs: the person asked, and it costs nothing.
 - The agent may start the skill when the person asks in words. As for `check`, it is not set to "by command only".
-- Tried in sessions of Claude Code on 2026-12-28, without a person at the keyboard: "review pull request 5" leaves the skill alone, and "have servo review it" starts the reviewer from inside a session, runs it once and reports it.
-- Three sessions with the first text of the skill, and three with a clearer one, didn't say what the review costs before they started it (criterion 5). Asked to put it in the description of the command, six of six did, and one of them wrote the message too. So the skill asks for both.
+- Not tried in a session of Claude Code: whether "review this pull request" leaves the skill alone, and whether the reviewer can start from inside a session, with its sandbox. Both are for the try before the release.
