@@ -1,5 +1,6 @@
 ---
 status: ready
+tests: acceptance/test_055_06.py
 needs: [058-01, 058-02]
 ---
 

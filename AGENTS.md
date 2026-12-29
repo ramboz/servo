@@ -25,8 +25,8 @@ servo judges pull requests, hopper runs workers, gauge reports.
 | [Spec 055](docs/specs/055-one-check/spec.md) | The exact rules, slice by slice |
 | [Spec 056](docs/specs/056-release-candidate/spec.md) | What was added since, and where it ends |
 
-These, the [README](README.md) and the [vision](docs/product-vision.md) say what is true now. **All other pages in `docs/`, the specs up to 054 and `CHANGELOG.md` describe the old servo,** whose code is
-on the branch `v1-poc`. Don't follow them, and don't correct them. The decisions that decisions.md calls kept are the exception.
+These, the [README](README.md) and the [vision](docs/product-vision.md) say what is true now. `CHANGELOG.md`, ADR-0007, ADR-0020
+and ADR-0044 also describe the old servo, which is on the branch `v1-poc` with its specs and its other decisions. Of these three decisions, what [decisions.md](docs/lean/decisions.md) says holds.
 
 ## Where you may work
 
@@ -41,7 +41,7 @@ on the branch `v1-poc`. Don't follow them, and don't correct them. The decisions
 ## How to work here
 
 There is nothing for a worker to build now. [055-05](docs/specs/055-one-check/slice-05-pilot.md) still says `ready`, but it is a pilot on other repos and not code. [055-06](docs/specs/055-one-check/slice-06-remove-the-old.md)
-takes the old servo out in three pull requests of the owner. Its code is gone; the third takes the old records out.
+took the old servo out. The owner sets it to `done`.
 
 A small request is built directly. Large work, or what the owner wants planned, gets a plan first.
 
@@ -52,7 +52,7 @@ A small request is built directly. Large work, or what the owner wants planned, 
 5. Set the slice to `done`. If the slice was wrong or silent somewhere, say what you chose under `## Notes`. Never weaken a criterion quietly.
 6. Commit in small steps, in conventional form with a scope, such as `feat(check): …`. Branch from `v1-lean` and open the pull request to it: `main` has the old servo.
 
-If the work goes against a decision that is kept, stop, and write the replacement you propose with `status: proposed`. Only the owner accepts it.
+If the work goes against a decision that holds, stop, and write the replacement you propose with `status: proposed`. Only the owner accepts it.
 
 `.claude/settings.json` still turns on an older jig, the
 `jig-v3` plugin. Where its messages ask for trailers, `jig check` or `jig teeth`, this file counts. If a hook refuses something, don't work around it: tell the owner.
