@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 tests: acceptance/test_058_02.py
 needs: 058-01
 ---
@@ -19,3 +19,10 @@ needs: 058-01
 9. **It leaves the owner's part to the owner:** it never writes `servo: accept`, never sets a status itself, and never replaces the review with its own opinion.
 
 `check/README.md` gets a short part on the skill.
+
+## Notes
+
+- "A project with a `servo.json`" is read from the branch that the pull request goes to, not from the files that are checked out, as that file's `max_usd` is what a review costs. If `gh` or the fetch fails, the skill stops.
+- Without `review` in that file, the skill says that nobody will read the change, and still runs: the person asked, and it costs nothing.
+- The agent may start the skill when the person asks in words. As for `check`, it is not set to "by command only".
+- Not tried in a session of Claude Code: whether "review this pull request" leaves the skill alone, and whether the reviewer can start from inside a session, with its sandbox. Both are for the try before the release.

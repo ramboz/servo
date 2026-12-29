@@ -1,7 +1,7 @@
 {
   "name": "servo",
   "version": "1.0.0-beta.7",
-  "description": "Judge a pull request by the rules on main: check your work with servo before you push.",
+  "description": "Judge a pull request by the rules on main: check your work before you push, or have a fresh agent review the pull request, which uses your allowance.",
   "author": {"name": "ramboz"},
   "homepage": "https://github.com/ramboz/servo",
   "repository": "https://github.com/ramboz/servo",

@@ -228,6 +228,11 @@ The folder `check/` is also a plugin for Claude Code, `servo`. Its skill `check`
 fetches the branch that your pull request goes to, runs the plugin's own `servo check` and says what came of it. It isn't run by itself on each push,
 and it is for your own work only, as your project's commands run as you. In a session, the plugin also puts `servo` in the `PATH`.
 
+Its skill `review` starts [the review](#the-review) when you ask for servo's, such as "have servo review pull request 12" or `/servo:review 12`.
+A request to review a pull request that doesn't name servo is not for it. Without a number it takes the open pull request of your branch. Before
+it starts, it says what that means: it uses your allowance, up to twice `max_usd`, and writes its result on the pull request. It doesn't ask
+again, and runs once. The review sets the status `servo-code-review`, as always. Claude itself never sets one, and never writes `servo: accept` for you.
+
 ## Secrets
 
 servo looks at every line that a commit of the pull request adds, at the names of new files and at the commit messages, also when a later
