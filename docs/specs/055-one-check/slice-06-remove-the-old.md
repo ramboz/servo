@@ -1,5 +1,5 @@
 ---
-status: ready
+status: done
 tests: acceptance/test_055_06.py
 needs: [058-01, 058-02]
 ---
@@ -39,3 +39,8 @@ them with small differences in wording.
 - **How servo 1.0 is released.** The betas are tagged by hand, and ADR-0007 holds for the versions on `main`. That is a decision of its own, before 1.0.
 - **`CHANGELOG.md`.** It stays, as the history of the versions.
 - **The older jig in `.claude/settings.json`.** The owner changes that apart from this.
+
+## Notes
+
+- Built on 2026-12-29 in #168, #169 and #171. The repo went from 1,144 files to 101.
+- Specs 056 and 058 still name the check `packages`, `scripts/build_host_packages.py` and the old plugin's files. These are gone. The specs weren't changed, as they are records.
