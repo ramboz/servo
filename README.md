@@ -32,11 +32,11 @@ which has them built. It needs neither: without slices it still runs your checks
 
 ## Installing it
 
-On GitHub nothing has to be installed: the workflow names servo. For your own computer, to check before you push and to have a pull request reviewed, install the plugin for Claude Code in your project's folder:
+On GitHub nothing has to be installed: the workflow names servo. For your own computer, to check before you push and to have a pull request reviewed, install the plugin for Claude Code from the [pegboard for the betas](https://github.com/ramboz/ai-pegboard/tree/beta), in your project's folder:
 
 ```sh
-claude plugin marketplace add https://raw.githubusercontent.com/ramboz/servo/beta/check/.claude-plugin/marketplace.json
-claude plugin install servo@servo --scope local
+claude plugin marketplace add ramboz/ai-pegboard#beta
+claude plugin install servo@ai-pegboard-beta --scope local
 ```
 
 Then say "check my work with servo", or `/servo:review 12` for pull request 12. For a terminal, or without Claude Code, clone the release and call `check/servo` in it:
@@ -45,7 +45,7 @@ Then say "check my work with servo", or `/servo:review 12` for pull request 12. 
 git clone --branch v1.0.0-beta.8 https://github.com/ramboz/servo.git
 ```
 
-**If you have servo 0.x,** its marketplace is called `servo` too, and Claude Code refuses a second one of that name. `claude plugin marketplace remove servo` takes the old one out, and servo 0.x with it, in all your projects.
+**If you have servo 0.x,** turn it off in this project. `claude plugin list` shows its name, for example: `claude plugin disable servo@servo --scope local`.
 
 ## Setting up a project
 
