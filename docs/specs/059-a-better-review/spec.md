@@ -60,4 +60,4 @@ owner's tests that hold what goes: the two limits in `acceptance/test_056_01.py`
 3. Should your own pull requests by hand wait for a review too, or only those with a branch of a worker? I propose all of them, as you can always accept one with a reason.
 4. Should `max_usd` for a review go up where `direct` is set? It is $0.60 with Sonnet in jig, servo and hopper. I propose to try it on two or three large pull requests that are merged already, before a number is set.
 
-**Settled on 2026-12-30:** hopper takes the pictures of the pushed commit, not the job on GitHub. That is a slice of its own there, 011-03, and it needs a decision that hopper's owner still has to accept, as hopper runs nothing that a worker wrote today. Until it is built, whoever starts `servo review` can give a folder.
+**Settled on 2026-12-30:** hopper takes the pictures of the pushed commit, not the job on GitHub. That is a slice of its own there, 011-03, and hopper's decision 0009, accepted the same day, allows it. Until it is built, whoever starts `servo review` can give a folder.
