@@ -13,7 +13,7 @@ One line each. The files are in [docs/decisions/](../decisions/) and keep their 
 | 0058 A small plugin that starts the program | `check/` is the plugin `servo`, with the skills `check` and `review` |
 | 0059 The judge goes too | There is no judge, and nothing gives a score |
 
-New decisions continue the numbering from 0060.
+New decisions continue the numbering from 0061. 0060 is proposed, and not in force.
 
 The others up to 0051 were about the old servo and its judge. They were replaced, or are about parts that are gone. Their files are on the branch
 [`v1-poc`](https://github.com/ramboz/servo/tree/v1-poc/docs/decisions). Their numbers aren't used again, nor are 0045 and 0052 to 0054, which drafts on other branches have.
