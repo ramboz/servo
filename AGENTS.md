@@ -33,9 +33,9 @@ and ADR-0044 also describe the old servo, which is on the branch `v1-poc` with i
 | Folder | What | May you change it? |
 |---|---|---|
 | `check/` | the lean servo | yes, this is the work |
-| `docs/specs/055-one-check/`, `docs/specs/056-release-candidate/`, `docs/specs/057-names-of-the-checks/`, `docs/specs/058-a-small-plugin/` | the specs of the lean servo. The next one is 059 | yes: `status:`, and `## Notes` for what you had to choose |
+| `docs/specs/055-one-check/`, `docs/specs/056-release-candidate/`, `docs/specs/057-names-of-the-checks/`, `docs/specs/058-a-small-plugin/`, `docs/specs/059-a-better-review/` | the specs of the lean servo. The next one is 060 | yes: `status:`, and `## Notes` for what you had to choose |
 | `acceptance/` | the acceptance tests of the slices from spec 056 on | no, they are the owner's. They come with a plan |
-| `docs/decisions/` | decisions | add new ones from 0060 on; don't edit old ones |
+| `docs/decisions/` | decisions | add new ones from 0061 on; don't edit old ones |
 | `bench/review/` | measures the reviewer | no, it is the owner's |
 
 ## How to work here
