@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # ADR-0060: An answer for every decision, a look at the repair, and large direct work is read too

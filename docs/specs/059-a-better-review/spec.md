@@ -6,13 +6,13 @@ status: draft
 
 ## Why
 
-See [ADR-0060](../../decisions/adr-0060-every-decision-the-repair-and-large-direct-work.md), which is proposed. It goes with plan 003 in jig, "Fewer slices, and a better review".
+See [ADR-0060](../../decisions/adr-0060-every-decision-the-repair-and-large-direct-work.md), which the owner accepted on 2026-12-30. It goes with plan 003 in jig, "Fewer slices, and a better review".
 
 ## Slices
 
 | # | Slice | Of use alone | Waits for |
 |---|---|---|---|
-| 01 | [An answer for every decision, and a look at the repair](slice-01-decisions-and-repairs.md) | yes | the owner's word on ADR-0060 |
+| 01 | [An answer for every decision, and a look at the repair](slice-01-decisions-and-repairs.md) | yes | acceptance tests, and the owner's word on the lines |
 | 02 | [Large direct work is read too](slice-02-direct-work.md) | yes | the same |
 
 They stay `draft`, without acceptance tests, until then. An earlier draft had a third one, two reviewers at the same time. That was tried on 2026-12-30 and missed its bars, so it was dropped, and with it a change that hopper would have needed.
@@ -43,7 +43,7 @@ owner's tests that hold what goes: the two limits in `acceptance/test_056_01.py`
 
 ## Open questions for the owner
 
-1. Do you accept ADR-0060, and more lines for the check?
+1. May the check have more lines? The numbers come with the acceptance tests.
 2. From how many lines should large direct work be reviewed? There is no measurement for it. I propose 400 for these four repos, to be looked at again after ten pull requests.
 3. Should your own pull requests by hand wait for a review too, or only those with a branch of a worker? I propose all of them, as you can always accept one with a reason.
 4. Should `max_usd` for a review go up where `direct` is set? It is $0.60 with Sonnet in jig, servo and hopper. I propose to try it on two or three large pull requests that are merged already, before a number is set.
