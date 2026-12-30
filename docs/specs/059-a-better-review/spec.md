@@ -14,7 +14,7 @@ See [ADR-0060](../../decisions/adr-0060-every-decision-the-repair-and-large-dire
 |---|---|---|---|
 | 01 | [An answer for every decision, and a look at the repair](slice-01-decisions-and-repairs.md) | yes | acceptance tests, and the owner's word on the lines |
 | 02 | [Large direct work is read too](slice-02-direct-work.md) | yes | the same |
-| 04 | [The reviewer sees pictures of the screen](slice-04-pictures.md) | only once somebody takes the pictures | the same, and question 5 |
+| 04 | [The reviewer sees pictures of the screen](slice-04-pictures.md) | only once somebody takes the pictures | the same. hopper's slice 011-03 is of no use before it |
 
 They stay `draft`, without acceptance tests, until then. An earlier draft had a slice 03, two reviewers at the same time. That was tried on 2026-12-30 and missed its bars, so it was dropped, and with it a change that hopper would have needed.
 
@@ -44,7 +44,7 @@ Today servo writes every file for the reviewer as text, which spoils a picture. 
 | A pull request that only changes tests | Passes as "nothing claimed", as today |
 | A change so large that the reviewer can't read it for `max_usd`, such as one that deletes 80,000 lines | No verdict. An owner accepts it, with a reason |
 | A reviewer who writes "kept" for a decision that is broken | servo can't notice it. It sees only that there is an answer. In the trial one of two did that |
-| Pictures that were made up, or are of another state than they say | servo can't notice it. So whoever takes them isn't the builder, see question 5 |
+| Pictures that were made up, or are of another state than they say | servo can't notice it. So hopper takes them, and not the builder |
 | A fault that no picture shows, a sound, or a double tap | Nobody sees it here. The builder uses the result, as jig's 0018 asks, and the owner may try it |
 | A repair that brings a fault in the last round | The review fails, and the owner decides, as today |
 
@@ -59,6 +59,5 @@ owner's tests that hold what goes: the two limits in `acceptance/test_056_01.py`
 2. From how many lines should large direct work be reviewed? There is no measurement for it. I propose 400 for these four repos, to be looked at again after ten pull requests.
 3. Should your own pull requests by hand wait for a review too, or only those with a branch of a worker? I propose all of them, as you can always accept one with a reason.
 4. Should `max_usd` for a review go up where `direct` is set? It is $0.60 with Sonnet in jig, servo and hopper. I propose to try it on two or three large pull requests that are merged already, before a number is set.
-5. Who takes the pictures of the commit that was pushed? The script that takes them comes from main, as acceptance tests do, but it runs the code of the pull request, so no login may be near.
-   - **hopper,** in a slice of its own. Its [plan 011](https://github.com/ramboz/hopper/blob/main/docs/specs/011-the-projects-own-test-environment/spec.md) starts a project's test environment beside a worker and ends it with the try, so running a pushed commit would be new. It costs nothing on GitHub. I propose this one.
-   - **The job on GitHub,** which runs the acceptance tests already, and would keep the pictures as an artifact. That also covers pull requests by hand, but takes minutes and storage there.
+
+**Settled on 2026-12-30:** hopper takes the pictures of the pushed commit, not the job on GitHub. That is a slice of its own there, 011-03, and it needs a decision that hopper's owner still has to accept, as hopper runs nothing that a worker wrote today. Until it is built, whoever starts `servo review` can give a folder.
