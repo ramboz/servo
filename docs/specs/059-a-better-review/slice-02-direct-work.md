@@ -3,7 +3,7 @@ status: draft
 needs: 059-01
 ---
 
-# 059-03: Large direct work is read too
+# 059-02: Large direct work is read too
 
 ## Acceptance Criteria
 
@@ -13,6 +13,6 @@ needs: 059-01
 4. The job on GitHub that runs without a login doesn't call such a change "nothing claimed". It sets the status to waiting, and leaves a verdict that is there already.
 5. The reviewer is told that there is no slice, and that the author's text is no measure. They judge decisions, behaviour that broke, weakened tests and harm.
 6. A pull request that claims a slice or a fix is reviewed as before, whatever its size. A plan only, with all its acceptance tests, passes as today.
-7. Rounds, `servo: accept` and the label `stuck` work as for a slice. With `at_once` at 2, the first round has two reviewers.
+7. Rounds, `servo: accept` and the label `stuck` work as for a slice.
 8. Once it is reviewed, the status no longer says that code changed without a review.
 9. The number is read from main. A pull request that changes `servo.json` is judged by main's.
