@@ -35,7 +35,8 @@ Three things in servo don't fit that yet:
 ## Consequences
 
 - The limit for a review stays what it is, twice `max_usd`. But a large change needs more of it: three reviews of a whole feature cost $1.95 to $2.32 each, with a stronger model. A project that sets `direct` may have to raise `max_usd`, or it gets no verdict.
-- One repair and one look fit into the two rounds that a project has without a setting. jig's proposed 0018 allows a second repair. A project that wants that here sets `rounds` to at least 3. With `escalate` in `hopper.json` it is 4 anyway.
+- One repair and one look fit into the two rounds that a project has without a setting, and jig's proposed 0018 ends there too. More rounds are no promise of fewer faults: in the project above a second repair mended five faults and brought back five that the first had mended. Whether a project
+  should have fewer than the 4 that `escalate` in `hopper.json` needs was not tried.
 - An older servo refuses a field that it doesn't know. So a project first moves its pin and its own copy, and then sets `direct`.
 - With `direct`, a large pull request by hand waits until somebody runs `servo review`.
 
