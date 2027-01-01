@@ -29,7 +29,7 @@ tests: acceptance/test_058_01.py
 
 ## Notes
 
-- `check/bin/servo` is a symlink to `../servo`, so there is one program.
+- `check/bin/servo` was a symlink to `../servo` at first. Copilot CLI installs a link as a copy, which didn't find the program, so it is now a small file of its own that starts the same `servo_check`.
 - The skill fetches with a full refspec, so that `origin/<branch>` moves also in a clone of one branch.
 - The agent may start the skill when the person asks in words. Its description and text say not to do so by itself. It is not set to "by command only", as "check my work with servo" has to work.
 - Not tried in a session of Claude Code: that `${CLAUDE_PLUGIN_ROOT}` in the skill's text is filled in. It is for the try before the release.
