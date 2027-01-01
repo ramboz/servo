@@ -23,8 +23,9 @@ def test_the_manifests_name_the_version():
     assert (market["name"], plugin["name"], plugin["source"]["path"], plugin["source"]["ref"]) == ("servo", "servo", "check", f"v{VERSION}")
 
 
-def test_the_program_in_bin_runs_from_a_copy_through_the_path(project, tmp_path):
-    copy = shutil.copytree(CHECK, tmp_path / "a plugin", symlinks=True, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+@pytest.mark.parametrize("links", [True, False], ids=["Claude Code keeps links", "Copilot CLI makes files of them"])
+def test_the_program_in_bin_runs_from_a_copy_through_the_path(project, tmp_path, links):
+    copy = shutil.copytree(CHECK, tmp_path / "a plugin", symlinks=links, ignore=shutil.ignore_patterns("tests", "__pycache__"))
     env = {**project.env, "PATH": f"{copy / 'bin'}:{project.env['PATH']}"}  # as Claude Code does in a session
     done = subprocess.run(["servo", "--version"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
     assert (done.returncode, done.stdout) == (0, f"servo {VERSION}\n")

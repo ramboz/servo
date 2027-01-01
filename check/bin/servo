@@ -1,1 +1,11 @@
-../servo
+#!/usr/bin/env python3
+"""The same as `../servo`. It is no link to it, as Copilot CLI installs a link as a copy, which looks for servo in this folder."""
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from servo_check.cli import main
+
+sys.exit(main())
