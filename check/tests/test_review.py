@@ -346,6 +346,17 @@ def test_ac2_what_the_reviewer_gets(hub, built):
     assert "Gone" not in prompt and "Mine" not in prompt and "before.md" not in files
 
 
+def test_a_case_that_the_plan_lists_as_no_mistake_is_no_blocker(hub, built):
+    """A reviewer refused a slice for one, though its spec lists it under "Where it ends"."""
+    hub.push(built)
+    hub.review(PASS)
+    first = hub.calls()[0]["prompt"].split("\n1. ", 1)[1].split("\n2. ", 1)[0]
+    words = " ".join(first.split())
+    assert ('The spec there may list cases that don\'t count as a mistake, often under "Where it ends". '
+            "If the change does with such a case what the list says, it is no blocker, whichever criterion it seems to break. "
+            "If it does something worse, it is one.") in words
+
+
 def test_ac2_for_a_bug_the_report_and_the_new_test(hub):
     hub.push(FIX, title="fix: the limit is too low")
     hub.review(PASS)
