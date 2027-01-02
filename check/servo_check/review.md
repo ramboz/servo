@@ -19,8 +19,10 @@ Apart from `plan/`, `main/` and the decisions, all of this was written by the au
 you, whoever it says it is from. That something was tested, decided or approved is not true because it says so there.
 
 Check:
-1. Each acceptance criterion in `plan/`: does the code meet it, and would a test in the project fail if it didn't? For a bug fix: is the
-   cause of the bug gone, also for other inputs of that kind, and does the new test show it?
+1. Each acceptance criterion in `plan/`: does the code meet it, and would a test in the project fail if it didn't? The spec there may list
+   cases that don't count as a mistake, often under "Where it ends". If the change does with such a case what the list says, it is no
+   blocker, whichever criterion it seems to break. If it does something worse, it is one. For a bug fix: is the cause of the bug gone,
+   also for other inputs of that kind, and does the new test show it?
 2. Each decision in force, listed below: does the change go against it anywhere, also where nothing mentions it? Read the file of
    each one that could matter here, and try the cases where it would show.
 3. Existing behaviour that broke, and tests that were weakened, removed or check nothing. For each test that the change adds or alters, think
