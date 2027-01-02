@@ -7,7 +7,7 @@
 servo is a check on your GitHub pull requests for work that AI agents did. It judges a pull request by the rules and tests on your main branch, which the agent
 can't change from its own branch, and has a fresh agent review it.
 
-**This is a beta, `v1.0.0-beta.9`, from the branch `v1-lean`.** [Try it](https://github.com/ramboz/jig/blob/v3-lean/docs/lean/try-it.md) on a project where a wrong merge does no harm. The versions up to
+**This is a beta, `v1.0.0-beta.10`, from the branch `v1-lean`.** [Try it](https://github.com/ramboz/jig/blob/v3-lean/docs/lean/try-it.md) on a project where a wrong merge does no harm. The versions up to
 `v1.0.0-beta.5` and those on [`main`](https://github.com/ramboz/servo/tree/main) work differently.
 
 ## What you get
@@ -42,7 +42,7 @@ claude plugin install servo@ai-pegboard-beta --scope local
 Then say "check my work with servo", or `/servo:review 12` for pull request 12. For a terminal, or without Claude Code, clone the release and call `check/servo` in it:
 
 ```sh
-git clone --branch v1.0.0-beta.9 https://github.com/ramboz/servo.git
+git clone --branch v1.0.0-beta.10 https://github.com/ramboz/servo.git
 ```
 
 **If you have servo 0.x,** turn it off in this project. `claude plugin list` shows its name, for example: `claude plugin disable servo@servo --scope local`.
